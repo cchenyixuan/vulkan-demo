@@ -21,7 +21,7 @@ What lives here (host only, float64; no Vulkan import):
   - the mirror point r' = 2 x* - r with its validity check (r' and the segment x* -> r' in the closure of Omega,
     16 points with sigma >= -1e-9 L) and the nearest-point fallback r' = x* (mirror_points);
   - the lattice fill of a case: fluid where sigma >= dx / 2, walls where -h < sigma < 0, nothing in between
-    (lattice_fill);
+    (lattice_fill; a lattice point exactly on the boundary is a wall particle on the boundary by default);
   - the geometry check of the loader (geometry_check): radius / h of every solid bump (a cylinder or sphere with the
     fluid outside), the smallest distance between two surfaces facing each other across the fluid, the fallback
     walls, the distribution of the number of primitives a wall lies outside of;
@@ -121,6 +121,13 @@ class LatticeFill:
     rotation_axis: tuple = (0.0, 0.0, 1.0)
     extent_lower: Optional[tuple] = None
     extent_upper: Optional[tuple] = None
+    # fluid where sigma >= fluid_threshold dx (the brief's rule: 0.5; DIAGNOSTIC other values)
+    fluid_threshold: float = 0.5
+    # lattice points ON the boundary (|sigma| <= GEOMETRY_TOLERANCE L): "wall" (the default since the hexagon of
+    # claude/general_geometry_report.md 4.4: wall particles on the boundary - depth 0, the mirror the point itself, the
+    # primitives they lie on in the record; a hole exactly at a convex vertex under pressure drew the fluid into it and
+    # through the vertex) or "empty" (the brief's literal rule: every point with 0 <= sigma < dx / 2 stays empty)
+    boundary_points: str = "wall"
 
 
 @dataclass(frozen=True)
@@ -266,7 +273,7 @@ def parse_wall_geometry(mapping: dict, dimension: int) -> WallGeometry:
     if mapping.get("lattice_fill") is not None:
         fill = mapping["lattice_fill"]
         extra = sorted(set(fill) - {"fluid_material", "wall_material", "spacing", "origin", "rotation_degrees",
-                                    "rotation_axis", "extent"})
+                                    "rotation_axis", "extent", "fluid_threshold", "boundary_points"})
         if extra:
             raise ValueError(f"numerics.wall_crossing.geometry.lattice_fill: unknown keys {extra}")
         extent = fill.get("extent") or {}
@@ -277,7 +284,11 @@ def parse_wall_geometry(mapping: dict, dimension: int) -> WallGeometry:
             rotation_degrees=float(fill.get("rotation_degrees", 0.0)),
             rotation_axis=_unit(fill.get("rotation_axis", (0.0, 0.0, 1.0)), "lattice_fill.rotation_axis", 3),
             extent_lower=None if "lower" not in extent else _vector(extent["lower"], "extent.lower", dimension),
-            extent_upper=None if "upper" not in extent else _vector(extent["upper"], "extent.upper", dimension))
+            extent_upper=None if "upper" not in extent else _vector(extent["upper"], "extent.upper", dimension),
+            fluid_threshold=float(fill.get("fluid_threshold", 0.5)),
+            boundary_points=str(fill.get("boundary_points", "wall")))
+        if lattice.boundary_points not in ("empty", "wall"):
+            raise ValueError(f"lattice_fill.boundary_points: {lattice.boundary_points!r}, expected empty or wall")
     limit = mapping.get("condition_limit")
     if limit is not None and not float(limit) >= 0.0:
         raise ValueError(f"numerics.wall_crossing.geometry.condition_limit: {limit!r}, expected >= 0 (0 = off)")
@@ -706,16 +717,19 @@ class FilledLattice:
 def lattice_fill(geometry: WallGeometry, spacing: float, support: float, lower, upper) -> FilledLattice:
     """The lattice of geometry.lattice_fill over [lower, upper]: fluid where sigma >= dx / 2, walls where
     -h < sigma < 0 (both within GEOMETRY_TOLERANCE L, so a rotated copy of a lattice classifies as the unrotated one),
-    nothing where 0 <= sigma < dx / 2."""
+    nothing where 0 < sigma < dx / 2; a point on the boundary (|sigma| <= tolerance) is a wall with boundary_points
+    wall (the default), empty with boundary_points empty."""
     fill = geometry.lattice_fill
     rotation = rotation_matrix(fill.rotation_degrees, fill.rotation_axis)
     points = lattice_points(spacing, fill.origin, rotation, lower, upper, geometry.dimension)
     scale = length_scale(geometry, lower, upper)
     tolerance = GEOMETRY_TOLERANCE * scale
     sigma = signed_distance(geometry, points, reach=support, scale=scale)
-    fluid = sigma >= 0.5 * spacing - tolerance
+    fluid = sigma >= fill.fluid_threshold * spacing - tolerance
     wall = (sigma < -tolerance) & (sigma > -support + tolerance)
-    empty = ~fluid & (sigma >= -tolerance)
+    if fill.boundary_points == "wall":
+        wall |= np.abs(sigma) <= tolerance
+    empty = ~fluid & ~wall & (sigma >= -tolerance)
     return FilledLattice(fluid_positions=points[fluid], wall_positions=points[wall], empty_count=int(empty.sum()),
                          empty_positions=points[empty], spacing=float(spacing))
 

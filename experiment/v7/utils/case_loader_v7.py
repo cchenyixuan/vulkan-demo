@@ -415,7 +415,9 @@ def _build_general_wall_store(wall_geometry, positions, is_wall, material_group,
     scale = length_scale(wall_geometry, lower, upper)
     source = build_general_wall_source(wall_geometry, positions[is_wall], material_group[is_wall], materials,
                                        positions[~is_wall], h, dimension, rule_set=settings.rule_set, scale=scale,
-                                       wall_material_by_primitive=by_primitive)
+                                       wall_material_by_primitive=by_primitive,
+                                       walls_on_boundary=(lattice_fill is not None
+                                                          and lattice_fill.boundary_points == "wall"))
     check = source.geometry_check
     print("[case_loader_v7] " + check.text().replace("\n", "\n[case_loader_v7] "), flush=True)
     allowed = wall_geometry.allow_unresolved or os.environ.get(ALLOW_UNRESOLVED_ENVIRONMENT, "0") == "1"

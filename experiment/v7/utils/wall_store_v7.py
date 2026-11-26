@@ -224,7 +224,8 @@ def build_wall_source(positions: np.ndarray, velocities: np.ndarray, material_gr
 def build_general_wall_source(geometry, positions: np.ndarray, material_groups: np.ndarray, materials: list,
                               fluid_positions: np.ndarray, smoothing_length: float, dimension: int,
                               rule_set: str = WALL_STORE_DEFAULT_RULE_SET, scale: Optional[float] = None,
-                              wall_material_by_primitive: Optional[dict] = None) -> WallSource:
+                              wall_material_by_primitive: Optional[dict] = None,
+                              walls_on_boundary: bool = False) -> WallSource:
     """The wall store of a general-geometry case (utils/wall_geometry_v7.py). positions: the candidate walls (the
     boundary particles of the case files, or the lattice fill's walls), float32. Kept: -h < sigma < 0 (a wall inside
     the fluid region is an error, a deeper one is dropped). Per kept wall j: the primitives it lies outside of
@@ -253,14 +254,20 @@ def build_general_wall_source(geometry, positions: np.ndarray, material_groups: 
                          f"at {bad[0].tolist()}, sigma {float(fluid_sigma[fluid_sigma <= 0.0][0]):.6g})")
     wall64 = positions.astype(np.float64)
     sigma = geometry_module.signed_distance(geometry, wall64, reach=h, scale=scale)
-    if (sigma >= -tolerance).any():
-        bad = wall64[sigma >= -tolerance]
+    # a lattice point on the boundary (the fill's walls_on_boundary): float32 moves it by up to an ulp of its
+    # coordinates, so on the boundary = within 8 ulp of the largest coordinate (or the geometry tolerance)
+    boundary_tolerance = max(tolerance, 8.0 * 2.0 ** -23 * float(np.abs(wall64).max(initial=1.0)))
+    on_boundary = (np.abs(sigma) <= boundary_tolerance if walls_on_boundary
+                   else np.zeros(sigma.shape, dtype=bool))
+    if ((sigma >= -tolerance) & ~on_boundary).any():
+        bad = wall64[(sigma >= -tolerance) & ~on_boundary]
         raise ValueError(f"general geometry: {bad.shape[0]:,} boundary particle(s) inside the fluid region or on its "
                          f"boundary (first at {bad[0].tolist()}, sigma {float(sigma[sigma >= -tolerance][0]):.6g})")
     kept = sigma > -h
     positions, material_groups, wall64 = positions[kept], material_groups[kept], wall64[kept]
     mirror_result = geometry_module.mirror_points(geometry, wall64, reach=h, scale=scale)
-    outside = geometry_module.membership(geometry, wall64) < 0.0
+    # the primitives a wall lies outside of (a wall on the boundary: the ones whose surface it lies on)
+    outside = geometry_module.membership(geometry, wall64) < (boundary_tolerance if walls_on_boundary else 0.0)
     plane_lists = [list(np.flatnonzero(row)) for row in outside]
     counts = np.array([len(items) for items in plane_lists], dtype=np.int64)
     if (counts == 0).any():
