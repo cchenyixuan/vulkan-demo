@@ -11,12 +11,17 @@ the outer at rest, Re = 20, R1 / h = 2 .. 20), against the analytic solution
 
 run: the production chain (chain_runner.run_chain; K = the device count), from rest; every sample (0.1 time units) the
 fluid is read back: kinetic energy, the largest speed, the counters; from t >= time - average on, v_theta and p in
-radial bins of width dx (R1 .. R2) are summed. The result (logs/general_geometry/taylor_couette/<name>/): the binned
-time averages, the relative L2 of v_theta against the analytic profile and of the pressure profile (minus its value at
-r = 0.75) against the analytic difference, the torque on the inner cylinder implied by the profile (a least-squares fit
-v_theta = a r + b / r: T = 4 pi mu b per unit length; NOT a sum of wall forces), the kinetic energy history.
+radial bins of width dx (R1 .. R2) are summed, with the analytic v_theta and p at every particle's own radius and the
+moments <r>, <1/r>. The result (logs/general_geometry/taylor_couette/<name>/): the binned time averages; the relative
+L2 of v_theta and of the pressure profile (minus its value at r = 0.75) against the analytic solution averaged over the
+bin's particles (*_particles, the primary measures) and against its value at the bin centre (the first version: a bin
+is dx wide and its mean radius is off the centre by up to dx / 2, which adds |dv/dr| x that offset); the torque on the
+inner cylinder implied by the profile (least squares <v> = a <r> + b <1/r>, and v = a r + b / r at the centres:
+T = 4 pi mu b per unit length; NOT a sum of wall forces); the kinetic energy history.
 table: claude/general_geometry/tables/taylor_couette.md, the order of convergence over R1 / h = 5, 10, 20, and the
-figures (v_theta and the pressure against r, L2 against R1 / h) with their CSV data in claude/general_geometry/.
+figures (the v_theta and pressure errors against r, L2 against R1 / h) with their CSV data in claude/general_geometry/.
+The c0 = 40 run (the Mach test): run --ratio 20 --case cases/general_geometry/taylor_couette_2d_r20_c40/case.yaml
+--name r20_c40.
 """
 
 from __future__ import annotations
@@ -61,7 +66,8 @@ def run(arguments) -> int:
     from experiment.wall_crossing.chain_runner import run_chain
     from experiment.wall_crossing.hydrostatic import read_fluid_state_of_chain
 
-    case_path = REPOSITORY_ROOT / "cases" / "general_geometry" / f"taylor_couette_2d_r{arguments.ratio}" / "case.yaml"
+    case_path = (REPOSITORY_ROOT / arguments.case).resolve() if arguments.case else (
+        REPOSITORY_ROOT / "cases" / "general_geometry" / f"taylor_couette_2d_r{arguments.ratio}" / "case.yaml")
     devices = [int(item) for item in (arguments.device_map or str(arguments.device)).split(",")]
     name = arguments.name or f"r{arguments.ratio}" + (f"_k{len(devices)}" if len(devices) > 1 else "")
     out = OUT_ROOT / name
@@ -81,13 +87,18 @@ def run(arguments) -> int:
     edges = np.arange(INNER, OUTER + 0.5 * spacing, spacing)
     edges[-1] = OUTER
     bins = edges.size - 1
-    sums = {"velocity": np.zeros(bins), "pressure": np.zeros(bins), "count": np.zeros(bins), "radial": np.zeros(bins)}
+    # per bin, besides the SPH values: the analytic solution at each particle's own radius and the radius moments of the
+    # fit (a bin is dx wide, and its particles do not sit evenly about the centre: the rings next to the walls and the
+    # lattice imprint move the mean radius by up to dx / 2, which against the analytic value at the bin centre is an
+    # error of |dv/dr| dx / 2 ~ 1e-2 at R1 / h = 20, larger than the solver's)
+    sums = {key: np.zeros(bins) for key in ("velocity", "pressure", "count", "radial", "exact_velocity",
+                                            "exact_pressure", "radius", "inverse_radius")}
     expected = int(case.initial.positions.shape[0])
     history = []
     averaged = {"samples": 0, "first": None}
     start_average = arguments.time - arguments.average
 
-    with LoggedRun(kind="taylor_couette", case=str(case_path.relative_to(REPOSITORY_ROOT)).replace("\\", "/")) as log:
+    with LoggedRun(kind="taylor_couette", case=str(case_path).replace("\\", "/")) as log:
         log.extra["name"] = name
 
         def on_sample(step: int, simulators: list, slab_cases: list) -> None:
@@ -116,6 +127,11 @@ def run(arguments) -> int:
                 sums["pressure"] += np.bincount(index, weights=state["pressures"], minlength=bins)
                 sums["radial"] += np.bincount(index, weights=radial, minlength=bins)
                 sums["count"] += np.bincount(index, minlength=bins)
+                exact_at_particles = analytic(radius, rest_density)
+                sums["exact_velocity"] += np.bincount(index, weights=exact_at_particles[0], minlength=bins)
+                sums["exact_pressure"] += np.bincount(index, weights=exact_at_particles[1], minlength=bins)
+                sums["radius"] += np.bincount(index, weights=radius, minlength=bins)
+                sums["inverse_radius"] += np.bincount(index, weights=1.0 / radius, minlength=bins)
                 averaged["samples"] += 1
                 averaged["first"] = averaged["first"] if averaged["first"] is not None else step * timestep
 
@@ -138,6 +154,20 @@ def run(arguments) -> int:
     dynamic_viscosity = rest_density * viscosity
     torque_fit = 4.0 * math.pi * dynamic_viscosity * float(fit[1])
     torque_exact = 4.0 * math.pi * dynamic_viscosity * b
+    # the same three measures against the analytic solution averaged over the bin's particles (primary since round 11's
+    # rerun): <v> - <v_exact(r_p)>, the pressure error less its value at r = 0.75, and the fit <v> = a <r> + b <1/r>
+    # (exact for the bin averages of a r + b / r)
+    exact_velocity_particles = sums["exact_velocity"] / count
+    exact_pressure_particles = sums["exact_pressure"] / count
+    mean_radius = sums["radius"] / count
+    velocity_l2_particles = float(np.sqrt(np.mean((velocity - exact_velocity_particles) ** 2))
+                                  / np.sqrt(np.mean(exact_velocity_particles ** 2)))
+    pressure_error = pressure - exact_pressure_particles
+    pressure_error = pressure_error - np.interp(REFERENCE_RADIUS, centres, pressure_error)
+    pressure_l2_particles = float(np.sqrt(np.mean(pressure_error ** 2)) / np.sqrt(np.mean(exact_pressure ** 2)))
+    fit_particles, *_ = np.linalg.lstsq(np.column_stack([mean_radius, sums["inverse_radius"] / count]), velocity,
+                                        rcond=None)
+    torque_fit_particles = 4.0 * math.pi * dynamic_viscosity * float(fit_particles[1])
     summary = {"name": name, "ratio": arguments.ratio, "devices": devices, "device_uuids": outcome["device_uuids"],
                "spacing": spacing, "support": float(case.physics.smoothing_length), "timestep": timestep,
                "fluid_particles": expected, "walls": int(case.wall_source.count), "steps": total_steps,
@@ -147,6 +177,11 @@ def run(arguments) -> int:
                                                             "b_exact": b},
                "torque_from_profile_fit": torque_fit, "torque_exact": torque_exact,
                "torque_relative_error": torque_fit / torque_exact - 1.0,
+               "velocity_l2_relative_particles": velocity_l2_particles,
+               "pressure_l2_relative_particles": pressure_l2_particles,
+               "fit_particles": {"a": float(fit_particles[0]), "b": float(fit_particles[1])},
+               "torque_relative_error_particles": torque_fit_particles / torque_exact - 1.0,
+               "bin_mean_radius_offset_maximum_over_spacing": float(np.abs(mean_radius - centres).max() / spacing),
                "elapsed_seconds": elapsed, "steps_per_second": outcome.get("steps_per_second"),
                "wall_seconds_per_unit_time": elapsed / (total_steps * timestep),
                "final": history[-1],
@@ -156,14 +191,17 @@ def run(arguments) -> int:
                "alive_constant": all(row["alive"] == expected for row in history)}
     np.savez(out / "profile.npz", centres=centres, velocity=velocity, pressure=pressure, pressure_shifted=pressure_shifted,
              radial=sums["radial"] / count, count=sums["count"], exact_velocity=exact_velocity,
-             exact_pressure=exact_pressure)
+             exact_pressure=exact_pressure, exact_velocity_particles=exact_velocity_particles,
+             exact_pressure_particles=exact_pressure_particles, mean_radius=mean_radius)
     with open(out / "history.csv", "w", newline="", encoding="utf-8") as handle:
         writer = csv.DictWriter(handle, fieldnames=list(history[0].keys()))
         writer.writeheader()
         writer.writerows(history)
     (out / "summary.json").write_text(json.dumps(summary, indent=1), encoding="utf-8")
     print(f"[taylor_couette] {name}: {total_steps:,} steps to t = {summary['time']:.2f} in {elapsed:.0f} s; v_theta L2 "
-          f"{velocity_l2:.3e}, pressure L2 {pressure_l2:.3e}, torque (profile fit) {100 * summary['torque_relative_error']:+.2f} %, "
+          f"{velocity_l2:.3e}, pressure L2 {pressure_l2:.3e}, torque (profile fit) {100 * summary['torque_relative_error']:+.2f} %; "
+          f"against the particles' own radii: v_theta L2 {velocity_l2_particles:.3e}, pressure L2 "
+          f"{pressure_l2_particles:.3e}, torque {100 * summary['torque_relative_error_particles']:+.2f} %; "
           f"fallbacks {summary['gradient_fallbacks']}, alive constant {summary['alive_constant']}", flush=True)
     return 0
 
@@ -177,76 +215,120 @@ def table(arguments) -> int:
         path = OUT_ROOT / f"r{ratio}" / "summary.json"
         if path.exists():
             rows[ratio] = (json.loads(path.read_text(encoding="utf-8")), dict(np.load(OUT_ROOT / f"r{ratio}" / "profile.npz")))
-    lines = ["| R1 / h | dx | 流体粒子 | 壁面粒子 | v_θ 相对 L2 | 压力剖面相对 L2 | 力矩（剖面拟合）相对误差 | 梯度回退（累计） | 粒子数守恒 |",
-             "|---|---|---|---|---|---|---|---|---|"]
-    for ratio, (summary, _) in rows.items():
+    variant_path = OUT_ROOT / "r20_c40" / "summary.json"
+    variant = json.loads(variant_path.read_text(encoding="utf-8")) if variant_path.exists() else None
+    lines = ["对每个粒子自己半径上的解析解（主要指标）；括号里是对箱中心解析值的旧比较（箱宽 dx，箱内粒子的平均半径偏离中心"
+             "最多到表中那一列，旧比较因此多出 |dv/dr| 乘这个偏离的误差）。", "",
+             "| R1 / h | dx | 流体粒子 | 壁面粒子 | v_θ 相对 L2 | 压力剖面相对 L2 | 力矩（剖面拟合）相对误差 | "
+             "箱内平均半径偏离中心（最大，/ dx） | 梯度回退（累计） | 粒子数守恒 |",
+             "|---|---|---|---|---|---|---|---|---|---|"]
+    entries = list(rows.items()) + ([("20, c0 = 40", (variant, None))] if variant else [])
+    for ratio, (summary, _) in entries:
         lines.append(f"| {ratio} | {summary['spacing']:g} | {summary['fluid_particles']:,} | {summary['walls']:,} | "
-                     f"{summary['velocity_l2_relative']:.3e} | {summary['pressure_l2_relative']:.3e} | "
-                     f"{100 * summary['torque_relative_error']:+.2f} % | {summary['gradient_fallbacks']} | "
+                     f"{summary['velocity_l2_relative_particles']:.3e}（{summary['velocity_l2_relative']:.3e}） | "
+                     f"{summary['pressure_l2_relative_particles']:.3e}（{summary['pressure_l2_relative']:.3e}） | "
+                     f"{100 * summary['torque_relative_error_particles']:+.2f} %（{100 * summary['torque_relative_error']:+.2f} %） | "
+                     f"{summary['bin_mean_radius_offset_maximum_over_spacing']:.2f} | {summary['gradient_fallbacks']} | "
                      f"{'是' if summary['alive_constant'] else '否'} |")
     orders = {}
     usable = [ratio for ratio in (5, 10, 20) if ratio in rows]
     if len(usable) >= 2:
-        for key in ("velocity_l2_relative", "pressure_l2_relative"):
+        for key in ("velocity_l2_relative_particles", "pressure_l2_relative_particles", "velocity_l2_relative",
+                    "pressure_l2_relative"):
             values = np.array([rows[ratio][0][key] for ratio in usable])
             slope = np.polyfit(np.log(np.array(usable, float)), np.log(values), 1)[0]
             pairwise = [math.log(values[k] / values[k + 1]) / math.log(usable[k + 1] / usable[k])
                         for k in range(len(usable) - 1)]
             orders[key] = {"fit": float(-slope), "pairwise": pairwise}
         lines.append("")
-        lines.append(f"收敛阶（R1/h = {', '.join(str(r) for r in usable)}，对数最小二乘；相邻两级）："
-                     f"v_θ {orders['velocity_l2_relative']['fit']:.2f}（"
-                     + "、".join(f"{value:.2f}" for value in orders["velocity_l2_relative"]["pairwise"])
-                     + f"），压力 {orders['pressure_l2_relative']['fit']:.2f}（"
-                     + "、".join(f"{value:.2f}" for value in orders["pressure_l2_relative"]["pairwise"]) + "）")
+        for title, velocity_key, pressure_key in (("对粒子半径", "velocity_l2_relative_particles",
+                                                   "pressure_l2_relative_particles"),
+                                                  ("对箱中心（旧）", "velocity_l2_relative", "pressure_l2_relative")):
+            lines.append(f"收敛阶，{title}（R1/h = {', '.join(str(r) for r in usable)}，对数最小二乘；相邻两级）："
+                         f"v_θ {orders[velocity_key]['fit']:.2f}（"
+                         + "、".join(f"{value:.2f}" for value in orders[velocity_key]["pairwise"])
+                         + f"），压力 {orders[pressure_key]['fit']:.2f}（"
+                         + "、".join(f"{value:.2f}" for value in orders[pressure_key]["pairwise"]) + "）")
+            lines.append("")
     TABLES.mkdir(parents=True, exist_ok=True)
     (TABLES / "taylor_couette.md").write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
     (OUT_ROOT / "orders.json").write_text(json.dumps(orders, indent=1), encoding="utf-8")
     print("\n".join(lines))
-    # figures + CSV
+    # figures + CSV: (a) the v_theta error <v> - <v_exact(r_p)> against r, (b) the same for the pressure (less its value
+    # at r = 0.75), (c) the relative L2 against R1 / h (the particle comparison solid, the bin-centre one dashed)
     plt.rcParams.update({"font.family": "serif", "font.size": 8, "axes.linewidth": 0.6})
-    figure, axes = plt.subplots(1, 3, figsize=(7.2, 2.4), constrained_layout=True)
-    colours = {2: "#9ecae1", 5: "#6baed6", 10: "#3182bd", 20: "#08519c"}
-    fine = np.linspace(INNER, OUTER, 400)
-    exact_velocity, exact_pressure, _, _ = analytic(fine, 1000.0)
-    axes[0].plot(fine, exact_velocity, color="black", linewidth=0.8, label="analytic")
-    axes[1].plot(fine, exact_pressure, color="black", linewidth=0.8, label="analytic")
+    figure, axes = plt.subplots(1, 3, figsize=(8.6, 2.4), constrained_layout=True)
+    colours = {2: "#c6dbef", 5: "#6baed6", 10: "#2171b5", 20: "#08306b"}
+    profiles = [(ratio, profile, "-", colours[ratio], f"R1/h = {ratio}") for ratio, (_, profile) in rows.items()
+                if ratio != 2]
+    if variant:
+        profiles.append(("20_c40", dict(np.load(OUT_ROOT / "r20_c40" / "profile.npz")), "--", colours[20],
+                         "R1/h = 20, c0 = 40"))
     with open(FIGURES / "taylor_couette_profiles.csv", "w", newline="", encoding="utf-8") as handle:
         writer = csv.writer(handle)
-        writer.writerow(["R1_over_h", "r", "v_theta_sph", "v_theta_exact", "p_minus_p075_sph", "p_minus_p075_exact"])
+        writer.writerow(["case", "r_bin_centre", "r_bin_mean", "v_theta_sph", "v_theta_exact_at_particles",
+                         "v_theta_exact_at_centre", "p_minus_p075_sph", "p_exact_at_particles", "p_exact_at_centre"])
         for ratio, (_, profile) in rows.items():
-            axes[0].plot(profile["centres"], profile["velocity"], "o", markersize=1.6, color=colours[ratio],
-                         label=f"R1/h = {ratio}")
-            axes[1].plot(profile["centres"], profile["pressure_shifted"], "o", markersize=1.6, color=colours[ratio],
-                         label=f"R1/h = {ratio}")
-            for values in zip(profile["centres"], profile["velocity"], profile["exact_velocity"],
-                              profile["pressure_shifted"], profile["exact_pressure"]):
-                writer.writerow([ratio, *[f"{float(value):.8g}" for value in values]])
-    axes[0].set_xlabel("r")
-    axes[0].set_ylabel(r"$v_\theta$")
-    axes[1].set_xlabel("r")
-    axes[1].set_ylabel(r"$p - p(0.75)$")
+            for values in zip(profile["centres"], profile["mean_radius"], profile["velocity"],
+                              profile["exact_velocity_particles"], profile["exact_velocity"], profile["pressure_shifted"],
+                              profile["exact_pressure_particles"], profile["exact_pressure"]):
+                writer.writerow([f"r{ratio}", *[f"{float(value):.8g}" for value in values]])
+        if variant:
+            profile = profiles[-1][1]
+            for values in zip(profile["centres"], profile["mean_radius"], profile["velocity"],
+                              profile["exact_velocity_particles"], profile["exact_velocity"], profile["pressure_shifted"],
+                              profile["exact_pressure_particles"], profile["exact_pressure"]):
+                writer.writerow(["r20_c40", *[f"{float(value):.8g}" for value in values]])
+    for name, profile, style, colour, label in profiles:
+        velocity_error = profile["velocity"] - profile["exact_velocity_particles"]
+        pressure_error = profile["pressure"] - profile["exact_pressure_particles"]
+        pressure_error = pressure_error - np.interp(REFERENCE_RADIUS, profile["centres"], pressure_error)
+        axes[0].plot(profile["centres"], 1e3 * velocity_error, style, color=colour, linewidth=0.8, label=label)
+        axes[1].plot(profile["centres"], pressure_error, style, color=colour, linewidth=0.8, label=label)
+    for axis in axes[:2]:
+        axis.axhline(0.0, color="0.6", linewidth=0.4)
+        axis.set_xlabel("r")
+    axes[0].set_ylabel(r"$\langle v_\theta \rangle - \langle v_\theta^{exact}(r_p) \rangle$  ($10^{-3}$)")
+    axes[1].set_ylabel("pressure error (Pa)")
     axes[0].legend(frameon=False, fontsize=6)
     ratios = np.array(list(rows), dtype=float)
-    for key, label, marker in (("velocity_l2_relative", r"$v_\theta$", "o"), ("pressure_l2_relative", "pressure", "s")):
+    for key, old_key, label, marker, colour in (
+            ("velocity_l2_relative_particles", "velocity_l2_relative", r"$v_\theta$", "o", "#08306b"),
+            ("pressure_l2_relative_particles", "pressure_l2_relative", "pressure", "s", "#6baed6")):
         values = np.array([rows[int(ratio)][0][key] for ratio in ratios])
-        axes[2].loglog(ratios, values, marker=marker, markersize=3, linewidth=0.8, label=label)
+        old_values = np.array([rows[int(ratio)][0][old_key] for ratio in ratios])
+        axes[2].loglog(ratios, values, marker=marker, markersize=3, linewidth=0.8, color=colour, label=label)
+        axes[2].loglog(ratios, old_values, marker=marker, markersize=2, linewidth=0.5, linestyle="--", color=colour,
+                       alpha=0.6, label=label + ", against the bin centre")
+        if variant:
+            axes[2].loglog([20.0], [variant[key]], marker=marker, markersize=4, linestyle="none", markerfacecolor="none",
+                           color=colour, label=label + r", $c_0 = 40$")
     reference_x = np.array([5.0, 20.0])
-    axes[2].loglog(reference_x, 0.5 * (rows[5][0]["velocity_l2_relative"] if 5 in rows else 1.0) * (reference_x / 5.0) ** -1,
-                   color="grey", linestyle="--", linewidth=0.6, label="slope -1")
-    axes[2].loglog(reference_x, 0.5 * (rows[5][0]["velocity_l2_relative"] if 5 in rows else 1.0) * (reference_x / 5.0) ** -2,
-                   color="grey", linestyle=":", linewidth=0.6, label="slope -2")
+    anchor = rows[5][0]["velocity_l2_relative_particles"] if 5 in rows else 1.0
+    axes[2].loglog(reference_x, 2.0 * anchor * (reference_x / 5.0) ** -1, color="grey", linestyle="--", linewidth=0.5,
+                   label="slope -1")
+    axes[2].loglog(reference_x, 2.0 * anchor * (reference_x / 5.0) ** -2, color="grey", linestyle=":", linewidth=0.5,
+                   label="slope -2")
+    axes[2].set_xticks([2, 5, 10, 20])
+    axes[2].set_xticklabels(["2", "5", "10", "20"])
+    axes[2].minorticks_off()
     axes[2].set_xlabel(r"$R_1 / h$")
     axes[2].set_ylabel("relative L2")
-    axes[2].legend(frameon=False, fontsize=6)
+    axes[2].legend(frameon=False, fontsize=5.5, loc="upper left", bbox_to_anchor=(1.02, 1.0))
+    for axis in axes:
+        axis.tick_params(direction="in", labelsize=6)
     FIGURES.mkdir(parents=True, exist_ok=True)
     figure.savefig(FIGURES / "taylor_couette.png", dpi=200)
     with open(FIGURES / "taylor_couette_l2.csv", "w", newline="", encoding="utf-8") as handle:
         writer = csv.writer(handle)
-        writer.writerow(["R1_over_h", "dx", "v_theta_l2_relative", "pressure_l2_relative", "torque_fit_relative_error"])
-        for ratio, (summary, _) in rows.items():
-            writer.writerow([ratio, summary["spacing"], summary["velocity_l2_relative"], summary["pressure_l2_relative"],
-                             summary["torque_relative_error"]])
+        writer.writerow(["case", "R1_over_h", "dx", "v_theta_l2_relative_particles", "pressure_l2_relative_particles",
+                         "torque_fit_relative_error_particles", "v_theta_l2_relative_bin_centre",
+                         "pressure_l2_relative_bin_centre", "torque_fit_relative_error_bin_centre"])
+        for ratio, (summary, _) in entries:
+            writer.writerow([f"r{ratio}".replace(", c0 = 40", "_c40"), summary["ratio"], summary["spacing"],
+                             summary["velocity_l2_relative_particles"], summary["pressure_l2_relative_particles"],
+                             summary["torque_relative_error_particles"], summary["velocity_l2_relative"],
+                             summary["pressure_l2_relative"], summary["torque_relative_error"]])
     return 0
 
 
@@ -262,6 +344,7 @@ def main() -> int:
     run_parser.add_argument("--average", type=float, default=5.0)
     run_parser.add_argument("--sample-time", type=float, default=0.1)
     run_parser.add_argument("--name", default=None)
+    run_parser.add_argument("--case", default=None, help="another case file (a variant of the ratio's case)")
     commands.add_parser("table")
     arguments = parser.parse_args()
     return {"run": run, "table": table}[arguments.command](arguments)

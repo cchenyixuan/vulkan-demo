@@ -38,6 +38,9 @@ def main() -> int:
     parser.add_argument("--fluid-inverse", action="store_true",
                         help="general geometry: also save wall_crossing_fluid_inverse (A_f^-1, the gradient guard's "
                              "condition estimate and the valid flag) of every row (zeroed before the evaluation)")
+    parser.add_argument("--fused-only", action="store_true",
+                        help="general geometry, the coverage check: record the fused pass only (no force); with "
+                             "--fluid-inverse the rows the near-wall pipeline wrote show as non-zero A_f^-1")
     arguments = parser.parse_args()
     repo = pathlib.Path(arguments.repo).resolve()
     sys.path.insert(0, str(repo))
@@ -85,14 +88,16 @@ def main() -> int:
     if arguments.split:
         # the step's recording of a pass: the split pipelines where the slab splits, else the key's own pipeline
         simulator._record_pass_dispatch(command, "correction_density_all", groups)
-        simulator._record_compute_barrier(command)
-        simulator._record_pass_dispatch(command, "force_all", groups)
+        if not arguments.fused_only:
+            simulator._record_compute_barrier(command)
+            simulator._record_pass_dispatch(command, "force_all", groups)
     else:
         simulator._bind_pipeline_and_sets(command, "correction_density_all")
         vkCmdDispatch(command, groups, 1, 1)
-        simulator._record_compute_barrier(command)
-        simulator._bind_pipeline_and_sets(command, "force_all")
-        vkCmdDispatch(command, groups, 1, 1)
+        if not arguments.fused_only:
+            simulator._record_compute_barrier(command)
+            simulator._bind_pipeline_and_sets(command, "force_all")
+            vkCmdDispatch(command, groups, 1, 1)
     simulator._record_compute_barrier(command)
     vkEndCommandBuffer(command)
     context.submit_and_wait(command)

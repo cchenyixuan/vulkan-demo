@@ -27,8 +27,10 @@ ROOT = REPOSITORY_ROOT / "logs" / "general_geometry" / "hydrostatic"
 EARLIER = REPOSITORY_ROOT / "logs" / "wall_crossing" / "hydrostatic" / "2d_n250_gy_crossing"
 FIGURES = REPOSITORY_ROOT / "claude" / "general_geometry"
 TABLES = FIGURES / "tables"
-RUNS = (("box_gy", "盒子（原路径，本代码）"), ("circle", "圆形"), ("square30", "倾斜 30° 的正方形"),
-        ("hexagon", "正六边形"), ("triangle", "正三角形"))
+RUNS = (("box_gy", "盒子（原路径，本代码）"), ("circle_bw", "圆形"), ("square30", "倾斜 30° 的正方形"),
+        ("hexagon_bw", "正六边形"), ("triangle", "正三角形"),
+        ("circle", "圆形，任务书原规则（边界上的 28 个点留空）"),
+        ("hexagon", "正六边形，任务书原规则（顶点留空）：爆炸"))
 
 
 def load(directory: pathlib.Path) -> tuple:
@@ -74,7 +76,8 @@ def main() -> int:
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
     plt.rcParams.update({"font.family": "serif", "font.size": 8, "axes.linewidth": 0.6})
-    colours = {"box_gy": "#08306b", "circle": "#08519c", "square30": "#3182bd", "hexagon": "#6baed6",
+    # the figure: the default rule's runs and the earlier box (the brief-rule rows are in the table only)
+    colours = {"box_gy": "#08306b", "circle_bw": "#08519c", "square30": "#3182bd", "hexagon_bw": "#6baed6",
                "triangle": "#9ecae1", "earlier_box": "grey"}
     figure, axes = plt.subplots(1, 3, figsize=(7.4, 2.3), constrained_layout=True)
     with open(FIGURES / "hydrostatic_history.csv", "w", newline="", encoding="utf-8") as handle:
@@ -82,13 +85,16 @@ def main() -> int:
         writer.writerow(["container", "time", "speed_maximum_over_sqrt_gH", "speed_rms_over_sqrt_gH",
                          "pressure_level_over_rho_g_H", "density_mean"])
         for name, (label, summary, series, _, _) in entries.items():
+            if name not in colours:
+                continue
             velocity = summary["scales"]["velocity_sqrt_g_extent"]
             pressure = summary["scales"]["pressure_rho_g_extent"]
             time = np.array([float(row["time"]) for row in series])
             maximum = np.array([float(row["speed_maximum"]) for row in series]) / velocity
             rms = np.array([float(row["speed_root_mean_square"]) for row in series]) / velocity
-            level = np.array([float(row["pressure_level_at_centre"]) for row in series]) / pressure
-            density = np.array([float(row["density_mean"]) for row in series])
+            # the earlier box run's series has no pressure level or mean density (NaN: not drawn)
+            level = np.array([float(row.get("pressure_level_at_centre") or "nan") for row in series]) / pressure
+            density = np.array([float(row.get("density_mean") or "nan") for row in series])
             for values in zip(time, maximum, rms, level, density):
                 writer.writerow([name, *[f"{float(value):.6g}" for value in values]])
             style = "--" if name == "earlier_box" else "-"

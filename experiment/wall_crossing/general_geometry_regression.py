@@ -44,7 +44,19 @@ STATES = {
              "box_run/state_n250/checkpoints/c0000050000.npz"),
     "n50_3d": ("cases/cavity3d_re1000_n50_hdx4_crossing/case.yaml", "box_run/state_n50/checkpoints/c0000008000.npz"),
 }
-HALF_SPACE_CASE = "cases/general_geometry/cavity_2d_n250_box_half_spaces/case.yaml"
+# the coverage check's states (general path): label -> (case, state under OUT)
+COVERAGE_STATES = {
+    "n250": ("cases/general_geometry/cavity_2d_n250_box_half_spaces/case.yaml", STATES["n250"][1]),
+    "n50_3d": ("cases/general_geometry/cavity3d_n50_box_half_spaces/case.yaml", STATES["n50_3d"][1]),
+    # a rotating body (spec const 140 = 1): box_run.py to t = 2 with a checkpoint every time unit
+    "couette_r10": ("cases/general_geometry/taylor_couette_2d_r10/case.yaml",
+                    "box_run/state_couette_r10/checkpoints/c0000002500.npz"),
+}
+HALF_SPACE_CASES = {
+    # label: (the general-path case, the box half-width, the kernel support h)
+    "n250": ("cases/general_geometry/cavity_2d_n250_box_half_spaces/case.yaml", 0.502, 0.02),
+    "n50_3d": ("cases/general_geometry/cavity3d_n50_box_half_spaces/case.yaml", 0.51, 0.08),
+}
 PYTHON = sys.executable
 
 
@@ -55,10 +67,18 @@ def environment() -> dict:
 
 
 def evaluate(repo: pathlib.Path, case: str, state: pathlib.Path, device: int, out: pathlib.Path,
-             fluid_inverse: bool = False) -> None:
-    command = [PYTHON, str(REPOSITORY_ROOT / "experiment" / "wall_crossing" / "frozen_evaluate.py"), "--repo", str(repo),
-               "--case", str((REPOSITORY_ROOT / case).resolve()), "--state", str(state), "--device", str(device),
-               "--out", str(out), "--sort-voxel-lists", "--split"] + (["--fluid-inverse"] if fluid_inverse else [])
+             fluid_inverse: bool = False, split: bool = True, fused_only: bool = False, environment_extra=None) -> None:
+    command = ([PYTHON, str(REPOSITORY_ROOT / "experiment" / "wall_crossing" / "frozen_evaluate.py"), "--repo",
+                str(repo), "--case", str((REPOSITORY_ROOT / case).resolve()), "--state", str(state), "--device",
+                str(device), "--out", str(out), "--sort-voxel-lists"] + (["--split"] if split else [])
+               + (["--fluid-inverse"] if fluid_inverse else []) + (["--fused-only"] if fused_only else []))
+    if environment_extra:
+        result = subprocess.run(command, env={**environment(), **environment_extra}, capture_output=True, text=True,
+                                encoding="utf-8", errors="replace")
+        if result.returncode != 0 or not out.exists():
+            raise RuntimeError(f"frozen_evaluate {repo.name} {case}: exit {result.returncode}\n{result.stdout[-3000:]}\n"
+                               f"{result.stderr[-3000:]}")
+        return
     result = subprocess.run(command, env=environment(), capture_output=True, text=True, encoding="utf-8",
                             errors="replace")
     if result.returncode != 0 or not out.exists():
@@ -149,31 +169,98 @@ def frozen(arguments) -> int:
     return 0 if identical else 1
 
 
+def lid_edge_distance(positions: np.ndarray, half_width: float, dimension: int) -> np.ndarray:
+    """The distance of each (inside) row to the lid's edges: the two lid corners (+-a, a) in 2-D, the four lid edges
+    y = a, |x| = a and y = a, |z| = a in 3-D (the lid is the plane y = a of the box [-a, a]^D)."""
+    above = positions[:, 1] - half_width
+    if dimension == 2:
+        return np.hypot(np.abs(positions[:, 0]) - half_width, above)
+    return np.minimum(np.hypot(np.abs(positions[:, 0]) - half_width, above),
+                      np.hypot(np.abs(positions[:, 2]) - half_width, above))
+
+
 def half_spaces(arguments) -> int:
     out = OUT / "frozen"
     out.mkdir(parents=True, exist_ok=True)
-    case, state = STATES["n250"]
+    label = arguments.label
+    case, state = STATES[label]
+    general_case, half_width, support = HALF_SPACE_CASES[label]
+    dimension = 3 if label.endswith("_3d") else 2
     state_path = OUT / state
-    box_path, general_path = out / "n250_this_box.npz", out / "n250_this_half_spaces.npz"
+    box_path, general_path = out / f"{label}_this_box.npz", out / f"{label}_this_half_spaces.npz"
     evaluate(REPOSITORY_ROOT, case, state_path, arguments.device, box_path)
-    evaluate(REPOSITORY_ROOT, HALF_SPACE_CASE, state_path, arguments.device, general_path, fluid_inverse=True)
+    evaluate(REPOSITORY_ROOT, general_case, state_path, arguments.device, general_path, fluid_inverse=True)
     box, general = dict(np.load(box_path)), dict(np.load(general_path))
     positions = box["positions"].astype(np.float64)
-    support = 0.02
-    corners = np.array([[-0.502, 0.502], [0.502, 0.502]])
-    corner_distance = np.min(np.linalg.norm(positions[:, None, :2] - corners[None, :, :], axis=2), axis=1)
-    away = corner_distance >= support
-    summary = {"all rows": compare(box, general), f"rows >= h from the lid corners": compare(box, general, away),
-               "rows < h from the lid corners": int((~away).sum())}
+    away = lid_edge_distance(positions, half_width, dimension) >= support
+    summary = {"all rows": compare(box, general), "rows >= h from the lid edges": compare(box, general, away),
+               "rows < h from the lid edges": compare(box, general, ~away),
+               "rows < h from the lid edges (count)": int((~away).sum())}
     lines = ["| 行 | " + " | ".join(FIELDS) + " |", "|---|" + "---|" * len(FIELDS)]
-    for name in ("all rows", "rows >= h from the lid corners"):
+    for name in ("all rows", "rows >= h from the lid edges", "rows < h from the lid edges"):
         lines.append(f"| {name} | " + " | ".join(cell(summary[name][field]) for field in FIELDS) + " |")
-    (OUT / "half_spaces.json").write_text(json.dumps(summary, indent=1), encoding="utf-8")
+    suffix = "" if label == "n250" else f"_{label}"
+    (OUT / f"half_spaces{suffix}.json").write_text(json.dumps(summary, indent=1), encoding="utf-8")
     TABLES.mkdir(parents=True, exist_ok=True)
-    (TABLES / "regression_half_spaces.md").write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+    (TABLES / f"regression_half_spaces{suffix}.md").write_text("\n".join(lines) + "\n", encoding="utf-8",
+                                                               newline="\n")
     print("\n".join(lines))
-    print(f"rows within h of the lid corners: {summary['rows < h from the lid corners']}")
+    print(f"rows within h of the lid edges: {summary['rows < h from the lid edges (count)']}")
     return 0
+
+
+def coverage(arguments) -> int:
+    """The general path's near-wall coverage and repeatability on a frozen state: the fused pass alone, A_f^-1 zeroed
+    before it. Reference: the one-pipeline build (class 0, every particle), which writes A_f^-1 for every particle with
+    a wall pair. Then the split dispatch (the step's: interior + near-wall pipelines, no barrier between them) and the
+    near-wall pipeline alone (V7_WALL_CROSSING_SPLIT_TIMING_SKIP=interior), each --repeats times: the rows written must
+    be the reference's, and the repeats bit-identical (A_f^-1, A^-1). Then the whole evaluation (fused + force, split)
+    twice: bit-identical in every field."""
+    out = OUT / "coverage"
+    out.mkdir(parents=True, exist_ok=True)
+    general_case, state = COVERAGE_STATES[arguments.label]
+    state_path = OUT / state
+    reference_path = out / f"{arguments.label}_reference.npz"
+    evaluate(REPOSITORY_ROOT, general_case, state_path, arguments.device, reference_path, fluid_inverse=True,
+             split=False, fused_only=True)
+    reference = dict(np.load(reference_path))
+    reference_rows = (reference["fluid_inverse"] != 0.0).any(axis=1)
+    lines = [f"| {arguments.label} | 方式 | 写了 A_f⁻¹ 的行（基准 {int(reference_rows.sum()):,}） | 漏掉的行（整 warp） | "
+             "各次之间 A_f⁻¹ / A⁻¹ |", "|---|---|---|---|---|"]
+    verdicts = []
+    for name, environment_extra in (("split", None), ("near_wall_only", {"V7_WALL_CROSSING_SPLIT_TIMING_SKIP": "interior"})):
+        runs = []
+        for repeat in range(arguments.repeats):
+            path = out / f"{arguments.label}_{name}_{repeat}.npz"
+            evaluate(REPOSITORY_ROOT, general_case, state_path, arguments.device, path, fluid_inverse=True,
+                     split=True, fused_only=True, environment_extra=environment_extra)
+            runs.append(dict(np.load(path)))
+        written = [(run["fluid_inverse"] != 0.0).any(axis=1) for run in runs]
+        missing = [int((reference_rows & ~rows).sum()) for rows in written]
+        extra = [int((rows & ~reference_rows).sum()) for rows in written]
+        identical = all(np.array_equal(run["fluid_inverse"].view(np.uint32), runs[0]["fluid_inverse"].view(np.uint32))
+                        and np.array_equal(run["correction_inverse"].view(np.uint32),
+                                           runs[0]["correction_inverse"].view(np.uint32)) for run in runs[1:])
+        verdicts.append(all(value == 0 for value in missing + extra) and identical)
+        lines.append(f"| | {name}（{arguments.repeats} 次） | {', '.join(f'{int(rows.sum()):,}' for rows in written)} | "
+                     f"{', '.join(str(value) for value in missing)}"
+                     + (f"（多出 {', '.join(str(value) for value in extra)}）" if any(extra) else "")
+                     + f" | {'逐位相同' if identical else '不同'} |")
+    whole = []
+    for repeat in range(2):
+        path = out / f"{arguments.label}_whole_{repeat}.npz"
+        evaluate(REPOSITORY_ROOT, general_case, state_path, arguments.device, path, fluid_inverse=True, split=True)
+        whole.append(dict(np.load(path)))
+    entry = compare(whole[0], whole[1])
+    whole_identical = all(value["rows"] == 0 for value in entry.values())
+    verdicts.append(whole_identical)
+    lines.append(f"| | 整个冻结评估（融合遍 + 受力，拆分），2 次 | | | "
+                 f"{'逐位相同' if whole_identical else '; '.join(f'{k}: {cell(v)}' for k, v in entry.items())} |")
+    TABLES.mkdir(parents=True, exist_ok=True)
+    (TABLES / f"regression_coverage_{arguments.label}.md").write_text("\n".join(lines) + "\n", encoding="utf-8",
+                                                                      newline="\n")
+    print("\n".join(lines))
+    return 0 if all(verdicts) else 1
 
 
 def main() -> int:
@@ -187,8 +274,14 @@ def main() -> int:
     frozen_parser.add_argument("--labels", default="n250,n50_3d")
     half_parser = commands.add_parser("half-spaces")
     half_parser.add_argument("--device", type=int, default=1)
+    half_parser.add_argument("--label", default="n250", choices=sorted(HALF_SPACE_CASES))
+    coverage_parser = commands.add_parser("coverage")
+    coverage_parser.add_argument("--device", type=int, default=1)
+    coverage_parser.add_argument("--label", default="n50_3d", choices=sorted(COVERAGE_STATES))
+    coverage_parser.add_argument("--repeats", type=int, default=3)
     arguments = parser.parse_args()
-    return {"spirv": spirv, "frozen": frozen, "half-spaces": half_spaces}[arguments.command](arguments)
+    return {"spirv": spirv, "frozen": frozen, "half-spaces": half_spaces,
+            "coverage": coverage}[arguments.command](arguments)
 
 
 if __name__ == "__main__":

@@ -14,6 +14,9 @@ Writes cases/general_geometry/<name>/case.yaml (and materials.yaml where a case 
                                     containers full of fluid at rest, gravity -y, dx of the 250^2 hydrostatic box (4.4)
   hydrostatic_2d_box_half_spaces    the 250^2 hydrostatic box (lid at rest) as four half-spaces (the guard's statistics)
   taylor_couette_2d_r{2,5,10,20}    R1 = 0.5, R2 = 1, inner cylinder at Omega1 R1 = 1, Re = 20, R1 / h = 2 .. 20 (4.5)
+  taylor_couette_2d_r20_c40         R1 / h = 20 with c0 = 40 (the Mach test of 4.5)
+  taylor_couette_2d_r20_simple      timing only: the R1 / h = 20 particles with wall_boundary simple (4.5)
+  cavity3d_n50_box_half_spaces      the axis-aligned 3-D N = 50 cavity as six half-spaces (the control of 4.6)
   cavity3d_n50_rot30                the 3-D N = 50 cavity (h / dx = 4, Re 1000) turned 30 degrees about (1, 1, 1) (4.6)
 Every cavity / container uses the numerics of the case it is compared with; the volume constraint is on.
 """
@@ -309,7 +312,91 @@ def main() -> int:
                                "lower": (-0.95, -0.95, -0.95), "upper": (0.95, 0.95, 0.95)},
                       analysis_rotation={"degrees": 30.0, "centre": (0.0, 0.0, 0.0), "axis": axis}),
         "../../cavity3d_re1000_n50/materials.yaml", max_per_voxel=128, max_incoming=32, numerics=numerics_3d), force)
+
+    # ---- 4.6, control: the axis-aligned 3-D N = 50 cavity (its OBJ particles) with the box as six half-spaces
+    write("cavity3d_n50_box_half_spaces", case_text(
+        "GENERAL GEOMETRY (claude/general_geometry_report.md 4.6, control): the axis-aligned 3-D N = 50 cavity of\n"
+        "cases/cavity3d_re1000_n50_hdx4_crossing (its particles, numerics, materials) with the box [-0.51, 0.51]^3\n"
+        "written as six half-spaces: the general path on the box, to separate the path from the rotation.",
+        3, 0.08, 0.01, 100.0, (0, 0, 0),
+        geometry_text(box_primitives(HALF_WIDTH_3D, 3, np.eye(3), lid_material=None),
+                      [{"name": "fixed"}, {"name": "lid", "velocity": (1.0, 0.0, 0.0)}], 3),
+        "../../cavity3d_re1000_n50/materials.yaml",
+        particles=("  particles:\n"
+                   "    - {file: ../../cavity3d_re1000_n50/domain.obj,   material: stick_water}\n"
+                   "    - {file: ../../cavity3d_re1000_n50/wall.obj,     material: stick_wall}\n"
+                   "    - {file: ../../cavity3d_re1000_n50/wall_top.obj, material: stick_lid}\n"),
+        frame="../../cavity3d_re1000_n50/frame.obj", max_per_voxel=128, max_incoming=32, pool_size="377856",
+        numerics=numerics_3d), force)
+
+    # ---- 4.5, timing only: the Taylor-Couette R1/h = 20 particles with wall_boundary simple (the walls in the pool)
+    write_simple_couette(20, force)
+    # ---- 4.5, the Mach test: R1/h = 20 with c0 = 40 (dt halves)
+    write_couette_sound_speed(20, 40.0, force)
     return 0
+
+
+def write_couette_sound_speed(ratio: int, speed_of_sound: float, force: bool) -> None:
+    """cases/general_geometry/taylor_couette_2d_r<ratio>_c<c0>: taylor_couette_2d_r<ratio> with another speed of sound
+    (the Mach number of claude/general_geometry_report.md 4.5; the time step follows c0, the defrag cadence stays)."""
+    source = CASE_ROOT / f"taylor_couette_2d_r{ratio}" / "case.yaml"
+    directory = CASE_ROOT / f"taylor_couette_2d_r{ratio}_c{speed_of_sound:g}"
+    if (directory / "case.yaml").exists() and not force:
+        return
+    text = source.read_text(encoding="utf-8")
+    old_speed = f"  speed_of_sound: {TAYLOR_COUETTE['speed_of_sound']:g}\n"
+    old_comment = f"c0 = {TAYLOR_COUETTE['speed_of_sound']:g}\n# (Mach {1.0 / TAYLOR_COUETTE['speed_of_sound']:g})"
+    if old_speed not in text or old_comment not in text:
+        raise ValueError(f"{source}: no '{old_speed.strip()}' or comment to replace")
+    text = (text.replace(old_speed, f"  speed_of_sound: {speed_of_sound:g}\n")
+            .replace(old_comment, f"c0 = {speed_of_sound:g}\n# (Mach {1.0 / speed_of_sound:g}; the Mach test)")
+            .replace("material_library: materials.yaml", f"material_library: ../taylor_couette_2d_r{ratio}/materials.yaml"))
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / "case.yaml").write_text(text, encoding="utf-8", newline="\n")
+    print(f"[general_geometry_cases] wrote {(directory / 'case.yaml').relative_to(REPOSITORY_ROOT)}")
+
+
+def write_simple_couette(ratio: int, force: bool) -> None:
+    """cases/general_geometry/taylor_couette_2d_r<ratio>_simple: the lattice fill of taylor_couette_2d_r<ratio> (fluid and
+    the walls -h < sigma < 0) as OBJ files, wall_boundary simple, the walls static (simple has no rotating wall): the
+    same particle set for the timing comparison of claude/general_geometry_report.md 4.5 (not a physical case)."""
+    import yaml
+    from experiment.v7.utils.wall_geometry_v7 import lattice_fill, parse_wall_geometry
+    source = CASE_ROOT / f"taylor_couette_2d_r{ratio}" / "case.yaml"
+    data = yaml.safe_load(source.read_text(encoding="utf-8"))
+    geometry = parse_wall_geometry(data["numerics"]["wall_crossing"]["geometry"], 2)
+    fill = geometry.lattice_fill
+    spacing = 2.0 * float(data["physics"]["particle_radius"])
+    filled = lattice_fill(geometry, spacing, float(data["physics"]["h"]), fill.extent_lower, fill.extent_upper)
+    directory = CASE_ROOT / f"taylor_couette_2d_r{ratio}_simple"
+    if (directory / "case.yaml").exists() and (directory / "domain.obj").exists() and not force:
+        return
+    directory.mkdir(parents=True, exist_ok=True)
+    for name, positions in (("domain.obj", filled.fluid_positions), ("wall.obj", filled.wall_positions)):
+        with open(directory / name, "w", encoding="utf-8", newline="\n") as handle:
+            handle.write(f"# {positions.shape[0]} particles\n")
+            for x, y, z in positions:
+                handle.write(f"v {x:.9f} {y:.9f} {z:.9f}\n")
+    everything = np.concatenate([filled.fluid_positions, filled.wall_positions])
+    with open(directory / "frame.obj", "w", encoding="utf-8", newline="\n") as handle:
+        for corner in (everything.min(axis=0), everything.max(axis=0)):
+            handle.write(f"v {corner[0]:.9f} {corner[1]:.9f} {corner[2]:.9f}\n")
+    numerics = data["numerics"]
+    pool = int(1.2 * everything.shape[0] / 128 + 1) * 128
+    text = (source.read_text(encoding="utf-8")
+            .split("numerics:", 1)[0].replace("schema_version: 2\n\n", "schema_version: 2\n\n# TIMING ONLY (claude/"
+                                              "general_geometry_report.md 4.5): the particles of "
+                                              f"taylor_couette_2d_r{ratio} with wall_boundary simple, static walls.\n"))
+    text += ("numerics:\n" + NUMERICS_2D.replace("  wall_boundary: crossing\n  volume_constraint:\n    enabled: true\n",
+                                                 "  wall_boundary: simple\n")
+             .replace("  defrag_cadence: 1000\n", f"  defrag_cadence: {numerics['defrag_cadence']}\n")
+             + f"\ncapacities:\n  pool_size: {pool}\n  max_per_voxel: 96\n  max_incoming: 16\n  workgroup: 128\n\n"
+             "material_library: ../taylor_couette_2d_r20/materials.yaml\n\ngeometry:\n  frame: frame.obj\n"
+             "  particles:\n    - {file: domain.obj, material: couette_fluid}\n"
+             "    - {file: wall.obj,   material: couette_wall}\n")
+    (directory / "case.yaml").write_text(text, encoding="utf-8", newline="\n")
+    print(f"[general_geometry_cases] wrote {(directory / 'case.yaml').relative_to(REPOSITORY_ROOT)} "
+          f"({filled.fluid_positions.shape[0]:,} fluid, {filled.wall_positions.shape[0]:,} walls)")
 
 
 if __name__ == "__main__":

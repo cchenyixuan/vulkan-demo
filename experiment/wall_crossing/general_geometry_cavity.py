@@ -8,9 +8,12 @@ turned back by the runner before sampling (numerics.wall_crossing.geometry.analy
     .venv/Scripts/python.exe -m experiment.wall_crossing.general_geometry_cavity
 
 Groups: box (the box path, three runs: the axis-aligned reference and the run-to-run scatter), half_spaces (the box
-as four half-spaces, the general path, two runs: 4.1.3), rot30_all and rot30_walls (three runs each: 4.3). Per group
+as four half-spaces, the general path: 4.1.3), rot30_all and rot30_walls (4.3), three runs each with the junction rule
+of commit 7233c43 (v_w of the record's body; runs *_fix_r*), and the same three groups with the first version's rule
+(v_w of the crossed primitive's body; runs *_r*: the failed regression, report section 7). Per group
 the mean and the range (max - min) of each quantity's deviation from Marchi (%), the difference of the group mean
 from the box's in percentage points against the scatter, and the difference of the mean dense centre lines.
+Each run's analysis is cached in logs/general_geometry/cavity/run_analysis/<run>.json (delete it to redo).
 Writes logs/general_geometry/cavity/analysis.json, claude/general_geometry/tables/cavity_*.md,
 claude/general_geometry/cavity_extrema.png + .csv, cavity_startup.png + .csv.
 """
@@ -31,11 +34,22 @@ if str(REPOSITORY_ROOT) not in sys.path:
 ROOT = REPOSITORY_ROOT / "logs" / "general_geometry" / "cavity" / "cavity"
 FIGURES = REPOSITORY_ROOT / "claude" / "general_geometry"
 TABLES = FIGURES / "tables"
-GROUPS = {"box": ("box_r1", "box_r2", "box_r3"), "half_spaces": ("half_spaces_r1", "half_spaces_r2"),
-          "rot30_all": ("rot30_all_r1", "rot30_all_r2", "rot30_all_r3"),
-          "rot30_walls": ("rot30_walls_r1", "rot30_walls_r2", "rot30_walls_r3")}
+GROUPS = {"box": ("box_r1", "box_r2", "box_r3"),
+          "half_spaces": ("half_spaces_fix_r1", "half_spaces_fix_r2", "half_spaces_fix_r3"),
+          "rot30_all": ("rot30_all_fix_r1", "rot30_all_fix_r2", "rot30_all_fix_r3"),
+          # rot30_walls_fix_r1 lost all but 30 particles within one sample interval at t = 40.1 (no precursor, no
+          # driver event; report section 7.3), r4 replaces it
+          "rot30_walls": ("rot30_walls_fix_r2", "rot30_walls_fix_r3", "rot30_walls_fix_r4"),
+          "half_spaces_first": ("half_spaces_r1", "half_spaces_r2"),
+          "rot30_all_first": ("rot30_all_r1", "rot30_all_r2", "rot30_all_r3"),
+          "rot30_walls_first": ("rot30_walls_r1", "rot30_walls_r2", "rot30_walls_r3")}
 LABELS = {"box": "盒子（原路径）", "half_spaces": "盒子写成半空间（一般路径）", "rot30_all": "整体转 30°",
-          "rot30_walls": "只转墙 30°"}
+          "rot30_walls": "只转墙 30°", "half_spaces_first": "盒子写成半空间，初版规则（k* 的物体）",
+          "rot30_all_first": "整体转 30°，初版规则", "rot30_walls_first": "只转墙 30°，初版规则"}
+TICKS = {"box": "box path", "half_spaces": "half-spaces", "rot30_all": "turned (all)", "rot30_walls": "turned (walls)",
+         "half_spaces_first": "half-spaces, first rule", "rot30_all_first": "turned (all), first rule",
+         "rot30_walls_first": "turned (walls), first rule"}
+CACHE = REPOSITORY_ROOT / "logs" / "general_geometry" / "cavity" / "run_analysis"
 QUANTITIES = ("psi_min", "u_min", "v_max", "v_min")
 
 
@@ -44,8 +58,18 @@ def analyse() -> dict:
     from experiment.validation.cavity_reference import marchi2021
     reference = marchi2021()["extrema"]
     runs = {}
+    CACHE.mkdir(parents=True, exist_ok=True)
     for group, names in GROUPS.items():
         for name in names:
+            cached = CACHE / f"{name}.json"
+            if cached.exists():
+                runs[name] = json.loads(cached.read_text(encoding="utf-8"))
+                runs[name]["group"] = group
+                continue
+            result = ROOT / name / "result.json"
+            if not result.exists() or json.loads(result.read_text(encoding="utf-8")).get("status") != "complete":
+                print(f"[cavity] {name}: not finished", flush=True)
+                continue
             run = load_run(name, root=ROOT)
             if run is None:
                 print(f"[cavity] {name}: no run", flush=True)
@@ -67,6 +91,7 @@ def analyse() -> dict:
                           "startup": [{"time": row["time"], "kinetic_energy": row["kinetic_energy"],
                                        "max_speed": row["max_speed"]} for row in rows[:25]],
                           "mls_fallbacks": int(sum(row.get("mls_fallbacks", 0) for row in rows))}
+            cached.write_text(json.dumps(runs[name], default=float), encoding="utf-8")
             print(f"[cavity] {name}: window {analysis['window']}, " + ", ".join(
                 f"{key} {deviation[key]:+.3f} %" for key in QUANTITIES if deviation[key] is not None)
                   + f", L2 {runs[name]['l2_u']:.5f} / {runs[name]['l2_v']:.5f}", flush=True)
@@ -135,8 +160,9 @@ def main() -> int:
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
     plt.rcParams.update({"font.family": "serif", "font.size": 8, "axes.linewidth": 0.6})
-    colours = {"box": "#08306b", "half_spaces": "#3182bd", "rot30_all": "#6baed6", "rot30_walls": "#9ecae1"}
-    figure, axes = plt.subplots(1, 4, figsize=(7.4, 2.2), constrained_layout=True)
+    colours = {"box": "#08306b", "half_spaces": "#3182bd", "rot30_all": "#6baed6", "rot30_walls": "#9ecae1",
+               "half_spaces_first": "#969696", "rot30_all_first": "#969696", "rot30_walls_first": "#969696"}
+    figure, axes = plt.subplots(1, 4, figsize=(8.6, 3.0), constrained_layout=True)
     with open(FIGURES / "cavity_extrema.csv", "w", newline="", encoding="utf-8") as handle:
         writer = csv.writer(handle)
         writer.writerow(["run", "group", "psi_min_deviation_percent", "u_min_deviation_percent",
@@ -151,7 +177,9 @@ def main() -> int:
             values = [runs[name]["deviation"][key] for name in names if name in runs]
             axis.plot([position] * len(values), values, "o", markersize=3, color=colours[group])
         axis.set_xticks(range(len(GROUPS)))
-        axis.set_xticklabels(["box", "half-\nspaces", "turned\n(all)", "turned\n(walls)"], fontsize=6)
+        axis.set_xticklabels([TICKS[group] for group in GROUPS], fontsize=5, rotation=60, ha="right",
+                             rotation_mode="anchor")
+        axis.axvline(3.5, color="0.8", linewidth=0.5)
         axis.set_title({"psi_min": r"$\psi_{min}$", "u_min": r"$u_{min}$", "v_max": r"$v_{max}$",
                         "v_min": r"$v_{min}$"}[key] + " deviation (%)", fontsize=7)
         axis.tick_params(direction="in", labelsize=6)
@@ -160,7 +188,7 @@ def main() -> int:
     with open(FIGURES / "cavity_startup.csv", "w", newline="", encoding="utf-8") as handle:
         writer = csv.writer(handle)
         writer.writerow(["run", "time", "kinetic_energy", "max_speed"])
-        for group in GROUPS:
+        for group in list(GROUPS)[:4]:
             name = GROUPS[group][0]
             if name not in runs:
                 continue

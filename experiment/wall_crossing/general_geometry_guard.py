@@ -5,11 +5,13 @@ wall_boundary.glsl; claude/general_geometry_report.md section 3.2): the distribu
 the limit = 10 x the box's largest value, and how many particles of each state the limit would trigger.
 
     .venv/Scripts/python.exe -m experiment.wall_crossing.general_geometry_guard measure --device 1
-    .venv/Scripts/python.exe -m experiment.wall_crossing.general_geometry_guard count --limit 27.5 --states ...
+    .venv/Scripts/python.exe -m experiment.wall_crossing.general_geometry_guard late --device 1
 
-measure: frozen_evaluate.py --fluid-inverse (the guard off: the cases leave condition_limit unset and the default was 0
-when the states were made) on every state of STATES; writes logs/general_geometry/guard/guard.json and
-claude/general_geometry/tables/guard.md.
+measure: frozen_evaluate.py --fluid-inverse (the guard off: the default limit was 0 when it was run) on every state of
+BOX_STATES and TRIANGLE_STATES; writes logs/general_geometry/guard/guard.json and
+claude/general_geometry/tables/guard.md (the limit = 10 x the box's largest estimate).
+late: the same on the last checkpoint of each general-path cavity group, the guard on (the limit of guard.json);
+writes guard_late.json and claude/general_geometry/tables/guard_late.md.
 """
 
 from __future__ import annotations
@@ -96,13 +98,59 @@ def measure(arguments) -> int:
     return 0
 
 
+CAVITY = "logs/general_geometry/cavity/cavity"
+
+
+def late_states() -> tuple:
+    """The last checkpoint of the first run of each general-path cavity group (4.1.3 / 4.3; the runs after the junction
+    rule of commit 7233c43)."""
+    states = []
+    for name, case in (("half_spaces_fix_r1", "cavity_2d_n250_box_half_spaces"),
+                       ("rot30_all_fix_r1", "cavity_2d_n250_rot30_all"),
+                       ("rot30_walls_fix_r2", "cavity_2d_n250_rot30_walls")):
+        checkpoints = sorted((REPOSITORY_ROOT / CAVITY / name / "checkpoints").glob("c*.npz"))
+        if checkpoints:
+            last = checkpoints[-1]
+            states.append((f"cavity {name}, step {int(last.stem[1:]):,}", f"cases/general_geometry/{case}/case.yaml",
+                           str(last.relative_to(REPOSITORY_ROOT)).replace("\\", "/")))
+    return tuple(states)
+
+
+def late(arguments) -> int:
+    """The condition estimates on the late states of the cavity runs, against the limit of guard.json (the guard is on
+    in these evaluations, so a trigger shows as a value above the limit: the estimate is stored before the inverse is
+    replaced)."""
+    limit = json.loads((OUT / "guard.json").read_text(encoding="utf-8"))["limit"]
+    lines = ["| 状态 | 近壁粒子 | 中位数 | p99 | p99.9 | 最大 | 超过界限的粒子 |", "|---|---|---|---|---|---|---|"]
+    results = {}
+    for label, case, state in late_states():
+        values, positions = estimates(case, state, arguments.device, OUT / "evaluation.npz")
+        order = np.argsort(values)[::-1][:5]
+        results[label] = {"count": int(values.size), "above_limit": int((values > limit).sum()),
+                          "percentiles": {f"{p:g}": float(np.percentile(values, p)) for p in PERCENTILES},
+                          "largest_at": [[float(v), positions[i, :2].round(5).tolist()]
+                                         for v, i in zip(values[order], order)]}
+        percentiles = results[label]["percentiles"]
+        lines.append(f"| {label} | {values.size:,} | {percentiles['50']:.4g} | {percentiles['99']:.4g} | "
+                     f"{percentiles['99.9']:.4g} | {percentiles['100']:.4g} | {results[label]['above_limit']} |")
+        print(f"[guard] {label}: max {percentiles['100']:.4g}, above limit {results[label]['above_limit']}", flush=True)
+    lines.append(f"\n界限 {limit:.4g}（guard.json）")
+    (OUT / "guard_late.json").write_text(json.dumps({"limit": limit, "states": results}, indent=1), encoding="utf-8")
+    (TABLES / "guard_late.md").write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+    print("\n".join(lines))
+    (OUT / "evaluation.npz").unlink(missing_ok=True)
+    return 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
     measure_parser = commands.add_parser("measure")
     measure_parser.add_argument("--device", type=int, default=1)
+    late_parser = commands.add_parser("late")
+    late_parser.add_argument("--device", type=int, default=1)
     arguments = parser.parse_args()
-    return {"measure": measure}[arguments.command](arguments)
+    return {"measure": measure, "late": late}[arguments.command](arguments)
 
 
 if __name__ == "__main__":
