@@ -1,0 +1,10 @@
+# Taylor-Couette fluid: nu = Omega1 R1 (R2 - R1) / Re = 0.025
+couette_fluid:
+  kind: fluid
+  rest_density: 1000.0
+  viscosity: 0.025
+
+couette_wall:
+  kind: boundary
+  rest_density: 1000.0
+  viscosity: 0.025

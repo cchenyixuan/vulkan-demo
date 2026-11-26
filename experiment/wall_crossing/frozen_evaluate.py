@@ -35,6 +35,9 @@ def main() -> int:
                              "_record_pass_dispatch), so a crossing slab that splits its passes runs its interior and "
                              "near-wall pipelines (and their EXPERIMENTAL builds, V7_FLUID_SEGMENT_FORCE_FACTORED / "
                              "V7_WALL_CROSSING_NEAR_WALL_LANES) instead of the one-pipeline builds")
+    parser.add_argument("--fluid-inverse", action="store_true",
+                        help="general geometry: also save wall_crossing_fluid_inverse (A_f^-1, the gradient guard's "
+                             "condition estimate and the valid flag) of every row (zeroed before the evaluation)")
     arguments = parser.parse_args()
     repo = pathlib.Path(arguments.repo).resolve()
     sys.path.insert(0, str(repo))
@@ -71,6 +74,10 @@ def main() -> int:
         ordered = np.sort(np.where(occupied, index, np.uint32(0xFFFFFFFF)), axis=1)
         simulator._staging_upload(simulator.buffers["inside_particle_index"],
                                   np.ascontiguousarray(np.where(occupied, ordered, index)).tobytes())
+    if arguments.fluid_inverse and "wall_crossing_fluid_inverse" in simulator.buffers:
+        # zero the transient A_f^-1 buffer, so only this evaluation's near-wall rows are non-zero
+        simulator._staging_upload(simulator.buffers["wall_crossing_fluid_inverse"],
+                                  bytes(32 * slab.capacities.total_pool_capacity()))
     command = simulator._allocate_oneshot_cmd()
     vkBeginCommandBuffer(command, VkCommandBufferBeginInfo(flags=VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT))
     groups = simulator._per_own_particle_dispatch_count()
@@ -105,12 +112,20 @@ def main() -> int:
     stored = field("density_pressure", 2)
     scratch = field("density_pressure_scratch", 2)
     timestep = float(np.float32(case.physics.timestep))
+    extra = {}
+    if arguments.fluid_inverse and "wall_crossing_fluid_inverse" in simulator.buffers:
+        # general geometry (claude/general_geometry_report.md): A_f^-1 of the near-wall particles as the fused pass
+        # stored it (8 floats; [6] = the condition estimate of the gradient guard, [7] = valid), the rows of
+        # particles not near a wall zeroed by the host before the evaluation are 0
+        inverse = simulator.readback_buffers_batch(["wall_crossing_fluid_inverse"])["wall_crossing_fluid_inverse"]
+        values = np.frombuffer(inverse, dtype=np.float32)[:capacity * 8].reshape(capacity, 8)
+        extra["fluid_inverse"] = np.array(values[first:first + count])
     np.savez(arguments.out, state_rows=rows, positions=field("position_voxel_id", 4)[:, :3],
              density_rate=(scratch[:, 0].astype(np.float64) - stored[:, 0].astype(np.float64)) / timestep,
              acceleration=field("acceleration", 4)[:, :3], shift=field("shift", 4)[:, :3],
              correction_inverse=field("correction_inverse", 8),
              density_gradient_kernel_sum=field("density_gradient_kernel_sum", 4),
-             material=field("material", 1, np.uint32), timestep=timestep)
+             material=field("material", 1, np.uint32), timestep=timestep, **extra)
     status = simulator.readback_global_status()
     print(f"[frozen_evaluate] {repo.name}: {count:,} rows evaluated, correction fallbacks "
           f"{status.get('correction_fallback_count')}, gradient fallbacks {status.get('wall_crossing_gradient_fallback_count')}"

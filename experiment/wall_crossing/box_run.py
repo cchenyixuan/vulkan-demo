@@ -314,6 +314,14 @@ def main() -> int:
             truncate_constraint_log(constraint_log, start_step, segment)
         os.environ["SPH_VOLUME_CONSTRAINT_LOG"] = str(constraint_log)
     lower, upper, radius, dimension = initial_box(case)
+    # general geometry (claude/general_geometry_report.md): the fluid's wall distance from the primitives; the box's
+    # otherwise (the box above is the fluid's initial bounding box + one radius, the box's walls)
+    def wall_distance(positions):
+        settings = case.numerics.wall_crossing
+        if settings is not None and settings.geometry is not None:
+            from experiment.v7.utils.wall_crossing_v7 import fluid_wall_distance
+            return fluid_wall_distance(settings, positions, dimension)
+        return box_distance_to_wall(positions, lower, upper, dimension)
     spacing = 2.0 * radius
     support = float(case.physics.smoothing_length)
     rest_density = float(next(material for material in case.materials if material.kind == 0).rest_density)
@@ -458,7 +466,7 @@ def main() -> int:
             lost = state["alive"] != expected_alive or not np.isfinite(speed).all()
             if take_sample or lost:
                 statuses = [simulator.readback_global_status() for simulator in simulators]
-                distance = box_distance_to_wall(state["positions"], lower, upper, dimension)
+                distance = wall_distance(state["positions"])
                 row = {"step": step, "time": time_offset + step * timestep,
                        **({"level_time": step * timestep} if (time_offset or arguments.initial_state
                                                                or arguments.converge) else {}),

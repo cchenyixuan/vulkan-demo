@@ -209,6 +209,14 @@ def run_case(arguments) -> int:
         constraint_log.unlink(missing_ok=True)
         os.environ["SPH_VOLUME_CONSTRAINT_LOG"] = str(constraint_log)
     lower, upper, radius, dimension = initial_box(case)
+    # general geometry (claude/general_geometry_report.md): the fluid's wall distance from the primitives; the box's
+    # otherwise (the box above is the fluid's initial bounding box + one radius, the box's walls)
+    def wall_distance(positions):
+        settings = case.numerics.wall_crossing
+        if settings is not None and settings.geometry is not None:
+            from experiment.v7.utils.wall_crossing_v7 import fluid_wall_distance
+            return fluid_wall_distance(settings, positions, dimension)
+        return box_distance_to_wall(positions, lower, upper, dimension)
     spacing = 2.0 * radius
     gravity = np.asarray(case.physics.gravity, dtype=np.float64)
     gravity_norm = float(np.linalg.norm(gravity))
@@ -234,7 +242,7 @@ def run_case(arguments) -> int:
             state = read_fluid_state_of_chain(simulators, slab_cases)
             speed = np.sqrt((state["velocities"] ** 2).sum(axis=1))
             statuses = [simulator.readback_global_status() for simulator in simulators]
-            distance = box_distance_to_wall(state["positions"], lower, upper, dimension)
+            distance = wall_distance(state["positions"])
             # the pressure minus rho0 g . (r - r_centre): its mean is the level at the box centre, its
             # standard deviation the level-free rms error (the definitions of the final summary)
             pressure_difference = state["pressures"] - rest_density * (
@@ -298,7 +306,7 @@ def run_case(arguments) -> int:
         coefficients, *_ = np.linalg.lstsq(design, state["pressures"], rcond=None)
         fitted_gradient = np.zeros(3)
         fitted_gradient[:dimension] = coefficients[1:]
-        distance = box_distance_to_wall(state["positions"], lower, upper, dimension)
+        distance = wall_distance(state["positions"])
         speed = np.sqrt((state["velocities"] ** 2).sum(axis=1))
         layers = []
         for first_edge, last_edge in zip(LAYER_EDGES[:-1], LAYER_EDGES[1:]):

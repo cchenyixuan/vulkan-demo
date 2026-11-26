@@ -1,0 +1,316 @@
+"""
+general_geometry_cases.py - the cases of the general geometry, phase 1 (claude/general_geometry_report.md): the
+crossing walls as the intersection of analytic primitives (numerics.wall_crossing.geometry, utils/wall_geometry_v7.py).
+
+    .venv/Scripts/python.exe -m experiment.wall_crossing.general_geometry_cases [--force]
+
+Writes cases/general_geometry/<name>/case.yaml (and materials.yaml where a case needs its own fluid):
+  cavity_2d_n250_box_half_spaces    the main-series 2-D 250^2 cavity (its OBJ particles) with the box written as four
+                                    half-spaces: the general path on the box (regression 4.1.3)
+  cavity_2d_n250_box_lattice        the same box filled from the lattice (the fill must give the OBJ particles)
+  cavity_2d_n250_rot30_all          the cavity turned 30 degrees about its centre: lattice, walls, lid velocity (4.3.1)
+  cavity_2d_n250_rot30_walls        only the walls (and the lid velocity) turned; the lattice stays axis-aligned (4.3.2)
+  hydrostatic_2d_{circle,square30,hexagon,triangle}
+                                    containers full of fluid at rest, gravity -y, dx of the 250^2 hydrostatic box (4.4)
+  hydrostatic_2d_box_half_spaces    the 250^2 hydrostatic box (lid at rest) as four half-spaces (the guard's statistics)
+  taylor_couette_2d_r{2,5,10,20}    R1 = 0.5, R2 = 1, inner cylinder at Omega1 R1 = 1, Re = 20, R1 / h = 2 .. 20 (4.5)
+  cavity3d_n50_rot30                the 3-D N = 50 cavity (h / dx = 4, Re 1000) turned 30 degrees about (1, 1, 1) (4.6)
+Every cavity / container uses the numerics of the case it is compared with; the volume constraint is on.
+"""
+
+from __future__ import annotations
+
+import argparse
+import math
+import pathlib
+import sys
+
+import numpy as np
+
+REPOSITORY_ROOT = pathlib.Path(__file__).resolve().parents[2]
+if str(REPOSITORY_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPOSITORY_ROOT))
+
+CASE_ROOT = REPOSITORY_ROOT / "cases" / "general_geometry"
+HALF_WIDTH_2D = 0.502             # the 250^2 cavity's box: the fluid lattice -0.5 .. 0.5 (dx 0.004) + one radius
+HALF_WIDTH_3D = 0.51              # the 3-D N = 50 cavity's box: -0.5 .. 0.5 (dx 0.02) + one radius
+TAYLOR_COUETTE = {"inner_radius": 0.5, "outer_radius": 1.0, "inner_speed": 1.0, "reynolds": 20.0,
+                  "support_ratio": 5.0, "speed_of_sound": 20.0}
+TAYLOR_COUETTE_RATIOS = (2, 5, 10, 20)
+
+NUMERICS_2D = """  use_density_diffusion: true
+  delta_coefficient: 0.1
+  use_kcg_correction: true
+  regularization:
+    xi: 0.001
+    det_threshold: 1.0e-4
+    frobenius_max: 10.0
+  epsilon_squared_factor: 0.0025
+  use_pst: true
+  pst_main: 0.1
+  pst_anti: 0.0005
+  defrag_enabled: true
+  defrag_cadence: 1000
+  wall_boundary: crossing
+  volume_constraint:
+    enabled: true
+"""
+
+
+def _number(value: float) -> str:
+    text = f"{float(value):.17g}"
+    return "0.0" if text in ("0", "-0") else text
+
+
+def _vector(values, dimension: int) -> str:
+    return "[" + ", ".join(_number(value) for value in list(values)[:dimension]) + "]"
+
+
+def rotation(degrees: float, axis=(0.0, 0.0, 1.0)) -> np.ndarray:
+    from experiment.v7.utils.wall_geometry_v7 import rotation_matrix
+    return rotation_matrix(degrees, axis)
+
+
+def box_primitives(half_width: float, dimension: int, turn: np.ndarray, lid_body: int = 1,
+                   lid_material: str | None = "stick_lid") -> list:
+    """The box [-a, a]^d as half-spaces in the box path's plane order (x lower, x upper, y lower, y upper (lid),
+    z lower, z upper), each turned by the rotation turn about the origin."""
+    entries = []
+    names = (("left", "right"), ("bottom", "lid"), ("back", "front"))
+    for axis in range(dimension):
+        for side, name in zip((-1.0, 1.0), names[axis]):
+            point = np.zeros(3)
+            point[axis] = side * half_width
+            normal = np.zeros(3)
+            normal[axis] = -side
+            entry = {"type": "half_space", "name": name, "point": turn @ point, "normal": turn @ normal}
+            if name == "lid" and lid_body:
+                entry["body"] = lid_body
+                if lid_material:
+                    entry["material"] = lid_material
+            entries.append(entry)
+    return entries
+
+
+def geometry_text(primitives: list, bodies: list, dimension: int, lattice: dict | None = None,
+                  analysis_rotation: dict | None = None, extra: str = "") -> str:
+    lines = ["  wall_crossing:", "    geometry:", "      primitives:"]
+    for entry in primitives:
+        parts = [f"type: {entry['type']}"]
+        if entry.get("name"):
+            parts.append(f"name: {entry['name']}")
+        if entry["type"] == "half_space":
+            parts += [f"point: {_vector(entry['point'], dimension)}", f"normal: {_vector(entry['normal'], dimension)}"]
+        else:
+            parts += [f"centre: {_vector(entry['centre'], dimension)}", f"radius: {_number(entry['radius'])}",
+                      f"fluid: {entry['fluid']}"]
+            if entry["type"] == "cylinder" and dimension == 3:
+                parts.append(f"axis: {_vector(entry['axis'], 3)}")
+        if entry.get("body"):
+            parts.append(f"body: {entry['body']}")
+        if entry.get("material"):
+            parts.append(f"material: {entry['material']}")
+        lines.append("        - {" + ", ".join(parts) + "}")
+    lines.append("      bodies:")
+    for body in bodies:
+        parts = []
+        if body.get("name"):
+            parts.append(f"name: {body['name']}")
+        parts.append(f"velocity: {_vector(body.get('velocity', (0, 0, 0)), dimension)}")
+        if body.get("angular_velocity"):
+            parts.append(f"angular_velocity: {_vector(body['angular_velocity'], 3)}")
+            parts.append(f"centre: {_vector(body.get('centre', (0, 0, 0)), dimension)}")
+        lines.append("        - {" + ", ".join(parts) + "}")
+    if analysis_rotation:
+        lines.append(f"      analysis_rotation: {{degrees: {_number(analysis_rotation['degrees'])}, centre: "
+                     f"{_vector(analysis_rotation.get('centre', (0, 0, 0)), dimension)}"
+                     + (f", axis: {_vector(analysis_rotation['axis'], 3)}" if 'axis' in analysis_rotation else "")
+                     + "}")
+    if lattice:
+        lines.append("      lattice_fill:")
+        lines.append(f"        fluid_material: {lattice['fluid_material']}")
+        lines.append(f"        wall_material: {lattice['wall_material']}")
+        lines.append(f"        origin: {_vector(lattice.get('origin', (0, 0, 0)), dimension)}")
+        lines.append(f"        rotation_degrees: {_number(lattice.get('rotation_degrees', 0.0))}")
+        if "rotation_axis" in lattice:
+            lines.append(f"        rotation_axis: {_vector(lattice['rotation_axis'], 3)}")
+        lines.append(f"        extent: {{lower: {_vector(lattice['lower'], dimension)}, upper: "
+                     f"{_vector(lattice['upper'], dimension)}}}")
+    return "\n".join(lines) + "\n" + extra
+
+
+def case_text(comment: str, dimension: int, h: float, radius: float, speed_of_sound: float, gravity, geometry: str,
+              library: str, particles: str = "  particles: []\n", frame: str | None = None, max_per_voxel: int = 96,
+              max_incoming: int = 16, pool_size: str = "auto", numerics: str = NUMERICS_2D) -> str:
+    return (f"schema_version: 2\n\n" + "".join(f"# {line}\n" for line in comment.strip().splitlines()) + "\n"
+            "time:\n  total: null\n  max_steps: null\n  output_cadence: null\n\n"
+            f"physics:\n  dimension: {dimension}\n  h: {h:.6f}\n  particle_radius: {radius:.6f}\n  lattice: grid\n"
+            f"  calibrate_volume: true\n  speed_of_sound: {_number(speed_of_sound)}\n  power: 7\n  cfl: 0.15\n"
+            f"  gravity: {_vector(gravity, 3)}\n\n"
+            f"numerics:\n{numerics}{geometry}\n"
+            f"capacities:\n  pool_size: {pool_size}\n  max_per_voxel: {max_per_voxel}\n  max_incoming: {max_incoming}\n"
+            f"  workgroup: 128\n\nmaterial_library: {library}\n\n"
+            f"geometry:\n" + (f"  frame: {frame}\n" if frame else "") + particles)
+
+
+def write(name: str, text: str, force: bool, extra_files: dict | None = None) -> pathlib.Path:
+    directory = CASE_ROOT / name
+    target = directory / "case.yaml"
+    if target.exists() and not force:
+        return target
+    directory.mkdir(parents=True, exist_ok=True)
+    for file_name, content in (extra_files or {}).items():
+        (directory / file_name).write_text(content, encoding="utf-8", newline="\n")
+    target.write_text(text, encoding="utf-8", newline="\n")
+    print(f"[general_geometry_cases] wrote {target.relative_to(REPOSITORY_ROOT)}")
+    return target
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--force", action="store_true")
+    arguments = parser.parse_args()
+    force = arguments.force
+    library_2d = "../../../materials/standard.yaml"
+    identity = np.eye(3)
+    lid_bodies = [{"name": "fixed"}, {"name": "lid", "velocity": (1.0, 0.0, 0.0)}]
+    extent_2d = {"lower": (-0.75, -0.75), "upper": (0.75, 0.75)}
+    obj_particles = ("  particles:\n"
+                     "    - {file: ../../lid_driven_cavity_2d_n250/domain.obj,   material: stick_water}\n"
+                     "    - {file: ../../lid_driven_cavity_2d_n250/wall.obj,     material: stick_wall}\n"
+                     "    - {file: ../../lid_driven_cavity_2d_n250/wall_top.obj, material: stick_lid}\n")
+
+    # ---- 4.1.3: the 250^2 cavity, the box as four half-spaces (the OBJ particles of the main series)
+    write("cavity_2d_n250_box_half_spaces", case_text(
+        "GENERAL GEOMETRY (claude/general_geometry_report.md 4.1.3): the main-series 2-D 250^2 cavity\n"
+        "(cases/lid_driven_cavity_2d_n250_xi0p001_eps0p0025_crossing: its particles, numerics, materials) with the box\n"
+        "[-0.502, 0.502]^2 written as four half-spaces: the general path (spec const 143 = 1) on the box. The lid\n"
+        "half-space is body 1 (U = 1 in +x).",
+        2, 0.02, 0.002, 100.0, (0, 0, 0),
+        geometry_text(box_primitives(HALF_WIDTH_2D, 2, identity, lid_material=None), lid_bodies, 2), library_2d,
+        particles=obj_particles, frame="../../lid_driven_cavity_2d_n250/frame.obj", pool_size="85760"), force)
+    # the same box from the lattice fill
+    write("cavity_2d_n250_box_lattice", case_text(
+        "GENERAL GEOMETRY: the 250^2 cavity box as four half-spaces, particles from the lattice fill (origin 0,\n"
+        "spacing 0.004): must give the OBJ particles of the main series (check of the fill).",
+        2, 0.02, 0.002, 100.0, (0, 0, 0),
+        geometry_text(box_primitives(HALF_WIDTH_2D, 2, identity), lid_bodies, 2,
+                      lattice={"fluid_material": "stick_water", "wall_material": "stick_wall", **extent_2d}),
+        library_2d), force)
+    # ---- 4.3: the cavity turned 30 degrees
+    turn = rotation(30.0)
+    turned_bodies = [{"name": "fixed"}, {"name": "lid", "velocity": turn @ np.array([1.0, 0.0, 0.0])}]
+    for name, lattice_degrees, what in (("cavity_2d_n250_rot30_all", 30.0, "lattice, walls and lid velocity turned"),
+                                        ("cavity_2d_n250_rot30_walls", 0.0,
+                                         "only the walls and the lid velocity turned; the lattice stays axis-aligned "
+                                         "and is cut by the walls")):
+        write(name, case_text(
+            f"GENERAL GEOMETRY (claude/general_geometry_report.md 4.3): the 250^2 cavity (Re 1000, the main series'\n"
+            f"numerics) turned 30 degrees about its centre (the origin): {what}.\n"
+            "analysis_rotation: the tools turn positions and velocities back by -30 degrees before the analysis.",
+            2, 0.02, 0.002, 100.0, (0, 0, 0),
+            geometry_text(box_primitives(HALF_WIDTH_2D, 2, turn), turned_bodies, 2,
+                          lattice={"fluid_material": "stick_water", "wall_material": "stick_wall",
+                                   "rotation_degrees": lattice_degrees, **extent_2d},
+                          analysis_rotation={"degrees": 30.0, "centre": (0.0, 0.0)}),
+            library_2d), force)
+
+    # ---- 4.4: hydrostatic containers (gravity -y, |g| = 10, dx 0.004, h = 0.02, c0 = 100, the lid at rest)
+    gravity = (0.0, -10.0, 0.0)
+    fixed = [{"name": "fixed"}]
+    containers = {}
+    containers["circle"] = ([{"type": "circle", "name": "circle", "centre": (0.0, 0.0), "radius": 0.5,
+                              "fluid": "inside"}], "a circle of radius 0.5 (concave curved wall)")
+    containers["square30"] = (box_primitives(0.5, 2, turn, lid_body=0, lid_material=None),
+                              "a square of side 1 turned 30 degrees, the lattice not turned (oblique planes cutting "
+                              "the lattice)")
+    hexagon = []
+    for index in range(6):
+        angle = math.radians(90.0 + 60.0 * index)                 # face normals: the faces at the top and bottom
+        outward = np.array([math.cos(angle), math.sin(angle), 0.0])
+        apothem = 0.25 * math.sqrt(3.0)                           # side 0.5
+        hexagon.append({"type": "half_space", "name": f"face{index}", "point": apothem * outward,
+                        "normal": -outward})
+    containers["hexagon"] = (hexagon, "a regular hexagon of side 0.5 (120 degree concave corners), flat top and bottom")
+    triangle = []
+    vertices = [np.array([-0.5, -math.sqrt(3.0) / 6.0, 0.0]), np.array([0.5, -math.sqrt(3.0) / 6.0, 0.0]),
+                np.array([0.0, math.sqrt(3.0) / 3.0, 0.0])]          # side 1, centroid at the origin
+    for index in range(3):
+        start, end = vertices[index], vertices[(index + 1) % 3]
+        tangent = end - start
+        inward = np.array([-tangent[1], tangent[0], 0.0]) / np.linalg.norm(tangent)
+        triangle.append({"type": "half_space", "name": f"side{index}", "point": start, "normal": inward})
+    containers["triangle"] = (triangle, "an equilateral triangle of side 1 (60 degree corners: the nearest-point "
+                                        "fallback), flat bottom")
+    for label, (primitives, what) in containers.items():
+        write(f"hydrostatic_2d_{label}", case_text(
+            f"GENERAL GEOMETRY (claude/general_geometry_report.md 4.4): hydrostatic container, {what};\n"
+            "full of fluid at rest, gravity -y (|g| = 10: |g| H / c0^2 = 1e-3 for H = 1), the dx, h and c0 of the 250^2\n"
+            "hydrostatic box (cases/wall_crossing/hydrostatic_2d_n250_gy_crossing), volume constraint on.",
+            2, 0.02, 0.002, 100.0, gravity,
+            geometry_text(primitives, fixed, 2, lattice={"fluid_material": "stick_water",
+                                                         "wall_material": "stick_wall", **extent_2d}),
+            library_2d), force)
+    write("hydrostatic_2d_box_half_spaces", case_text(
+        "GENERAL GEOMETRY: the 250^2 hydrostatic box (the lid at rest, gravity -y) as four half-spaces, the lattice\n"
+        "fill: the box's condition numbers of the gradient guard (claude/general_geometry_report.md 3.2).",
+        2, 0.02, 0.002, 100.0, gravity,
+        geometry_text(box_primitives(HALF_WIDTH_2D, 2, identity, lid_body=0, lid_material=None), fixed, 2,
+                      lattice={"fluid_material": "stick_water", "wall_material": "stick_wall", **extent_2d}),
+        library_2d), force)
+
+    # ---- 4.5: Taylor-Couette
+    settings = TAYLOR_COUETTE
+    inner, outer = settings["inner_radius"], settings["outer_radius"]
+    omega = settings["inner_speed"] / inner
+    viscosity = settings["inner_speed"] * (outer - inner) / settings["reynolds"]
+    materials = (f"# Taylor-Couette fluid: nu = Omega1 R1 (R2 - R1) / Re = {viscosity:g}\n"
+                 f"couette_fluid:\n  kind: fluid\n  rest_density: 1000.0\n  viscosity: {viscosity!r}\n\n"
+                 f"couette_wall:\n  kind: boundary\n  rest_density: 1000.0\n  viscosity: {viscosity!r}\n")
+    for ratio in TAYLOR_COUETTE_RATIOS:
+        h = inner / ratio
+        spacing = h / settings["support_ratio"]
+        reach = outer + h + 2.0 * spacing
+        # the volume constraint updates at defrags, every 0.2 time units (relaxation time 1): the defrag cadence keeps
+        # cadence x dt = 0.1875 <= 0.2 at every resolution (dt = 0.15 h / c0)
+        cadence = {2: 100, 5: 250, 10: 500, 20: 1000}[ratio]
+        numerics = NUMERICS_2D.replace("  defrag_cadence: 1000\n", f"  defrag_cadence: {cadence}\n")
+        primitives = [{"type": "circle", "name": "inner", "centre": (0.0, 0.0), "radius": inner, "fluid": "outside",
+                       "body": 1},
+                      {"type": "circle", "name": "outer", "centre": (0.0, 0.0), "radius": outer, "fluid": "inside"}]
+        bodies = [{"name": "fixed"}, {"name": "inner cylinder", "angular_velocity": (0.0, 0.0, omega),
+                                      "centre": (0.0, 0.0)}]
+        write(f"taylor_couette_2d_r{ratio}", case_text(
+            f"GENERAL GEOMETRY (claude/general_geometry_report.md 4.5): 2-D Taylor-Couette flow, R1 = {inner:g},\n"
+            f"R2 = {outer:g}, the inner cylinder at Omega1 = {omega:g} (Omega1 R1 = 1), the outer at rest,\n"
+            f"Re = Omega1 R1 (R2 - R1) / nu = {settings['reynolds']:g}, R1 / h = {ratio} (h = {h:g} = 5 dx, dx = "
+            f"{spacing:g}), c0 = {settings['speed_of_sound']:g}\n(Mach 0.05), volume constraint on. Analytic: "
+            "v_theta = Omega1 R1^2 / (R2^2 - R1^2) (R2^2 / r - r), dp/dr = rho v_theta^2 / r.",
+            2, h, 0.5 * spacing, settings["speed_of_sound"], (0, 0, 0),
+            geometry_text(primitives, bodies, 2, lattice={"fluid_material": "couette_fluid",
+                                                          "wall_material": "couette_wall",
+                                                          "origin": (0.5 * spacing, 0.5 * spacing),
+                                                          "lower": (-reach, -reach), "upper": (reach, reach)}),
+            "materials.yaml", numerics=numerics), force, extra_files={"materials.yaml": materials})
+
+    # ---- 4.6: the 3-D N = 50 cavity turned 30 degrees about (1, 1, 1)
+    axis = np.array([1.0, 1.0, 1.0]) / math.sqrt(3.0)
+    turn_3d = rotation(30.0, axis)
+    numerics_3d = NUMERICS_2D.replace("  defrag_cadence: 1000\n", "  defrag_cadence: 1000\n  defrag_order: prefix\n")
+    write("cavity3d_n50_rot30", case_text(
+        "GENERAL GEOMETRY (claude/general_geometry_report.md 4.6): the 3-D N = 50 cavity at Re 1000, h / dx = 4\n"
+        "(cases/cavity3d_re1000_n50_hdx4_crossing: box [-0.51, 0.51]^3, dx 0.02, its materials) turned 30 degrees\n"
+        "about (1, 1, 1) / sqrt(3): lattice, walls and lid velocity. Smoke test to t = 5.",
+        3, 0.08, 0.01, 100.0, (0, 0, 0),
+        geometry_text(box_primitives(HALF_WIDTH_3D, 3, turn_3d),
+                      [{"name": "fixed"}, {"name": "lid", "velocity": turn_3d @ np.array([1.0, 0.0, 0.0])}], 3,
+                      lattice={"fluid_material": "stick_water", "wall_material": "stick_wall",
+                               "rotation_degrees": 30.0, "rotation_axis": axis,
+                               "lower": (-0.95, -0.95, -0.95), "upper": (0.95, 0.95, 0.95)},
+                      analysis_rotation={"degrees": 30.0, "centre": (0.0, 0.0, 0.0), "axis": axis}),
+        "../../cavity3d_re1000_n50/materials.yaml", max_per_voxel=128, max_incoming=32, numerics=numerics_3d), force)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -376,6 +376,30 @@ def main() -> int:
                           "mass": wall_store.masses.astype(np.float64),
                           "density": wall_store.densities.astype(np.float64),
                           "material": wall_store.material_groups.astype(np.uint32)}
+    # general geometry (claude/general_geometry_report.md 4.3): a case turned against its benchmark
+    # (numerics.wall_crossing.geometry.analysis_rotation) is turned back before anything is sampled or saved: the
+    # positions (about the rotation centre) and the velocities of the fluid and of the walls. The solver's state and
+    # the checkpoints stay in the case's frame.
+    turn_back = None
+    crossing_settings = global_case.numerics.wall_crossing
+    if (crossing_settings is not None and getattr(crossing_settings, "geometry", None) is not None
+            and crossing_settings.geometry.analysis_rotation_degrees):
+        from experiment.v7.utils.wall_geometry_v7 import rotation_matrix
+        geometry = crossing_settings.geometry
+        back_matrix = rotation_matrix(-geometry.analysis_rotation_degrees, geometry.analysis_rotation_axis)[:2, :2]
+        back_centre = np.asarray(geometry.analysis_rotation_centre, dtype=np.float64)[:2]
+
+        def turn_back(state: dict) -> dict:
+            turned = dict(state)
+            turned["positions"] = (np.asarray(state["positions"], dtype=np.float64) - back_centre) @ back_matrix.T \
+                + back_centre
+            turned["velocities"] = np.asarray(state["velocities"], dtype=np.float64) @ back_matrix.T
+            return turned
+
+        print(f"[cavity] analysis rotation: positions and velocities turned back by "
+              f"{-geometry.analysis_rotation_degrees:g} degrees about {back_centre.tolist()} before sampling", flush=True)
+        if wall_particles is not None:
+            wall_particles = turn_back(wall_particles)
     dt = float(global_case.physics.timestep)
     support = float(global_case.physics.smoothing_length)
     radii = [float(material.radius) for material in global_case.materials if float(material.radius) > 0]
@@ -592,7 +616,8 @@ def main() -> int:
 
         def light_state() -> dict:
             parts = [reader.read() for reader in readers]
-            return {name: np.concatenate([part[name] for part in parts]) for name in parts[0]}
+            merged = {name: np.concatenate([part[name] for part in parts]) for name in parts[0]}
+            return turn_back(merged) if turn_back is not None else merged
 
         def with_walls(light: dict) -> dict:
             """The light state and, with the wall store, its walls appended (the particle-pool version's content)."""
