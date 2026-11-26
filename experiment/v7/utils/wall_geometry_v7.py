@@ -822,13 +822,15 @@ class GeometryCheck:
 
 
 def geometry_check(geometry: WallGeometry, support: float, fluid_positions: np.ndarray, mirror: MirrorResult,
-                   wall_positions: np.ndarray, wall_primitive_counts: np.ndarray) -> GeometryCheck:
+                   wall_positions: np.ndarray, wall_primitive_counts: np.ndarray,
+                   junction: Optional[np.ndarray] = None) -> GeometryCheck:
     """The loader's table: (1) R / h of every cylinder or sphere with the fluid outside (R >= h required, R < 3 h
     warns of a loss of accuracy); (2) the smallest distance between two surfaces facing each other across the fluid
     (two primitives whose surfaces do not meet on the boundary of Omega), over h (>= 1 required): min over the fluid
     particles of sigma_a + sigma_b (exact on the segment of the shortest distance; the lattice gives it to about dx);
     (3) the walls with the nearest-point fallback and where they are; (4) the distribution of the number of primitives
-    a wall lies outside of. (1) and (2) are errors unless allow_unresolved."""
+    a wall lies outside of; (5) junction (optional): the walls whose nearest point lies where surfaces of different
+    bodies meet (their record takes the lowest body id). (1) and (2) are errors unless allow_unresolved."""
     check = GeometryCheck()
     for index, primitive in enumerate(geometry.primitives):
         if primitive.kind != PRIMITIVE_HALF_SPACE and primitive.fluid_outside:
@@ -879,6 +881,9 @@ def geometry_check(geometry: WallGeometry, support: float, fluid_positions: np.n
                        ", ".join(f"{value}: {number:,}" for value, number in check.primitive_count_histogram.items()),
                        f"<= {WALLS_PER_PARTICLE}", "ok" if max(check.primitive_count_histogram, default=0)
                        <= WALLS_PER_PARTICLE else "FAIL"))
+    if junction is not None:
+        check.rows.append(("walls where surfaces of different bodies meet (the lowest body id)",
+                           f"{int(np.count_nonzero(junction)):,}", "-", "info"))
     return check
 
 
@@ -888,14 +893,19 @@ def primitive_word(primitive: Primitive) -> int:
             | (int(primitive.body) << PRIMITIVE_BODY_SHIFT))
 
 
-def primitive_table(geometry: WallGeometry) -> np.ndarray:
-    """(P, 8) float32: [direction xyz, word bits as float, point xyz, radius] per primitive."""
-    rows = np.zeros((len(geometry.primitives), 8), dtype=np.float32)
-    for index, primitive in enumerate(geometry.primitives):
-        rows[index, 0:3] = primitive.direction
-        rows[index, 3] = np.array([primitive_word(primitive)], dtype=np.uint32).view(np.float32)[0]
-        rows[index, 4:7] = primitive.point
-        rows[index, 7] = primitive.radius
+def primitive_table(geometry: WallGeometry, copies: Optional[list] = None) -> np.ndarray:
+    """(P, 8) float32: [direction xyz, word bits as float, point xyz, radius] per primitive; then one row per entry
+    (primitive index, body) of copies: the primitive with another body in its word (the wall store's junction copies,
+    wall_store_v7.build_general_wall_source)."""
+    entries = [(index, primitive.body) for index, primitive in enumerate(geometry.primitives)] + list(copies or [])
+    rows = np.zeros((len(entries), 8), dtype=np.float32)
+    for row, (index, body) in enumerate(entries):
+        primitive = geometry.primitives[index]
+        word = (primitive_word(primitive) & ~(127 << PRIMITIVE_BODY_SHIFT)) | (int(body) << PRIMITIVE_BODY_SHIFT)
+        rows[row, 0:3] = primitive.direction
+        rows[row, 3] = np.array([word], dtype=np.uint32).view(np.float32)[0]
+        rows[row, 4:7] = primitive.point
+        rows[row, 7] = primitive.radius
     return rows
 
 

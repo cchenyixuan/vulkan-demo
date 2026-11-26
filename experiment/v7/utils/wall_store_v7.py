@@ -272,14 +272,21 @@ def build_general_wall_source(geometry, positions: np.ndarray, material_groups: 
     counts = np.array([len(items) for items in plane_lists], dtype=np.int64)
     if (counts == 0).any():
         raise ValueError("general geometry: a wall particle lies outside no primitive")
+    # the record's body (a_w at x_j, and v_w at x_c through the copies below): the body of the surface x_j lies on;
+    # where surfaces of different bodies meet (x_j on their junction: a cavity's lid corner), the lowest body id, so
+    # the lid corner walls of a cavity written as half-spaces are the fixed walls' as in the box cases' wall files
     body_ids = np.zeros(positions.shape[0], dtype=np.uint32)
+    junction = np.zeros(positions.shape[0], dtype=bool)
     for row, surfaces in enumerate(mirror_result.surfaces):
         if surfaces:
             first = int(surfaces[0])
-            body_ids[row] = geometry.primitives[first].body
+            bodies_here = {int(geometry.primitives[int(surface)].body) for surface in surfaces}
+            body_ids[row] = min(bodies_here)
+            junction[row] = len(bodies_here) > 1
             if wall_material_by_primitive and first in wall_material_by_primitive:
                 material_groups[row] = wall_material_by_primitive[first]
-    check = geometry_module.geometry_check(geometry, h, fluid_positions, mirror_result, wall64, counts)
+    check = geometry_module.geometry_check(geometry, h, fluid_positions, mirror_result, wall64, counts,
+                                           junction=junction)
     if (counts > WALL_STORE_PLANES_PER_PARTICLE).any():
         check.errors.append(f"{int((counts > WALL_STORE_PLANES_PER_PARTICLE).sum()):,} wall particle(s) lie outside "
                             f"more than {WALL_STORE_PLANES_PER_PARTICLE} primitives (the record holds three)")
@@ -294,12 +301,30 @@ def build_general_wall_source(geometry, positions: np.ndarray, material_groups: 
     mirror = (wall64 - mirror_result.mirror).astype(np.float32)          # r_j - r_j'
     velocities = geometry_module.body_velocity(geometry, body_ids, mirror_result.nearest).astype(np.float32)
     plane_lists = [items[:WALL_STORE_PLANES_PER_PARTICLE] for items in plane_lists]
+    # v_w: the shader takes the body of the crossed primitive k*. So that this is the record's body, a primitive id of
+    # a wall whose primitive has another body points at a copy of that primitive carrying the record's body (the same
+    # surface, appended to the primitive table; the ids keep their order, so s*, n_c and ties are unchanged). Only
+    # junction walls get copies (a cavity's lid corner walls: the lid with the fixed walls' body).
+    copies = {}
+    for row, items in enumerate(plane_lists):
+        body = int(body_ids[row])
+        for slot, primitive_id in enumerate(items):
+            if int(geometry.primitives[int(primitive_id)].body) != body:
+                key = (int(primitive_id), body)
+                if key not in copies:
+                    copies[key] = len(geometry.primitives) + len(copies)
+                items[slot] = copies[key]
+    if len(geometry.primitives) + len(copies) > WALL_STORE_PLANE_ID_NONE:
+        raise ValueError(f"general geometry: {len(geometry.primitives)} primitives and {len(copies)} body copies "
+                         f"exceed the record's {WALL_STORE_PLANE_ID_NONE} primitive ids")
+    copy_entries = sorted(copies, key=copies.get)
     return WallSource(positions=positions, volumes=volumes, plane_ids=pack_plane_ids(plane_lists),
                       body_ids=body_ids,
                       wall_material_ids=np.full(positions.shape[0], WALL_STORE_RULE_SETS.index(rule_set),
                                                 dtype=np.uint32),
                       material_groups=material_groups, velocities=velocities, masses=masses, densities=densities,
-                      planes=geometry_module.primitive_table(geometry), bodies=geometry_module.body_table(geometry),
+                      planes=geometry_module.primitive_table(geometry, copy_entries),
+                      bodies=geometry_module.body_table(geometry),
                       rules=rule_table(), loaded_count=loaded, discarded_count=loaded - int(kept.sum()),
                       rule_set=rule_set, smoothing_length=h, dimension=int(dimension), mirror=mirror,
                       nearest_points=mirror_result.nearest, fallback=mirror_result.fallback, geometry_check=check)
@@ -411,7 +436,8 @@ def layout_for_grid(source: WallSource, grid) -> WallStoreLayout:
 def describe_wall_source(source: WallSource) -> str:
     if source.mirror is not None:
         return (f"wall store (general geometry): {source.count:,} wall particles kept of {source.loaded_count:,} "
-                f"({source.discarded_count:,} deeper than h discarded), {source.planes.shape[0]} primitives, "
+                f"({source.discarded_count:,} deeper than h discarded), {source.planes.shape[0]} primitive table rows "
+                f"(the primitives and their junction copies), "
                 f"{source.bodies.shape[0]} bodies, {int(source.fallback.sum()):,} with the nearest-point fallback, "
                 f"rule set {source.rule_set}")
     return (f"wall store: {source.count:,} wall particles kept of {source.loaded_count:,} "
