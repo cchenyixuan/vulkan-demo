@@ -49,106 +49,117 @@ sources: experiment/v7/shaders/*.comp, *.glsl at the commit that adds this manif
   bytes changed (14 of 262156d's files), the driver's registers, binary size and shared memory
   did not. Every other file of 262156d's manifest keeps its bytes
   (47 of 76, among them every simple and adami build).
-check: every file below byte-identical to a fresh build with the compiler above (100 of 100;
-  _test_seam_layout check_spirv_current)
-against the manifest of the tag crossing-pool (9afd248): 24 files byte-identical (every module simple and
-  adami load), 2 changed (correction_density_wall_crossing.comp.spv, force_wall_crossing.comp.spv), 9 new, 16 removed
-  (correction_density_budget, correction_density_wall_crossing_budget, correction_density_wall_crossing_interior, correction_density_wall_crossing_near_wall, correction_density_wall_crossing_near_wall_by_material, correction_density_wall_crossing_near_wall_delta_shared, correction_density_wall_crossing_near_wall_pressure_pairwise, correction_density_wall_crossing_near_wall_pressure_pairwise_delta_shared, correction_density_wall_crossing_pressure_pairwise, force_wall_crossing_interior, force_wall_crossing_near_wall, force_wall_crossing_near_wall_by_material, force_wall_crossing_near_wall_mirror_shared, force_wall_crossing_near_wall_pressure_pairwise, force_wall_crossing_pressure_pairwise, wall_crossing_near_wall_marker);
-scope: the tracked compute SPIR-V only (spv/render/*.spv from shaders/render are not tracked). Nothing checks this
-  manifest automatically; regenerate it with any shader change.
+  Then (general geometry, phase 1, branch v7-crossing-general-geometry from the tag crossing-3d-benchmark,
+  claude/general_geometry_report.md): wall_boundary.glsl's crossing section gains spec const 143
+  (WALL_CROSSING_GEOMETRY: 0 = the box's code path, unchanged; 1 = the general geometry: the plane table holds the
+  primitive table - half-space / cylinder / sphere, fluid inside or outside, a body per primitive) and spec const 144
+  (the gradient guard's limit on ||A_f||_F ||A_f^-1||_F, general geometry only), the functions
+  wall_crossing_primitive_exit / _primitive_normal / _general_pair_geometry / _acceleration_point and the guard in
+  wall_crossing_invert_fluid_matrix. wall_crossing_pair_geometry takes the identity word and also returns where and of
+  which body v_w is taken (the box: the wall particle and its body, as before; the general geometry: x_c and the body of
+  the crossed primitive); the call sites in correction_density.comp / correction_density_lean.comp / force.comp /
+  force_lean.comp use them and take a_w at wall_crossing_acceleration_point (the box: the wall particle; the general
+  geometry: x_j = r_j - (r_j - r_j') / 2); the fused pass stores the guard's estimate in the free z of A_f^-1's second
+  vec4 (0 on the box). Every crossing build changes bytes (53 files), no simple / adami build; on the box the results
+  are bit-identical to crossing-3d-benchmark (frozen states 2-D 250^2 and 3-D N = 50, 999-step dumps). New TEST shader
+  _test_wall_geometry.comp (not built here: the "_" prefix; experiment/wall_crossing/general_geometry_units.py).
+  The manifest now also lists every source file's sha256 (the source table at the end).
+check: every SPIR-V file below byte-identical to a fresh build with the compiler above (100 of 100; experiment/wall_crossing/spirv_manifest.py check), every source file's sha256 as listed in the source table
+against the manifest of the tag crossing-3d-benchmark (0cad29a): 47 files byte-identical (47 of them every simple / adami module: all identical), 53 changed (every one a crossing build), 0 new, 0 gone
+scope: the tracked compute SPIR-V (spv/render/*.spv from shaders/render are not tracked) and every *.comp / *.glsl source of experiment/v7/shaders; regenerate with any shader change.
 
 sha256                                                             bytes  file  (source)
 7823e926e76ae19ac340ee12864e1e8e4ff6e0a08fe68b3298edd54a0b08d870     3720  append_departed.comp.spv  (append_departed.comp)
 e22c63cb3b498b7ac784a62cd0ad10af0a33f85db222dba9165448e2d9a8f25a    10936  band_compact.comp.spv  (band_compact.comp)
 ec24be0f2d0b48f85b35d4177190b1ca5d6da008114f43798c1db18d98a0aabe     2676  bootstrap_half_kick.comp.spv  (bootstrap_half_kick.comp)
 ee9ff135900b69f881c6fc9ad0dfc5c87ed14de015497e8060dceae90ebdabc7    37504  correction.comp.spv  (correction.comp)
-e3de58bdc5e00f892dfa2f100789015c8f0aab4dae92eec6d8257866ab4515d5    53920  correction_deep_wall_skip.comp.spv  (correction.comp -DDEEP_WALL_SKIP)
+e3de58bdc5e00f892dfa2f100789015c8f0aab4dae92eec6d8257866ab4515d5    53920  correction_deep_wall_skip.comp.spv  (correction.comp)
 7871141dcdec3681b4fe0ab9b90cd703418183926f5ce453fea5ad63ca3ed143    57868  correction_density.comp.spv  (correction_density.comp)
-f5faeac0e14610d9944a6d92b5d974f259e8ff45f32c60c2fdcd409053e34a87    89468  correction_density_deep_wall_skip.comp.spv  (correction_density.comp -DDEEP_WALL_SKIP)
-6e9a433be1640c253d018916643dcea8ce0c295e20a76b84e36be3e13df1c526    89660  correction_density_deep_wall_skip_lean_all.comp.spv  (correction_density_lean.comp -DDEEP_WALL_SKIP -DLEAN_ZERO_Z -DLEAN_DISTANCE_SQUARED -DLEAN_KERNEL_RANGE)
-4cce4fadc55988a98c3195195adfa807ea6b177908b4760a39f75388bd9f0b6a    89724  correction_density_deep_wall_skip_lean_distance_squared.comp.spv  (correction_density_lean.comp -DDEEP_WALL_SKIP -DLEAN_DISTANCE_SQUARED)
-7253b4b66eb204ab27fff5b21eeb60f716b17b789a5b0910d1156cf6ead5d13b    87900  correction_density_deep_wall_skip_lean_distance_squared_kernel_range.comp.spv  (correction_density_lean.comp -DDEEP_WALL_SKIP -DLEAN_DISTANCE_SQUARED -DLEAN_KERNEL_RANGE)
-6e8479fd363735db11ae0cecee3439fcf404e13aae63f0bc5487fcfe0f1359cc    87724  correction_density_deep_wall_skip_lean_kernel_range.comp.spv  (correction_density_lean.comp -DDEEP_WALL_SKIP -DLEAN_KERNEL_RANGE)
-042178e1ee649dd2f1f5ee48509107115e0f4178051d7db708d5fd7c748d649d    91228  correction_density_deep_wall_skip_lean_zero_z.comp.spv  (correction_density_lean.comp -DDEEP_WALL_SKIP -DLEAN_ZERO_Z)
-7cbedcbdf7f1f44a26ff74f167cea8f84409061f765969c57242fa83233f9c30    91484  correction_density_deep_wall_skip_lean_zero_z_distance_squared.comp.spv  (correction_density_lean.comp -DDEEP_WALL_SKIP -DLEAN_ZERO_Z -DLEAN_DISTANCE_SQUARED)
-d4eec8f5a959314c912909fe752ba154eb9c9e8235a14ea4b488363fba99326c    89484  correction_density_deep_wall_skip_lean_zero_z_kernel_range.comp.spv  (correction_density_lean.comp -DDEEP_WALL_SKIP -DLEAN_ZERO_Z -DLEAN_KERNEL_RANGE)
+f5faeac0e14610d9944a6d92b5d974f259e8ff45f32c60c2fdcd409053e34a87    89468  correction_density_deep_wall_skip.comp.spv  (correction_density.comp)
+6e9a433be1640c253d018916643dcea8ce0c295e20a76b84e36be3e13df1c526    89660  correction_density_deep_wall_skip_lean_all.comp.spv  (correction_density_lean.comp)
+4cce4fadc55988a98c3195195adfa807ea6b177908b4760a39f75388bd9f0b6a    89724  correction_density_deep_wall_skip_lean_distance_squared.comp.spv  (correction_density_lean.comp)
+7253b4b66eb204ab27fff5b21eeb60f716b17b789a5b0910d1156cf6ead5d13b    87900  correction_density_deep_wall_skip_lean_distance_squared_kernel_range.comp.spv  (correction_density_lean.comp)
+6e8479fd363735db11ae0cecee3439fcf404e13aae63f0bc5487fcfe0f1359cc    87724  correction_density_deep_wall_skip_lean_kernel_range.comp.spv  (correction_density_lean.comp)
+042178e1ee649dd2f1f5ee48509107115e0f4178051d7db708d5fd7c748d649d    91228  correction_density_deep_wall_skip_lean_zero_z.comp.spv  (correction_density_lean.comp)
+7cbedcbdf7f1f44a26ff74f167cea8f84409061f765969c57242fa83233f9c30    91484  correction_density_deep_wall_skip_lean_zero_z_distance_squared.comp.spv  (correction_density_lean.comp)
+d4eec8f5a959314c912909fe752ba154eb9c9e8235a14ea4b488363fba99326c    89484  correction_density_deep_wall_skip_lean_zero_z_kernel_range.comp.spv  (correction_density_lean.comp)
 7871141dcdec3681b4fe0ab9b90cd703418183926f5ce453fea5ad63ca3ed143    57868  correction_density_lean.comp.spv  (correction_density_lean.comp)
-09bd02b97f31d2edf15e229f0572dfba5db8cfccd8cc2f6774278d1853306229    58044  correction_density_lean_all.comp.spv  (correction_density_lean.comp -DLEAN_ZERO_Z -DLEAN_DISTANCE_SQUARED -DLEAN_KERNEL_RANGE)
-aab8b91b9d7ebbfe1eb061a2abf38cf1d553e331733efbdedaba3d7cb017bd46    58124  correction_density_lean_distance_squared.comp.spv  (correction_density_lean.comp -DLEAN_DISTANCE_SQUARED)
-3eb92aedcb76f0a5d45370e916c1844ef31f395c3ee44522e1db609ccbafaa53    56284  correction_density_lean_distance_squared_kernel_range.comp.spv  (correction_density_lean.comp -DLEAN_DISTANCE_SQUARED -DLEAN_KERNEL_RANGE)
-043feebae23d460e995c1d02bec9cf042db925d4f3b19bb0958c0522cc6e89b2    56124  correction_density_lean_kernel_range.comp.spv  (correction_density_lean.comp -DLEAN_KERNEL_RANGE)
-a897c3342929a8c22e2583367b2c1ad5eef944d46b49fea0c78561c3307d00ed    59628  correction_density_lean_zero_z.comp.spv  (correction_density_lean.comp -DLEAN_ZERO_Z)
-460462a7c107588e4a66c015b6fcbf29dc1770a2417458a291a720c90104c869    59884  correction_density_lean_zero_z_distance_squared.comp.spv  (correction_density_lean.comp -DLEAN_ZERO_Z -DLEAN_DISTANCE_SQUARED)
-ed0690379bb22a8098fa6dc5bf553eb37271031569bb56a85b70f3a94699eb90    57884  correction_density_lean_zero_z_kernel_range.comp.spv  (correction_density_lean.comp -DLEAN_ZERO_Z -DLEAN_KERNEL_RANGE)
-3248e92875fb8b0620fb7f3ee28ea9f48aa29db85c4b9c7959e6c767739cdc3b   140476  correction_density_wall_crossing.comp.spv  (correction_density.comp -DWALL_CROSSING)
-2391d78ca200caea8e184a77d0187255ccc210a38274c730414a6113664abd47   115564  correction_density_wall_crossing_diffusion_summed.comp.spv  (correction_density.comp -DWALL_CROSSING -DWALL_CROSSING_DIFFUSION_SUMMED)
-ca73904661df637297eb2146c732e3f7a0b0dd10f6f0d73f7f5648e6b7c4d3cb   140132  correction_density_wall_crossing_lean_all.comp.spv  (correction_density_lean.comp -DWALL_CROSSING -DLEAN_ZERO_Z -DLEAN_DISTANCE_SQUARED -DLEAN_KERNEL_RANGE)
-cf2a2b78b614105adcbb390338b4d8d98fb04246d8022d86a163a7709ddea907   141212  correction_density_wall_crossing_lean_distance_squared.comp.spv  (correction_density_lean.comp -DWALL_CROSSING -DLEAN_DISTANCE_SQUARED)
-1faa64a1ffdd29f09a89421f2b2220f70d163724e414b904a6807585a8298ca2   136636  correction_density_wall_crossing_lean_distance_squared_kernel_range.comp.spv  (correction_density_lean.comp -DWALL_CROSSING -DLEAN_DISTANCE_SQUARED -DLEAN_KERNEL_RANGE)
-48538f65356e1f6f3bc01836200c1f034afc88321b0be35c0c2ab58e9e7fa23d   136156  correction_density_wall_crossing_lean_kernel_range.comp.spv  (correction_density_lean.comp -DWALL_CROSSING -DLEAN_KERNEL_RANGE)
-b1c5d0290420317ac8b9cbab46278d336206fe141e3047279cfe514e56a657d4   146740  correction_density_wall_crossing_lean_kernel_range_near_wall_lanes.comp.spv  (correction_density_lean.comp -DWALL_CROSSING -DWALL_CROSSING_NEAR_WALL_LANES -DLEAN_KERNEL_RANGE)
-6d730315e24063f57fc09ec5e6efcb9705d27bcb205f6d7d33424ef142c1b231   143972  correction_density_wall_crossing_lean_zero_z.comp.spv  (correction_density_lean.comp -DWALL_CROSSING -DLEAN_ZERO_Z)
-50f46ebfbfaec9806144aa1fb40499b69f124ba50c3e83ab7598271df1e38b76   144708  correction_density_wall_crossing_lean_zero_z_distance_squared.comp.spv  (correction_density_lean.comp -DWALL_CROSSING -DLEAN_ZERO_Z -DLEAN_DISTANCE_SQUARED)
-ed95256ad9fbd32ddcc1c5a01fbb624548fcae7688371e21f9485ba37db48d67   139652  correction_density_wall_crossing_lean_zero_z_kernel_range.comp.spv  (correction_density_lean.comp -DWALL_CROSSING -DLEAN_ZERO_Z -DLEAN_KERNEL_RANGE)
-3cc535798ee095c02bd1fe809778c07e346a84473d26d8199ff513bcb502ab0c   150236  correction_density_wall_crossing_lean_zero_z_kernel_range_near_wall_lanes.comp.spv  (correction_density_lean.comp -DWALL_CROSSING -DWALL_CROSSING_NEAR_WALL_LANES -DLEAN_ZERO_Z -DLEAN_KERNEL_RANGE)
-b2576968a4ce0be7334ba18957d6e6d2221da596f372c35ee2a6f77b26011d5e   219788  correction_density_wall_crossing_lean_zero_z_kernel_range_timeline.comp.spv  (correction_density_lean.comp -DWALL_CROSSING -DLEAN_ZERO_Z -DLEAN_KERNEL_RANGE -DDISPATCH_TIMELINE)
-09a56212daef979501e441b5f501990cf4f91c74cd586644c3c3ba6874526b5e   154556  correction_density_wall_crossing_lean_zero_z_near_wall_lanes.comp.spv  (correction_density_lean.comp -DWALL_CROSSING -DWALL_CROSSING_NEAR_WALL_LANES -DLEAN_ZERO_Z)
-1dd1bece07192f0095b286571b9109ece052d84b447c66aa45c65c965edd34dd   243656  correction_density_wall_crossing_lean_zero_z_near_wall_lanes_timeline.comp.spv  (correction_density_lean.comp -DWALL_CROSSING -DLEAN_ZERO_Z -DWALL_CROSSING_NEAR_WALL_LANES -DDISPATCH_TIMELINE)
-b40c52483e4db55f1755993eeb12a8ef26b50fcf11e8d26509a8db80daa3dc0d   226316  correction_density_wall_crossing_lean_zero_z_timeline.comp.spv  (correction_density_lean.comp -DWALL_CROSSING -DLEAN_ZERO_Z -DDISPATCH_TIMELINE)
-089c0cf8edd9ede22fbec611838eb17dee1f83742f97d9ac4aa94b9351f88f18   151060  correction_density_wall_crossing_near_wall_lanes.comp.spv  (correction_density_lean.comp -DWALL_CROSSING -DWALL_CROSSING_NEAR_WALL_LANES)
-3481255454e3831450f99364f5853385fa4329a93d292aa984298512fae87859   136748  correction_density_wall_crossing_revert_body_motion.comp.spv  (correction_density.comp -DWALL_CROSSING -DWALL_CROSSING_REVERT_BODY_MOTION)
-0de2f004e350822783011eb01d5e0d258d50bad03aa045323c5bf46ff2c28aae   141148  correction_density_wall_crossing_revert_mirror.comp.spv  (correction_density.comp -DWALL_CROSSING -DWALL_CROSSING_REVERT_MIRROR)
-1bced3aac9d19b873385d3bbaf476194bccbb3714cd84592c74976e2cbfd418f   138848  correction_density_wall_crossing_revert_rule_types.comp.spv  (correction_density.comp -DWALL_CROSSING -DWALL_CROSSING_REVERT_RULE_TYPES)
-65b0e67cfc302f19af299502bc29939495186f2a22c7e3a5f231807a88cd3657   222372  correction_density_wall_crossing_timeline.comp.spv  (correction_density_lean.comp -DWALL_CROSSING -DDISPATCH_TIMELINE)
+09bd02b97f31d2edf15e229f0572dfba5db8cfccd8cc2f6774278d1853306229    58044  correction_density_lean_all.comp.spv  (correction_density_lean.comp)
+aab8b91b9d7ebbfe1eb061a2abf38cf1d553e331733efbdedaba3d7cb017bd46    58124  correction_density_lean_distance_squared.comp.spv  (correction_density_lean.comp)
+3eb92aedcb76f0a5d45370e916c1844ef31f395c3ee44522e1db609ccbafaa53    56284  correction_density_lean_distance_squared_kernel_range.comp.spv  (correction_density_lean.comp)
+043feebae23d460e995c1d02bec9cf042db925d4f3b19bb0958c0522cc6e89b2    56124  correction_density_lean_kernel_range.comp.spv  (correction_density_lean.comp)
+a897c3342929a8c22e2583367b2c1ad5eef944d46b49fea0c78561c3307d00ed    59628  correction_density_lean_zero_z.comp.spv  (correction_density_lean.comp)
+460462a7c107588e4a66c015b6fcbf29dc1770a2417458a291a720c90104c869    59884  correction_density_lean_zero_z_distance_squared.comp.spv  (correction_density_lean.comp)
+ed0690379bb22a8098fa6dc5bf553eb37271031569bb56a85b70f3a94699eb90    57884  correction_density_lean_zero_z_kernel_range.comp.spv  (correction_density_lean.comp)
+da4446eee447d01911b405478a1825605955f46dc18ab995e07c786ca2264c3c   174424  correction_density_wall_crossing.comp.spv  (correction_density.comp)
+c078643b59c0dc7c94ec646747cead4413ea3a57ebae6fac1cd6af2fe30309ba   134008  correction_density_wall_crossing_diffusion_summed.comp.spv  (correction_density.comp)
+094515b27bab356f9a7915e7ca1dd571ca6d865e1ab463eee834706b66330df7   174080  correction_density_wall_crossing_lean_all.comp.spv  (correction_density_lean.comp)
+4ea75ec809944e0b049d908718ec93c6cb6f0350f0be246607b75ad62bfcc3f2   175160  correction_density_wall_crossing_lean_distance_squared.comp.spv  (correction_density_lean.comp)
+13509c471040affd49b761b22adac8723e128e8a74a0d5b748b48289661c138e   170584  correction_density_wall_crossing_lean_distance_squared_kernel_range.comp.spv  (correction_density_lean.comp)
+7ba6171aac0aa7aaaac2efcfce17e94d8aeaaaf646036297c93d84ee89f31906   170104  correction_density_wall_crossing_lean_kernel_range.comp.spv  (correction_density_lean.comp)
+f168fa3738b0e1261878f1d11318e08dae8f67653836aa36a1623dec809ebd48   180736  correction_density_wall_crossing_lean_kernel_range_near_wall_lanes.comp.spv  (correction_density_lean.comp)
+7991369a29e224101e61baebc369137337e495b9fb0ab02403156c73d9d543f1   177920  correction_density_wall_crossing_lean_zero_z.comp.spv  (correction_density_lean.comp)
+751e40bf0593276bc3ea95d9f81f509c5a64c9362f1b375ee246f00986f44b37   178656  correction_density_wall_crossing_lean_zero_z_distance_squared.comp.spv  (correction_density_lean.comp)
+7e70f7892eb95b5d423027a08d467f79ef1024c3809721fab6ad84a3607393fa   173600  correction_density_wall_crossing_lean_zero_z_kernel_range.comp.spv  (correction_density_lean.comp)
+305e43c809624b7bd59afd6e3b32f5822dcef73ed9c590dead4aee1ef6498ef2   184232  correction_density_wall_crossing_lean_zero_z_kernel_range_near_wall_lanes.comp.spv  (correction_density_lean.comp)
+067fd62f38be51f1ebf81a6bac689c297adb75914be34dcfe0dfb72530ed8643   274672  correction_density_wall_crossing_lean_zero_z_kernel_range_timeline.comp.spv  (correction_density_lean.comp)
+6f5e8b46e53ad79597143bba45847df017e16738c38150195916f489e3b9fd8e   188552  correction_density_wall_crossing_lean_zero_z_near_wall_lanes.comp.spv  (correction_density_lean.comp)
+6feb018ab5a6d57a4698485a03e9925cbc2a7755253adf2b7a439f7cb421eb1e   298540  correction_density_wall_crossing_lean_zero_z_near_wall_lanes_timeline.comp.spv  (correction_density_lean.comp)
+1394efec0daa4a3fade423e1da2afbfdd7d572f07822327cb3f881d79a6508e6   281200  correction_density_wall_crossing_lean_zero_z_timeline.comp.spv  (correction_density_lean.comp)
+fb0497705c57908b928a8cc2bae425a5e896e49cf97696b77de741798d251093   185056  correction_density_wall_crossing_near_wall_lanes.comp.spv  (correction_density_lean.comp)
+5c6cb092fe5e601316085cf9d8ee896b73492c51edf5ae4168b440ed12312dc6   171560  correction_density_wall_crossing_revert_body_motion.comp.spv  (correction_density.comp)
+207eedffb190389e388ba2e6860c5f1f46d4a7d9d931a562118fbacf947dcfd6   175576  correction_density_wall_crossing_revert_mirror.comp.spv  (correction_density.comp)
+aea5a2ab08af767fc26dca9e709821c5c402e78d8f18d041a625aef1451269df   172796  correction_density_wall_crossing_revert_rule_types.comp.spv  (correction_density.comp)
+ce4056ae225fa73534494b4dbb78dcfcea4c33a36712dcb11d3f2d9ee49279a4   277128  correction_density_wall_crossing_timeline.comp.spv  (correction_density_lean.comp)
 4c9b4096d57aab44946b91a35b74a4ca8a1821761befdd99a58acf8366ea3a8e     4980  deep_wall_marker.comp.spv  (deep_wall_marker.comp)
 52d7d9b3a09cf4ce33e8f2981c6e699b0ff213beabf1935e46e1ff8ad7969c42     5968  defrag.comp.spv  (defrag.comp)
 949bc2d1a5d85ca789fbaea61da51f9e75b2226dd701f4115dd1b55bacec6e7e    38844  density.comp.spv  (density.comp)
-8c99cc51d910658432fcc351b58f480aa4f90e9509d0e6daac5f14a722379695    55972  density_deep_wall_skip.comp.spv  (density.comp -DDEEP_WALL_SKIP)
+8c99cc51d910658432fcc351b58f480aa4f90e9509d0e6daac5f14a722379695    55972  density_deep_wall_skip.comp.spv  (density.comp)
 50e9e5f6fb22a5996b208b8c53a60bf709c005ace3a804d32382f68cfe7a098b     1888  density_scratch_copy.comp.spv  (density_scratch_copy.comp)
 4087617c2a4a14b5b49548572a4de96161c07af09ed9e5eeeaa042f117364a01     5068  expand_ghost_lists.comp.spv  (expand_ghost_lists.comp)
 3a635216025f245f7f11a3f5edc9d7120640e6df51c9b63021072cedd580f715    46776  force.comp.spv  (force.comp)
 3a635216025f245f7f11a3f5edc9d7120640e6df51c9b63021072cedd580f715    46776  force_lean.comp.spv  (force_lean.comp)
-b70bec75125182b5e333014385ae072b385fcca644bb08790cdcd82c56c5145f    46888  force_lean_all.comp.spv  (force_lean.comp -DLEAN_ZERO_Z -DLEAN_DISTANCE_SQUARED -DLEAN_KERNEL_RANGE)
-6ca8cc3ff5d950c6f1c8e93632ffd8e6c11bc163dd5976d3e7047bafadbe3bb4    46952  force_lean_distance_squared.comp.spv  (force_lean.comp -DLEAN_DISTANCE_SQUARED)
-e03f81f729be148d68ff27ba44fc8b2e84077990b8aefc426e233bcd6130be23    45128  force_lean_distance_squared_kernel_range.comp.spv  (force_lean.comp -DLEAN_DISTANCE_SQUARED -DLEAN_KERNEL_RANGE)
-3919512f9a3504b142312a75d983a383c67d2c418c6350f533ba8869dd967d4c    45032  force_lean_kernel_range.comp.spv  (force_lean.comp -DLEAN_KERNEL_RANGE)
-4acf40ed0d641c0489113041e501c5bf032c99d14ffc51b7275d6631deae6ca8    48536  force_lean_zero_z.comp.spv  (force_lean.comp -DLEAN_ZERO_Z)
-cfeb95e917998a12e6aabf43a103d039c7bfc66203b92944e5379ec10fe9d38c    48712  force_lean_zero_z_distance_squared.comp.spv  (force_lean.comp -DLEAN_ZERO_Z -DLEAN_DISTANCE_SQUARED)
-6185695537b11fd3d510ff4bf62018862296a6baa31b16060375bd5a9132e6dd    46792  force_lean_zero_z_kernel_range.comp.spv  (force_lean.comp -DLEAN_ZERO_Z -DLEAN_KERNEL_RANGE)
-faa772d587f1235af0fc03d5442a4fbf3f4cf0cb673d168043722a3ddfce750e    46828  force_segment.comp.spv  (force.comp -DFORCE_SEGMENT)
-c26a9fa1d7c15b7f61402e992548cdd36439bc5541d7c7be8a7417e521d262d7    87632  force_wall_crossing.comp.spv  (force.comp -DWALL_CROSSING)
-7bc87a6beb391a2ba18e0d7a5781afc82f18ca42ea9fe47098a9e724315fa747    86960  force_wall_crossing_lean_all.comp.spv  (force_lean.comp -DWALL_CROSSING -DLEAN_ZERO_Z -DLEAN_DISTANCE_SQUARED -DLEAN_KERNEL_RANGE)
-ecde29ab9e396164e1c021dbebee04c2f531987dc05fc5561f7c925c72a5fc38    83200  force_wall_crossing_lean_all_factored.comp.spv  (force_lean.comp -DWALL_CROSSING -DLEAN_FORCE_FACTORED -DLEAN_ZERO_Z -DLEAN_DISTANCE_SQUARED -DLEAN_KERNEL_RANGE)
-b591ec20d8de42941cf558718940400b51914026eba215837f36b625cb5840c0    87968  force_wall_crossing_lean_distance_squared.comp.spv  (force_lean.comp -DWALL_CROSSING -DLEAN_DISTANCE_SQUARED)
-27131828820330a16aa89f125f02cc3bc973aba1f21963a345f6fae765ba28d0    84208  force_wall_crossing_lean_distance_squared_factored.comp.spv  (force_lean.comp -DWALL_CROSSING -DLEAN_FORCE_FACTORED -DLEAN_DISTANCE_SQUARED)
-0d5b8fdd597c25e11191a2783b3099d886ed6fcca9033ebebf472dd262c8c3bc    84320  force_wall_crossing_lean_distance_squared_kernel_range.comp.spv  (force_lean.comp -DWALL_CROSSING -DLEAN_DISTANCE_SQUARED -DLEAN_KERNEL_RANGE)
-e63ba29626262d3e06cd80ae949d02ebc7a7b86f58d20cc3c3b5b4eebb083c68    80560  force_wall_crossing_lean_distance_squared_kernel_range_factored.comp.spv  (force_lean.comp -DWALL_CROSSING -DLEAN_FORCE_FACTORED -DLEAN_DISTANCE_SQUARED -DLEAN_KERNEL_RANGE)
-df06abf60090642b0c7f2e27a505f79506d900d009f264ce0fd0739ac29f394a    83872  force_wall_crossing_lean_factored.comp.spv  (force_lean.comp -DWALL_CROSSING -DLEAN_FORCE_FACTORED)
-363ea7a365a0cad0629053cc3174ed1f394a5d56521776da447314f8840a599d    86596  force_wall_crossing_lean_factored_near_wall_lanes.comp.spv  (force_lean.comp -DWALL_CROSSING -DWALL_CROSSING_NEAR_WALL_LANES -DLEAN_FORCE_FACTORED)
-5a67d4bdf1cea2570e134da7e5e949be0d2d748554ccb51cd541c47b73b6b6ce    84144  force_wall_crossing_lean_kernel_range.comp.spv  (force_lean.comp -DWALL_CROSSING -DLEAN_KERNEL_RANGE)
-697cde6283cf7d68725006993c011ab345dad54bad5aa88f0e842d1a36df0058    80384  force_wall_crossing_lean_kernel_range_factored.comp.spv  (force_lean.comp -DWALL_CROSSING -DLEAN_FORCE_FACTORED -DLEAN_KERNEL_RANGE)
-7620709e4769ae196ac585b2a3eed3a923b11c9297c0ec3138b802032d2c85ee    83108  force_wall_crossing_lean_kernel_range_factored_near_wall_lanes.comp.spv  (force_lean.comp -DWALL_CROSSING -DWALL_CROSSING_NEAR_WALL_LANES -DLEAN_KERNEL_RANGE -DLEAN_FORCE_FACTORED)
-110a2175a0a58991b604cb60f36b53535bcff762e1535c4b40a8cff3a9b668d7    88564  force_wall_crossing_lean_kernel_range_near_wall_lanes.comp.spv  (force_lean.comp -DWALL_CROSSING -DWALL_CROSSING_NEAR_WALL_LANES -DLEAN_KERNEL_RANGE)
-b33afc03a71be9d27b9f636edbd7d12bee4c6cdfe5930d2ec1729b8a53c07e38    90272  force_wall_crossing_lean_zero_z.comp.spv  (force_lean.comp -DWALL_CROSSING -DLEAN_ZERO_Z)
-492e73a45e6fd86031fbc33060ea0d34658d23f1cae15a364756374b215cfd26    90608  force_wall_crossing_lean_zero_z_distance_squared.comp.spv  (force_lean.comp -DWALL_CROSSING -DLEAN_ZERO_Z -DLEAN_DISTANCE_SQUARED)
-22aa0ebf5db1456d6ec69b1356b2b3325d32aa7931b131d6d0be85c940d8502a    86848  force_wall_crossing_lean_zero_z_distance_squared_factored.comp.spv  (force_lean.comp -DWALL_CROSSING -DLEAN_FORCE_FACTORED -DLEAN_ZERO_Z -DLEAN_DISTANCE_SQUARED)
-fca59051eabcc695a9dfa772174b5c0b767fb2171771f11ae6007a69377578fe    86512  force_wall_crossing_lean_zero_z_factored.comp.spv  (force_lean.comp -DWALL_CROSSING -DLEAN_FORCE_FACTORED -DLEAN_ZERO_Z)
-fb7223df92114249d5cee72deda3d4b9dcfe191106d695a130fb75a5e5ae0707    89236  force_wall_crossing_lean_zero_z_factored_near_wall_lanes.comp.spv  (force_lean.comp -DWALL_CROSSING -DWALL_CROSSING_NEAR_WALL_LANES -DLEAN_ZERO_Z -DLEAN_FORCE_FACTORED)
-880e6e85a21d20b1ab60774148b44f90bb6d829060334fd4e7275799b221a7c3   141116  force_wall_crossing_lean_zero_z_factored_near_wall_lanes_timeline.comp.spv  (force_lean.comp -DWALL_CROSSING -DLEAN_ZERO_Z -DLEAN_FORCE_FACTORED -DWALL_CROSSING_NEAR_WALL_LANES -DDISPATCH_TIMELINE)
-157a49dcba7b30ea30ab168a38574816c6e316ef003167d21c7c51b3411ecaa3   136868  force_wall_crossing_lean_zero_z_factored_timeline.comp.spv  (force_lean.comp -DWALL_CROSSING -DLEAN_ZERO_Z -DLEAN_FORCE_FACTORED -DDISPATCH_TIMELINE)
-7a347cc3f6a3af4f64994a20f39c8de5bc991424acaa6fc56818c0a0ddb014f6    86784  force_wall_crossing_lean_zero_z_kernel_range.comp.spv  (force_lean.comp -DWALL_CROSSING -DLEAN_ZERO_Z -DLEAN_KERNEL_RANGE)
-1c1c1e12010c6cfc10f735de464fd5b7a27921b42a90d8c559ba14e4daeee093    83024  force_wall_crossing_lean_zero_z_kernel_range_factored.comp.spv  (force_lean.comp -DWALL_CROSSING -DLEAN_FORCE_FACTORED -DLEAN_ZERO_Z -DLEAN_KERNEL_RANGE)
-bd57666cc8470d083d40b64689b46ba2b23eef340c7a6f92902548d683a851cb    85748  force_wall_crossing_lean_zero_z_kernel_range_factored_near_wall_lanes.comp.spv  (force_lean.comp -DWALL_CROSSING -DWALL_CROSSING_NEAR_WALL_LANES -DLEAN_ZERO_Z -DLEAN_KERNEL_RANGE -DLEAN_FORCE_FACTORED)
-a69b37606be3f75e87363bb9f624a6df077de9ea4a0a5d9e3d37fbd93c1acdf4   131652  force_wall_crossing_lean_zero_z_kernel_range_factored_timeline.comp.spv  (force_lean.comp -DWALL_CROSSING -DLEAN_ZERO_Z -DLEAN_KERNEL_RANGE -DLEAN_FORCE_FACTORED -DDISPATCH_TIMELINE)
-8c6c0fa5f34b04406e69924cbd1b3ee1f87af11a096e582b9c82dfdbf7bf1788    91204  force_wall_crossing_lean_zero_z_kernel_range_near_wall_lanes.comp.spv  (force_lean.comp -DWALL_CROSSING -DWALL_CROSSING_NEAR_WALL_LANES -DLEAN_ZERO_Z -DLEAN_KERNEL_RANGE)
-fe0192b3ccbbb8af73bbcfc07a696858d4e8c55096b8721f89b4584aac7d3807   135456  force_wall_crossing_lean_zero_z_kernel_range_timeline.comp.spv  (force_lean.comp -DWALL_CROSSING -DLEAN_ZERO_Z -DLEAN_KERNEL_RANGE -DDISPATCH_TIMELINE)
-ad933f682179a0a7838cbc059297de7a3c059a5a10c960793a6b281bba56f227    94692  force_wall_crossing_lean_zero_z_near_wall_lanes.comp.spv  (force_lean.comp -DWALL_CROSSING -DWALL_CROSSING_NEAR_WALL_LANES -DLEAN_ZERO_Z)
-a17b2165358c9e8088afa7a6cfe857a200999f735b65a38c7dbda5cfb66e2038   140672  force_wall_crossing_lean_zero_z_timeline.comp.spv  (force_lean.comp -DWALL_CROSSING -DLEAN_ZERO_Z -DDISPATCH_TIMELINE)
-db9bf24345436048f91335227d2553601f4c990d2c8dfd5b886f239792ce36cd    92052  force_wall_crossing_near_wall_lanes.comp.spv  (force_lean.comp -DWALL_CROSSING -DWALL_CROSSING_NEAR_WALL_LANES)
-5460fd6968d95945ac02a62b7b7cf89a490c7c0a532b01ea62b7ff0e437bd80f    85728  force_wall_crossing_revert_body_motion.comp.spv  (force.comp -DWALL_CROSSING -DWALL_CROSSING_REVERT_BODY_MOTION)
-100fd51a15e10e5530b387a77ee36f77976e133294b41d6816d353f6e902f67c    87968  force_wall_crossing_revert_mirror.comp.spv  (force.comp -DWALL_CROSSING -DWALL_CROSSING_REVERT_MIRROR)
-6dda8d4073af493599d0aca7386b37103d414d284f554f2abb67c9e13a46a267    86836  force_wall_crossing_revert_rule_types.comp.spv  (force.comp -DWALL_CROSSING -DWALL_CROSSING_REVERT_RULE_TYPES)
-51f9b7f4b99e779b353de1206904ef9b7f4f8334902359ff49d25cc6aeb853cc   137808  force_wall_crossing_timeline.comp.spv  (force_lean.comp -DWALL_CROSSING -DDISPATCH_TIMELINE)
+b70bec75125182b5e333014385ae072b385fcca644bb08790cdcd82c56c5145f    46888  force_lean_all.comp.spv  (force_lean.comp)
+6ca8cc3ff5d950c6f1c8e93632ffd8e6c11bc163dd5976d3e7047bafadbe3bb4    46952  force_lean_distance_squared.comp.spv  (force_lean.comp)
+e03f81f729be148d68ff27ba44fc8b2e84077990b8aefc426e233bcd6130be23    45128  force_lean_distance_squared_kernel_range.comp.spv  (force_lean.comp)
+3919512f9a3504b142312a75d983a383c67d2c418c6350f533ba8869dd967d4c    45032  force_lean_kernel_range.comp.spv  (force_lean.comp)
+4acf40ed0d641c0489113041e501c5bf032c99d14ffc51b7275d6631deae6ca8    48536  force_lean_zero_z.comp.spv  (force_lean.comp)
+cfeb95e917998a12e6aabf43a103d039c7bfc66203b92944e5379ec10fe9d38c    48712  force_lean_zero_z_distance_squared.comp.spv  (force_lean.comp)
+6185695537b11fd3d510ff4bf62018862296a6baa31b16060375bd5a9132e6dd    46792  force_lean_zero_z_kernel_range.comp.spv  (force_lean.comp)
+faa772d587f1235af0fc03d5442a4fbf3f4cf0cb673d168043722a3ddfce750e    46828  force_segment.comp.spv  (force.comp)
+1d1e7f6aaa77acc67ed1bb16e7e361ffddc1d93dc362cf143f5845be8f95231b   102504  force_wall_crossing.comp.spv  (force.comp)
+b47c148ff2362ac81a7284540838b3c6ef3b423fdd36cd03ecac938cf99357d2   101832  force_wall_crossing_lean_all.comp.spv  (force_lean.comp)
+d307f69a082877852fff173c59b59c962d7b7f2ca45fae73c3c0f58d4c1d5c10    98072  force_wall_crossing_lean_all_factored.comp.spv  (force_lean.comp)
+21c7d96ba5b93a01d8b7118b6c656656824014f480b9bd5d8572e0765f3f8340   102840  force_wall_crossing_lean_distance_squared.comp.spv  (force_lean.comp)
+5f382660643d51fbb0a67e4063b3feafc64364d0caa991c4f27d9953fab98299    99080  force_wall_crossing_lean_distance_squared_factored.comp.spv  (force_lean.comp)
+ecfc463b44371e10c9ce7d2163006f8b35eadf9fc232283df4176e155d9d598d    99192  force_wall_crossing_lean_distance_squared_kernel_range.comp.spv  (force_lean.comp)
+3025f53d931e1fb0c646b7953adf1b5a3139ea0090878b2651cfe2954a820b68    95432  force_wall_crossing_lean_distance_squared_kernel_range_factored.comp.spv  (force_lean.comp)
+dac72c084dc442bba51f5a818d8013da310bcaceb15d429ed6b3027f55caade0    98744  force_wall_crossing_lean_factored.comp.spv  (force_lean.comp)
+73a1e5d50526622936166ea4b77ae9ae8db92be00d0ceee958af04da298f27c1   101468  force_wall_crossing_lean_factored_near_wall_lanes.comp.spv  (force_lean.comp)
+9edf55e3461a166f3d2a4e09de9a0fa9a81f49fd3c82c501403561d0da4a1b8b    99016  force_wall_crossing_lean_kernel_range.comp.spv  (force_lean.comp)
+de03080fb48a38549bac7d24e4a1005ff52bcaa24bd38913ba7371b4a9c26b44    95256  force_wall_crossing_lean_kernel_range_factored.comp.spv  (force_lean.comp)
+4df98a2695c920ca32e6b3626506ad412b4d82ff9d9115afc5d1978509e79025    97980  force_wall_crossing_lean_kernel_range_factored_near_wall_lanes.comp.spv  (force_lean.comp)
+59e6b6a5352821212010fc274d8ff705c7c69e90e6a5a23a794a1a903c8d801e   103436  force_wall_crossing_lean_kernel_range_near_wall_lanes.comp.spv  (force_lean.comp)
+caf8e69de15a71bb13a0d5f01a147871c776d7ad59ac69337e7fcd67c3a639fd   105144  force_wall_crossing_lean_zero_z.comp.spv  (force_lean.comp)
+d337962bafeb9e971c2742587f6fa77c47b551528d4486f46eed548500ce6d8e   105480  force_wall_crossing_lean_zero_z_distance_squared.comp.spv  (force_lean.comp)
+0217691aa5f02bffeb3b907f578f8a75cdd6e6c56ea32a8b039dda10f6433969   101720  force_wall_crossing_lean_zero_z_distance_squared_factored.comp.spv  (force_lean.comp)
+5ad78466ace486a88fd69c80c9cf2a4e63d70bb6ba5f197b11f8664789eeba88   101384  force_wall_crossing_lean_zero_z_factored.comp.spv  (force_lean.comp)
+468e013f5d9900695b52b59685de92ac5d962b78f794cd66a8fb63e5c90965cd   104108  force_wall_crossing_lean_zero_z_factored_near_wall_lanes.comp.spv  (force_lean.comp)
+1df6fb1d6a6c0125aedb78881f1ad7ea2b431ac4b206420fa1f393a24f9ca4b8   166300  force_wall_crossing_lean_zero_z_factored_near_wall_lanes_timeline.comp.spv  (force_lean.comp)
+37635aa04640cbbcd51104791931a249778c4f7c8ca4310dfc4fac3e78088908   162052  force_wall_crossing_lean_zero_z_factored_timeline.comp.spv  (force_lean.comp)
+b5fea952817480540a2511c59f8ea35b6d57d1a212c71f359168ec6a5a6c32b2   101656  force_wall_crossing_lean_zero_z_kernel_range.comp.spv  (force_lean.comp)
+2138441acdc5a4a02a9f938f5967f698fcf55cc2ae3c461ad096f4962734c8bb    97896  force_wall_crossing_lean_zero_z_kernel_range_factored.comp.spv  (force_lean.comp)
+5ea4a72f5044800a9bb000d11b87862bcc9333b58c4be54d686081f08e9b773c   100620  force_wall_crossing_lean_zero_z_kernel_range_factored_near_wall_lanes.comp.spv  (force_lean.comp)
+caebf278ab575469d09a2708d86749217b5f50eb595f37c86cda71c08e72f4ca   156836  force_wall_crossing_lean_zero_z_kernel_range_factored_timeline.comp.spv  (force_lean.comp)
+b7fd6f341292295cb54771ded35e0d1af5e5eb21e4f46b51e202091f232f268e   106076  force_wall_crossing_lean_zero_z_kernel_range_near_wall_lanes.comp.spv  (force_lean.comp)
+d8e61c679702d716d4c02529b7b83a6243b20d9469838c7bb886335b776dea0e   160640  force_wall_crossing_lean_zero_z_kernel_range_timeline.comp.spv  (force_lean.comp)
+d62e54b4154405d099158328d8ea24dfc94ae580df37957181fe2333c2f08212   109564  force_wall_crossing_lean_zero_z_near_wall_lanes.comp.spv  (force_lean.comp)
+7939a67ae35264dc97c8ce07df03781c73e9d74c7a2ede952807f980c424f957   165856  force_wall_crossing_lean_zero_z_timeline.comp.spv  (force_lean.comp)
+6c6138af22644cfc3148b31bf87ddbc568daf68e5cb368e9500406235483ef26   106924  force_wall_crossing_near_wall_lanes.comp.spv  (force_lean.comp)
+5af2add21de6b7fbb3fc6b219e2c1d9a681974a04498d8eaf82df9c8adf5b62f   101032  force_wall_crossing_revert_body_motion.comp.spv  (force.comp)
+6a922021573c3b30385d2bdc981703c0cdd14fd204d0f3be06980abf2a08eea4   103080  force_wall_crossing_revert_mirror.comp.spv  (force.comp)
+ddcbeb14664ba59bb3361c6747b167234f3ae1ed8991c88133f39976978e947a   101708  force_wall_crossing_revert_rule_types.comp.spv  (force.comp)
+a5434be3541bd31d29f07abad5832ddfb12fe4d8cf42d242688f532283a2108f   163056  force_wall_crossing_timeline.comp.spv  (force_lean.comp)
 0a73e65d75e2a6c6a140ca12812e748e04965fafcde81d4f20b1b543242a89be    19140  ghost_send.comp.spv  (ghost_send.comp)
 60e3eb2eba09588073f7a61d062537c6a7a303929fb73287d21acdf64a602c03    21668  ghost_send_lanes.comp.spv  (ghost_send_lanes.comp)
 62f42d33a26a70871521e30aa448dd3f620342e912120cc2e3d3bc4a6e3bdafa     6704  initialize_voxelization.comp.spv  (initialize_voxelization.comp)
@@ -158,3 +169,33 @@ db9bf24345436048f91335227d2553601f4c990d2c8dfd5b886f239792ce36cd    92052  force
 dc31e17e7255b8857785a07d6b57eddbc5c7e2a6d1ea0e9c35de31cea3439bef     4188  volume_constraint_reduction.comp.spv  (volume_constraint_reduction.comp)
 23c0d0a2410d2131914cf23368dc0b3f80cb973515fbaa6511ff45149a75820c     8216  wall_extrapolate.comp.spv  (wall_extrapolate.comp)
 d9563e603d1abf063fcec454179264fd3cc9430fef8e2154d7a5be0f0f235d4a    24704  wall_extrapolate_band.comp.spv  (wall_extrapolate_band.comp)
+
+sources (sha256, bytes, file):
+source 7794deda299a7ba4d54b2dc22d356fe41cebe8f2cc093984cf8d5b427f6fb059      300 _test_common.comp
+source 73661f8401a1693c2cadd7a1d10c65dae4985cf0e650327fe6e6f42a3dfdf284     3132 _test_wall_geometry.comp
+source 2cc11e0468809fb5418a84dbd38ce456550db794c6cc23bceaf62dc12fd61f49     2678 append_departed.comp
+source 1d2382ad3c601483258e0a35751cf77d124300ded7103014335ecf95a778f330     6707 band_compact.comp
+source 295d6b9a4c27c58c80d35b85f5405205116560e6da1ee2e923d8efed94703800     2650 bootstrap_half_kick.comp
+source 1b9167601ab6d48d35657ebf0c5159da2784f21d5dc8cf40bb43f2925044862a    50657 common.glsl
+source 1e90008e971d030535cdac77178f9ad1cd5f888cbc80a3ccfc6cef9f20d7f112    13373 correction.comp
+source 55bbc429772a7af3aa58241a81bdd2dc4b6fdef9992276a051f844f1e5f8c64d    37890 correction_density.comp
+source 1d3045df514db1198eacd2503e3488b96632baf7b0250673da0dc84ce1dc0aa8    49042 correction_density_lean.comp
+source c5a67444b728f0dbe3117faaf44e41a10e713456b4cf4334923211c990d67c32     3043 deep_wall_marker.comp
+source 2fec678a394f9baf212bffb6da67ca884385fb37865a5c8feb64635ac6d36838     9490 deep_wall_skip.glsl
+source 3391205507b2e83e12fbf703f12a11bad4a04643cb3c60dbb8e977b7121648ee    10234 defrag.comp
+source cf81a0ef2bed9669460da9a1da72b31134048ca4e234a96bad1012b1fcffb36c    17895 density.comp
+source c62fe74f740071ee3a0f85841ef28afb7519687dd69e81b68dd1d982551b801b     3836 density_scratch_copy.comp
+source ac8320a1833c7c4262d11a7312220e434c5c79aefc5b99a73d276622f1c06faf     4918 expand_ghost_lists.comp
+source b93d4ac138b08ebb8f1d61aa40ef0986a8cfe42776671b64309d3c93630f3134    29692 force.comp
+source 9bded1a8a4869f1af3c591c8ccbde105e7f980e11e11c43b4810485f71410ac2    43470 force_lean.comp
+source edfebd4f5d19625d66372f710d00c53dfda60dfc6aa7eac76c4416349b7de3dc    24820 ghost_send.comp
+source cefb946bdfed6c990bcafbf0b488db9a44257fa4a862890bac291d9daf11e521    29168 ghost_send_lanes.comp
+source 4cdef0c6e622f376ca62bd7625570b4459ee56b9ec78154a1ab6955b85757b50    18932 helpers.glsl
+source bd0a262e3b90552cd9138e4bfb8af9902a99e260be8cc192aa7d937cf1598b0d     5958 initialize_voxelization.comp
+source b51b7b93c61f4ac9b80630f7e9f68889bc69ddd605c30489c6da21a5e80ffaac    12358 install_migrations.comp
+source 329ebc4b06fea539f91fd2689d1fd69535ffacbd233636b5ec40612492b0e3d1     7768 predict.comp
+source 2004aa3f2c8a469080048e274251e196c63760b810df512083e57739412552bb     6996 update_voxel.comp
+source 5bfb9ed6563b991a222dafd39468f87a7c21d69fe477e72834ad5968f1a16e14     3923 volume_constraint_reduction.comp
+source a496b526c0452201ba278b83cf8eeba95467f7d3132b26083fc4b47de36dc467    33469 wall_boundary.glsl
+source 6a09d73b66862e17c13fdcec63f3c7fb5625770ebd50ae0e034c86a83f819ceb     6387 wall_extrapolate.comp
+source 19b7cba8d0e645129375ea8df53c2ed524f34f445915254600212877534454c4     9725 wall_extrapolate_band.comp

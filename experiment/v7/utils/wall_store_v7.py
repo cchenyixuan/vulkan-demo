@@ -95,6 +95,13 @@ class WallSource:
     rule_set: str = WALL_STORE_DEFAULT_RULE_SET
     smoothing_length: float = 0.0
     dimension: int = 2
+    # general geometry (build_general_wall_source; None for the box): the mirror displacement r_j - r_j' of every wall
+    # (float32, from the geometry's nearest point x_j: r_j' = 2 x_j - r_j or the fallback x_j), the nearest points
+    # (float64), the fallback flags and the loader's geometry check
+    mirror: Optional[np.ndarray] = None
+    nearest_points: Optional[np.ndarray] = None
+    fallback: Optional[np.ndarray] = None
+    geometry_check: Optional[object] = None
 
     @property
     def count(self) -> int:
@@ -214,6 +221,83 @@ def build_wall_source(positions: np.ndarray, velocities: np.ndarray, material_gr
                       smoothing_length=float(smoothing_length), dimension=int(dimension))
 
 
+def build_general_wall_source(geometry, positions: np.ndarray, material_groups: np.ndarray, materials: list,
+                              fluid_positions: np.ndarray, smoothing_length: float, dimension: int,
+                              rule_set: str = WALL_STORE_DEFAULT_RULE_SET, scale: Optional[float] = None,
+                              wall_material_by_primitive: Optional[dict] = None) -> WallSource:
+    """The wall store of a general-geometry case (utils/wall_geometry_v7.py). positions: the candidate walls (the
+    boundary particles of the case files, or the lattice fill's walls), float32. Kept: -h < sigma < 0 (a wall inside
+    the fluid region is an error, a deeper one is dropped). Per kept wall j: the primitives it lies outside of
+    (sigma_k(r_j) < 0, ascending, at most three: the record's plane ids, here primitive ids), the nearest point x_j of
+    the closure of Omega, the mirror r_j' = 2 x_j - r_j or the nearest-point fallback r_j' = x_j (stored as
+    r_j - r_j'), the body of the surface x_j lies on (the record's body id: a_w(x_j)), v_w(x_j) for the output. The
+    primitive table and the body table come from the geometry. wall_material_by_primitive: lattice fill only, the
+    material group of the walls whose nearest point lies on a primitive (the others keep material_groups)."""
+    from experiment.v7.utils import wall_geometry_v7 as geometry_module
+    if rule_set not in WALL_STORE_RULE_SETS:
+        raise ValueError(f"numerics.wall_crossing.rule_set: {rule_set!r}, expected one of "
+                         f"{', '.join(WALL_STORE_RULE_SETS)}")
+    positions = np.asarray(positions, dtype=np.float32)
+    material_groups = np.asarray(material_groups, dtype=np.uint32).copy()
+    fluid_positions = np.asarray(fluid_positions, dtype=np.float32).astype(np.float64)
+    loaded = int(positions.shape[0])
+    h = float(smoothing_length)
+    if scale is None:
+        everything = np.concatenate([positions.astype(np.float64), fluid_positions])
+        scale = geometry_module.length_scale(geometry, everything.min(axis=0), everything.max(axis=0))
+    tolerance = geometry_module.GEOMETRY_TOLERANCE * scale
+    fluid_sigma = geometry_module.minimum_primitive_distance(geometry, fluid_positions)
+    if (fluid_sigma <= 0.0).any():
+        bad = fluid_positions[fluid_sigma <= 0.0]
+        raise ValueError(f"general geometry: {bad.shape[0]:,} fluid particle(s) not inside the fluid region (first "
+                         f"at {bad[0].tolist()}, sigma {float(fluid_sigma[fluid_sigma <= 0.0][0]):.6g})")
+    wall64 = positions.astype(np.float64)
+    sigma = geometry_module.signed_distance(geometry, wall64, reach=h, scale=scale)
+    if (sigma >= -tolerance).any():
+        bad = wall64[sigma >= -tolerance]
+        raise ValueError(f"general geometry: {bad.shape[0]:,} boundary particle(s) inside the fluid region or on its "
+                         f"boundary (first at {bad[0].tolist()}, sigma {float(sigma[sigma >= -tolerance][0]):.6g})")
+    kept = sigma > -h
+    positions, material_groups, wall64 = positions[kept], material_groups[kept], wall64[kept]
+    mirror_result = geometry_module.mirror_points(geometry, wall64, reach=h, scale=scale)
+    outside = geometry_module.membership(geometry, wall64) < 0.0
+    plane_lists = [list(np.flatnonzero(row)) for row in outside]
+    counts = np.array([len(items) for items in plane_lists], dtype=np.int64)
+    if (counts == 0).any():
+        raise ValueError("general geometry: a wall particle lies outside no primitive")
+    body_ids = np.zeros(positions.shape[0], dtype=np.uint32)
+    for row, surfaces in enumerate(mirror_result.surfaces):
+        if surfaces:
+            first = int(surfaces[0])
+            body_ids[row] = geometry.primitives[first].body
+            if wall_material_by_primitive and first in wall_material_by_primitive:
+                material_groups[row] = wall_material_by_primitive[first]
+    check = geometry_module.geometry_check(geometry, h, fluid_positions, mirror_result, wall64, counts)
+    if (counts > WALL_STORE_PLANES_PER_PARTICLE).any():
+        check.errors.append(f"{int((counts > WALL_STORE_PLANES_PER_PARTICLE).sum()):,} wall particle(s) lie outside "
+                            f"more than {WALL_STORE_PLANES_PER_PARTICLE} primitives (the record holds three)")
+    masses = np.empty(positions.shape[0], dtype=np.float32)
+    densities = np.empty(positions.shape[0], dtype=np.float32)
+    for group in np.unique(material_groups):
+        material = materials[int(group)]
+        rows = material_groups == group
+        masses[rows] = np.float32(material.rest_density * material.volume)
+        densities[rows] = np.float32(material.rest_density)
+    volumes = (masses / densities).astype(np.float32)
+    mirror = (wall64 - mirror_result.mirror).astype(np.float32)          # r_j - r_j'
+    velocities = geometry_module.body_velocity(geometry, body_ids, mirror_result.nearest).astype(np.float32)
+    plane_lists = [items[:WALL_STORE_PLANES_PER_PARTICLE] for items in plane_lists]
+    return WallSource(positions=positions, volumes=volumes, plane_ids=pack_plane_ids(plane_lists),
+                      body_ids=body_ids,
+                      wall_material_ids=np.full(positions.shape[0], WALL_STORE_RULE_SETS.index(rule_set),
+                                                dtype=np.uint32),
+                      material_groups=material_groups, velocities=velocities, masses=masses, densities=densities,
+                      planes=geometry_module.primitive_table(geometry), bodies=geometry_module.body_table(geometry),
+                      rules=rule_table(), loaded_count=loaded, discarded_count=loaded - int(kept.sum()),
+                      rule_set=rule_set, smoothing_length=h, dimension=int(dimension), mirror=mirror,
+                      nearest_points=mirror_result.nearest, fallback=mirror_result.fallback, geometry_check=check)
+
+
 def _voxel_coordinates(positions: np.ndarray, grid, smoothing_length: float) -> np.ndarray:
     """(N, 3) int64: floor((r - origin) / h) per axis (initialize_voxelization.comp's binning; 2-D: z = 0)."""
     origin = np.array([grid.origin_x, grid.origin_y, grid.origin_z], dtype=np.float64)
@@ -304,7 +388,7 @@ def layout_for_grid(source: WallSource, grid) -> WallStoreLayout:
     records = np.zeros(rows.size, dtype=record_dtype)
     records["position_volume"][:, 0:3] = source.positions[rows]
     records["position_volume"][:, 3] = source.volumes[rows]
-    records["mirror"] = mirror_displacements(source)[rows]
+    records["mirror"] = (mirror_displacements(source) if source.mirror is None else source.mirror)[rows]
     records["identity"] = (source.plane_ids[rows].astype(np.uint32)
                            | (source.body_ids[rows].astype(np.uint32) << np.uint32(WALL_STORE_BODY_ID_SHIFT))
                            | (source.wall_material_ids[rows].astype(np.uint32) << np.uint32(WALL_STORE_MATERIAL_ID_SHIFT)))
@@ -318,6 +402,11 @@ def layout_for_grid(source: WallSource, grid) -> WallStoreLayout:
 
 
 def describe_wall_source(source: WallSource) -> str:
+    if source.mirror is not None:
+        return (f"wall store (general geometry): {source.count:,} wall particles kept of {source.loaded_count:,} "
+                f"({source.discarded_count:,} deeper than h discarded), {source.planes.shape[0]} primitives, "
+                f"{source.bodies.shape[0]} bodies, {int(source.fallback.sum()):,} with the nearest-point fallback, "
+                f"rule set {source.rule_set}")
     return (f"wall store: {source.count:,} wall particles kept of {source.loaded_count:,} "
             f"({source.discarded_count:,} deeper than h behind the box discarded), {source.planes.shape[0]} planes, "
             f"{source.bodies.shape[0]} bodies, rule set {source.rule_set}")

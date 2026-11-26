@@ -63,6 +63,12 @@ WALL_CROSSING_LEGACY_KEYS = {
 }
 
 KIND_BOUNDARY = 1       # case_v7.KIND_BOUNDARY (not imported: case_v7 imports this module)
+# the general geometry's gradient guard (spec const 144, shaders/wall_boundary.glsl): G = G_p = 0 where the estimate
+# ||A_f||_F ||A_f^-1||_F of the fluid-only matrix (2-D: its 2 x 2 block) exceeds this. 0 = off. Set from the measured
+# distributions (claude/general_geometry_report.md 3.2, experiment/wall_crossing/general_geometry_guard.py): 10 x the
+# largest value on the box (2.95 on the hydrostatic box at t = 2.04; the cavity box 2.75; the 60 degree triangle
+# reaches 8.99 at its corners). An identity block gives 2 (2-D) or 3 (3-D).
+WALL_CROSSING_DEFAULT_CONDITION_LIMIT = 29.5
 
 
 @dataclass(frozen=True)
@@ -90,6 +96,21 @@ class WallCrossingSettings:
     split_dispatch: bool = WALL_CROSSING_DEFAULT_SPLIT_DISPATCH
     split_dispatch_explicit: bool = False
     split_order: Optional[str] = None
+    # general geometry (branch v7-crossing-general-geometry; utils/wall_geometry_v7.py): numerics.wall_crossing.geometry
+    # resolved, or None for the axis-aligned box (the box's own path, spec const 143 = 0). With a geometry the box above
+    # is only the fluid's bounding box (the partition's face sizing), not a wall.
+    geometry: Optional[object] = None
+
+    @property
+    def general_geometry(self) -> bool:
+        return self.geometry is not None
+
+    def condition_limit(self) -> float:
+        """Spec const 144 of the general geometry: the gradient guard's limit on ||A_f||_F ||A_f^-1||_F (0 = off)."""
+        if self.geometry is None:
+            return 0.0
+        limit = getattr(self.geometry, "condition_limit", None)
+        return WALL_CROSSING_DEFAULT_CONDITION_LIMIT if limit is None else float(limit)
 
     def resolved_split_order(self, dimension: int) -> str:
         """The order (B) records its two dispatches in: the case's, or the default (the same in every dimension)."""
@@ -159,7 +180,7 @@ def box_pair_geometry(fluid_positions: np.ndarray, wall_positions: np.ndarray, b
     return normal, depth_ratio, 2.0 * outside
 
 
-def parse_wall_crossing_settings(numerics_mapping: dict) -> WallCrossingSettings:
+def parse_wall_crossing_settings(numerics_mapping: dict, dimension: Optional[int] = None) -> WallCrossingSettings:
     """numerics.wall_crossing of case.yaml (optional mapping; every key optional):
         distance_floor_factor: <float > 0>                 (default 0.25)
         box: {lower: [x, y, z], upper: [x, y, z]}          (default: from the fluid particles)
@@ -167,18 +188,24 @@ def parse_wall_crossing_settings(numerics_mapping: dict) -> WallCrossingSettings
         split_dispatch: true | false                       (default true = (B) the interior and the near-wall
                                                             pipelines; false = (A) one pipeline)
         split_order: near_wall_first | interior_first      ((B) only; default near_wall_first)
+        geometry: {primitives: [...], bodies: [...], ...}  (general geometry, utils/wall_geometry_v7.py
+                                                            parse_wall_geometry; needs the dimension; excludes box)
     and the keys of the particle-pool version (WALL_CROSSING_LEGACY_KEYS) with a value the wall store implements;
     continuity_wall_component normal selects rule_set continuity_normal. Anything else raises ValueError. A 2-D
     case may give two components per corner."""
     mapping = numerics_mapping.get("wall_crossing") or {}
     if not isinstance(mapping, dict):
         raise ValueError(f"numerics.wall_crossing: expected a mapping, got {mapping!r}")
-    known = ({"distance_floor_factor", "box", "rule_set", "split_dispatch", "split_order"}
+    known = ({"distance_floor_factor", "box", "rule_set", "split_dispatch", "split_order", "geometry"}
              | set(WALL_CROSSING_LEGACY_KEYS))
     unknown = sorted(set(mapping) - known)
     if unknown:
         raise ValueError(f"numerics.wall_crossing: unknown keys {unknown} (known: {', '.join(sorted(known))})")
+    # geometry: a mapping is the general geometry (below); a string is the particle-pool version's switch (pairwise)
+    general_geometry_mapping = mapping.get("geometry") if isinstance(mapping.get("geometry"), dict) else None
     for key, accepted in WALL_CROSSING_LEGACY_KEYS.items():
+        if key == "geometry" and general_geometry_mapping is not None:
+            continue
         if key in mapping and str(mapping[key]) not in accepted:
             raise ValueError(f"numerics.wall_crossing.{key}: {mapping[key]!r} is a switch of the particle-pool "
                              f"version (git tag crossing-pool); the wall store implements {key} "
@@ -215,10 +242,42 @@ def parse_wall_crossing_settings(numerics_mapping: dict) -> WallCrossingSettings
                 raise ValueError(f"numerics.wall_crossing.box.{key}: {box[key]!r}, expected 2 or 3 components")
             corners.append(tuple(components + [0.0] * (3 - len(components))))
         box_lower, box_upper = corners
+    geometry = None
+    if general_geometry_mapping is not None:
+        if box is not None:
+            raise ValueError("numerics.wall_crossing: give box or geometry, not both (a box can be written as "
+                             "half-spaces in geometry.primitives)")
+        if dimension is None:
+            raise ValueError("numerics.wall_crossing.geometry: the parser needs the case's dimension")
+        from experiment.v7.utils.wall_geometry_v7 import parse_wall_geometry
+        geometry = parse_wall_geometry(general_geometry_mapping, int(dimension))
     return WallCrossingSettings(distance_floor_factor=distance_floor_factor, box_lower=box_lower,
                                 box_upper=box_upper, box_from_case=box is not None, rule_set=rule_set,
                                 split_dispatch=split_dispatch, split_dispatch_explicit=split_dispatch_explicit,
-                                split_order=split_order)
+                                split_order=split_order, geometry=geometry)
+
+
+def resolve_general_geometry_box(settings: WallCrossingSettings, fluid_positions: np.ndarray, spacing: float,
+                                 dimension: int) -> WallCrossingSettings:
+    """General geometry: the settings' box = the fluid particles' bounding box widened by one spacing (the
+    partition's face sizing and the tools' plots; the walls are the geometry's)."""
+    fluid = np.asarray(fluid_positions, dtype=np.float64)
+    lower = fluid.min(axis=0) - float(spacing)
+    upper = fluid.max(axis=0) + float(spacing)
+    lower[int(dimension):] = 0.0
+    upper[int(dimension):] = 0.0
+    return replace(settings, box_lower=tuple(float(value) for value in lower),
+                   box_upper=tuple(float(value) for value in upper), box_from_case=False)
+
+
+def fluid_wall_distance(settings: WallCrossingSettings, positions: np.ndarray, dimension: int) -> np.ndarray:
+    """phi(r) of the tools: the distance of a fluid position to the walls, negative outside the fluid region. The box:
+    box_distance_to_wall; the general geometry: min_k sigma_k (exact inside; outside a negative number no larger in
+    size than the distance)."""
+    if settings is not None and settings.geometry is not None:
+        from experiment.v7.utils.wall_geometry_v7 import minimum_primitive_distance
+        return minimum_primitive_distance(settings.geometry, positions)
+    return box_distance_to_wall(positions, settings.box_lower, settings.box_upper, dimension)
 
 
 def resolve_wall_crossing_box(settings: WallCrossingSettings, positions: np.ndarray, is_wall: np.ndarray,
@@ -280,6 +339,17 @@ def describe_wall_crossing(settings: WallCrossingSettings, particle_radius: floa
     active = int(dimension)
     organisation = (("(B) split dispatch, " + settings.resolved_split_order(dimension)) if settings.split_dispatch
                     else "(A) one pipeline")
+    if settings.geometry is not None:
+        geometry = settings.geometry
+        return (f"wall_boundary crossing, general geometry: {len(geometry.primitives)} primitive(s), "
+                f"{len(geometry.bodies)} bod{'y' if len(geometry.bodies) == 1 else 'ies'}"
+                f"{' (rotating)' if geometry.rotates else ''}; fluid bounding box lower "
+                f"{[round(value, 9) for value in settings.box_lower[:active]]} upper "
+                f"{[round(value, 9) for value in settings.box_upper[:active]]}; distance floor "
+                f"{settings.distance_floor(particle_radius):.6g} m (= {settings.distance_floor_factor:g} x spacing), "
+                f"gradient guard limit {settings.condition_limit():g} (0 = off), rule set {settings.rule_set}, "
+                f"{organisation}\n" + "\n".join("  primitive " + str(index) + " " + primitive.describe()
+                                              for index, primitive in enumerate(geometry.primitives)))
     text = (f"wall_boundary crossing: box lower {list(settings.box_lower[:active])} upper "
             f"{list(settings.box_upper[:active])} "
             f"({'case.yaml' if settings.box_from_case else 'fluid bounding box + one particle radius'}), "
@@ -304,8 +374,7 @@ def fluid_distance_statistics(positions: np.ndarray, is_fluid: np.ndarray, setti
     is_fluid = np.asarray(is_fluid, dtype=bool)
     if not is_fluid.any():
         return {"fluid_count": 0, "distance_minimum": None, "below_floor_count": 0, "outside_box_count": 0}
-    distance = box_distance_to_wall(np.asarray(positions)[is_fluid], settings.box_lower, settings.box_upper,
-                                    int(dimension))
+    distance = fluid_wall_distance(settings, np.asarray(positions)[is_fluid], int(dimension))
     floor = settings.distance_floor(particle_radius)
     return {"fluid_count": int(is_fluid.sum()),
             "distance_minimum": float(distance.min()),

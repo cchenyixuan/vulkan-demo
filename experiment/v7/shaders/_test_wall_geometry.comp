@@ -1,0 +1,57 @@
+#version 460
+#extension GL_GOOGLE_include_directive : enable
+// TEST shader of the general geometry (experiment/wall_crossing/general_geometry_units.py; not compiled by
+// compile_shaders_v7.py: its name starts with "_"). Runs the solver's own functions of wall_boundary.glsl on
+// segments from the host:
+//   test_segments[2 n]     = (r_i, uintBitsToFloat(plane ids of the wall j))
+//   test_segments[2 n + 1] = (r_j, 0)  or, for the nearest-point test, (r_j, 0) with test_segments[2 n].xyz the
+//                            stored mirror displacement r_j - r_j'
+//   test_results[3 n]      = (n_c, depth ratio)          (wall_crossing_general_pair_geometry)
+//   test_results[3 n + 1]  = (x_c, s*)                   (s* = min_k of wall_crossing_primitive_exit, the same loop)
+//   test_results[3 n + 2]  = (x_j, body)                 (wall_crossing_acceleration_point(r_j, mirror), spec 143 = 1)
+// The primitive table is the solver's (set 1 binding 12, wall_planes).
+#define WALL_CROSSING
+#include "common.glsl"
+#include "helpers.glsl"
+#include "wall_boundary.glsl"
+
+layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
+
+layout(std430, set = 1, binding = 30) readonly buffer TestSegmentBuffer {
+    vec4 test_segments[];
+};
+layout(std430, set = 1, binding = 31) writeonly buffer TestResultBuffer {
+    vec4 test_results[];
+};
+
+void main() {
+    uint test_index = gl_GlobalInvocationID.x;
+    if (test_index * 2u + 1u >= uint(test_segments.length())) return;
+    vec4 first  = test_segments[2u * test_index];
+    vec4 second = test_segments[2u * test_index + 1u];
+    vec3 fluid_position = first.xyz;
+    uint plane_ids = floatBitsToUint(first.w);
+    vec3 wall_position = second.xyz;
+
+    vec3  crossed_wall_normal;
+    float depth_ratio;
+    vec3  wall_velocity_point;
+    uint  wall_velocity_body;
+    wall_crossing_general_pair_geometry(fluid_position, wall_position, plane_ids, crossed_wall_normal, depth_ratio,
+                                        wall_velocity_point, wall_velocity_body);
+    vec3 segment = wall_position - fluid_position;
+    float smallest_crossing = 2.0;
+    for (uint slot_index = 0u; slot_index < 3u; slot_index++) {
+        uint primitive_id = (plane_ids >> (WALL_CROSSING_PLANE_ID_BITS * slot_index)) & WALL_CROSSING_PLANE_ID_NONE;
+        if (primitive_id == WALL_CROSSING_PLANE_ID_NONE) break;
+        smallest_crossing = min(smallest_crossing,
+                                wall_crossing_primitive_exit(wall_planes[2u * primitive_id],
+                                                             wall_planes[2u * primitive_id + 1u],
+                                                             fluid_position, segment, wall_position));
+    }
+    test_results[3u * test_index]      = vec4(crossed_wall_normal, depth_ratio);
+    test_results[3u * test_index + 1u] = vec4(wall_velocity_point, smallest_crossing);
+    // the nearest-point test: first.xyz = the mirror displacement, second.xyz = r_j
+    test_results[3u * test_index + 2u] = vec4(wall_crossing_acceleration_point(wall_position, first.xyz),
+                                              float(wall_velocity_body));
+}

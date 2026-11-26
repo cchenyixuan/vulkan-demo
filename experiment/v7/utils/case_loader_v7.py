@@ -47,6 +47,7 @@ from experiment.v7.utils.volume_constraint_v7 import parse_volume_constraint_set
 from experiment.v7.utils.wall_crossing_v7 import (
     describe_wall_crossing,
     parse_wall_crossing_settings,
+    resolve_general_geometry_box,
     resolve_wall_crossing_box,
 )
 from experiment.v7.utils.wall_store_v7 import build_wall_source, describe_wall_source
@@ -128,6 +129,13 @@ GRID_ORIGIN_SHIFT_CANDIDATES = 200
 # The report of the most recent load_case_v7 call (per axis: clearance before / after in spacings, shift in spacings,
 # voxels added); diagnostics only, nothing in the solver reads it.
 LAST_GRID_PLACEMENT: dict = {}
+# general geometry: the last lattice fill (empty lattice points, counts) and the last wall store's report (the geometry
+# check, the fluid volume against the region's), for the tools
+LAST_LATTICE_FILL: dict = {}
+LAST_GENERAL_GEOMETRY: dict = {}
+# the geometry check's two hard conditions warn only (also numerics.wall_crossing.geometry.allow_unresolved; the run
+# tools' --allow-unresolved sets this variable)
+ALLOW_UNRESOLVED_ENVIRONMENT = "V7_WALL_GEOMETRY_ALLOW_UNRESOLVED"
 
 
 def _grid_boundary_clearance(coordinates: np.ndarray, origin_coordinate: float, h: float) -> float:
@@ -390,6 +398,47 @@ def _defrag_order_is_prefix(numerics_mapping: dict, case_path: pathlib.Path) -> 
     return order == "prefix"
 
 
+def _build_general_wall_store(wall_geometry, positions, is_wall, material_group, materials, material_name_to_group,
+                              h, dimension, settings, particle_radius, lattice_fill):
+    """General geometry: the wall store (wall_store_v7.build_general_wall_source), the geometry check (printed; its
+    hard conditions stop the load unless allowed) and the fluid volume against the region's (printed)."""
+    from experiment.v7.utils.wall_geometry_v7 import length_scale, region_volume
+    from experiment.v7.utils.wall_store_v7 import build_general_wall_source
+    by_primitive = None
+    if lattice_fill is not None:
+        by_primitive = {index: material_name_to_group[primitive.material]
+                        for index, primitive in enumerate(wall_geometry.primitives) if primitive.material}
+        lower, upper = lattice_fill.extent_lower, lattice_fill.extent_upper
+    else:
+        lower = positions.min(axis=0).astype(np.float64)
+        upper = positions.max(axis=0).astype(np.float64)
+    scale = length_scale(wall_geometry, lower, upper)
+    source = build_general_wall_source(wall_geometry, positions[is_wall], material_group[is_wall], materials,
+                                       positions[~is_wall], h, dimension, rule_set=settings.rule_set, scale=scale,
+                                       wall_material_by_primitive=by_primitive)
+    check = source.geometry_check
+    print("[case_loader_v7] " + check.text().replace("\n", "\n[case_loader_v7] "), flush=True)
+    allowed = wall_geometry.allow_unresolved or os.environ.get(ALLOW_UNRESOLVED_ENVIRONMENT, "0") == "1"
+    if check.errors and not allowed:
+        raise ValueError("general geometry check failed (pass --allow-unresolved, or set "
+                         "numerics.wall_crossing.geometry.allow_unresolved, to run anyway): " + "; ".join(check.errors))
+    # the fluid's volume as the lattice gives it, N dx^D (the solver's particle volume is the material's, the
+    # partition-of-unity calibrated 1 / sum W of physics.calibrate_volume, as on the box), against the region's
+    spacing = 2.0 * float(particle_radius)
+    fluid_count = int((~is_wall).sum())
+    fluid_volume = fluid_count * spacing ** int(dimension)
+    volume, volume_error = region_volume(wall_geometry, lower, upper)
+    LAST_GENERAL_GEOMETRY.clear()
+    LAST_GENERAL_GEOMETRY.update({"check": check, "fluid_volume": fluid_volume, "fluid_count": fluid_count,
+                                  "region_volume": volume, "region_volume_error": volume_error, "scale": scale,
+                                  "fallback_count": int(source.fallback.sum()), "walls": source.count})
+    print(f"[case_loader_v7] general geometry: fluid volume N dx^D = {fluid_count:,} x {spacing:g}^{dimension} = "
+          f"{fluid_volume:.10g} against the region's {volume:.10g} (+- {volume_error:.1g}, exact chords): "
+          f"{100.0 * (fluid_volume - volume) / volume:+.4f} %"
+          + ("; DIAGNOSTIC: the geometry check failed and was allowed" if check.errors else ""), flush=True)
+    return source
+
+
 def load_case_v7(case_yaml_path: str | pathlib.Path) -> CaseV7:
     """Parse a V0/V1-style case.yaml into a CaseV7.
 
@@ -494,7 +543,7 @@ def load_case_v7(case_yaml_path: str | pathlib.Path) -> CaseV7:
             raise ValueError("numerics.wall_boundary crossing needs numerics.use_kcg_correction true: the wall "
                              "neighbours' values are continued with the one-sided gradient A_f^-1 g_f and the "
                              "pressure term is (A_f^-1 - L_i) g_f, both defined through the correction matrix")
-        numerics.wall_crossing = parse_wall_crossing_settings(nm)
+        numerics.wall_crossing = parse_wall_crossing_settings(nm, dimension=dimension)
     elif "wall_crossing" in nm:
         print(f"[case_loader_v7] {case_path.parent.name}: numerics.wall_crossing is ignored "
               f"(numerics.wall_boundary is {numerics.wall_boundary}, not crossing)", flush=True)
@@ -514,7 +563,8 @@ def load_case_v7(case_yaml_path: str | pathlib.Path) -> CaseV7:
     caps = case_data["capacities"]
     cap_inside = int(caps["max_per_voxel"])
     cap_incoming = int(caps["max_incoming"])
-    own_pool_size = int(caps["pool_size"])
+    # capacities.pool_size: auto (general geometry's lattice fill) = the fluid count + 10 %, set below
+    own_pool_size = None if str(caps["pool_size"]) == "auto" else int(caps["pool_size"])
 
     # --- Geometry: materials + particle sources ---------------------------
     library_path = case_data["material_library"]
@@ -522,11 +572,23 @@ def load_case_v7(case_yaml_path: str | pathlib.Path) -> CaseV7:
     library_yaml = yaml.safe_load(library_full.read_text(encoding="utf-8"))
 
     geometry = case_data["geometry"]
+    # general geometry (numerics.wall_crossing.geometry, utils/wall_geometry_v7.py): the particles may come from a
+    # lattice fill instead of OBJ files (geometry.particles empty or absent)
+    wall_geometry = (numerics.wall_crossing.geometry
+                     if numerics.wall_boundary == "crossing" and numerics.wall_crossing is not None else None)
+    lattice_fill = wall_geometry.lattice_fill if wall_geometry is not None else None
     used_material_names: list[str] = []
-    for entry in geometry["particles"]:
+    for entry in geometry.get("particles") or []:
         name = entry["material"]
         if name not in used_material_names:
             used_material_names.append(name)
+    if lattice_fill is not None:
+        for name in [lattice_fill.fluid_material, lattice_fill.wall_material] + [
+                primitive.material for primitive in wall_geometry.primitives if primitive.material]:
+            if name not in used_material_names:
+                used_material_names.append(name)
+    if own_pool_size is None and lattice_fill is None:
+        raise ValueError("capacities.pool_size auto needs a lattice fill (numerics.wall_crossing.geometry.lattice_fill)")
     materials = _resolve_materials(
         library_yaml, used_material_names,
         physics_h=h, speed_of_sound=speed_of_sound, power=power,
@@ -549,7 +611,38 @@ def load_case_v7(case_yaml_path: str | pathlib.Path) -> CaseV7:
     all_material_group_list: list[np.ndarray] = []
     total_loaded = 0
     print(f"[case_loader_v7] loading {case_dir.name}")
-    for entry in geometry["particles"]:
+    if lattice_fill is not None:
+        from experiment.v7.utils.wall_geometry_v7 import lattice_fill as fill_lattice
+        if lattice_fill.extent_lower is None or lattice_fill.extent_upper is None:
+            raise ValueError("numerics.wall_crossing.geometry.lattice_fill.extent: give lower and upper (the region the "
+                             "lattice is laid over; it must hold the fluid region and h around it)")
+        fill_spacing = float(lattice_fill.spacing) if lattice_fill.spacing else 2.0 * particle_radius
+        if abs(fill_spacing - 2.0 * particle_radius) > 1e-12 * fill_spacing:
+            raise ValueError(f"lattice_fill.spacing {fill_spacing} != 2 x physics.particle_radius {2 * particle_radius}")
+        filled = fill_lattice(wall_geometry, fill_spacing, h, lattice_fill.extent_lower, lattice_fill.extent_upper)
+        LAST_LATTICE_FILL.clear()
+        LAST_LATTICE_FILL.update({"empty_count": filled.empty_count, "empty_positions": filled.empty_positions,
+                                  "fluid_count": int(filled.fluid_positions.shape[0]),
+                                  "wall_candidates": int(filled.wall_positions.shape[0])})
+        for positions_part, name in ((filled.fluid_positions, lattice_fill.fluid_material),
+                                     (filled.wall_positions, lattice_fill.wall_material)):
+            group = material_name_to_group[name]
+            count = positions_part.shape[0]
+            all_positions_list.append(positions_part.astype(np.float32))
+            all_velocities_list.append(np.broadcast_to(np.asarray(materials[group].initial_velocity, dtype=np.float32)
+                                                       if materials[group].kind != KIND_BOUNDARY
+                                                       else np.zeros(3, dtype=np.float32), (count, 3)).copy())
+            all_material_group_list.append(np.full(count, group, dtype=np.uint32))
+            total_loaded += count
+        print(f"  - lattice fill (spacing {fill_spacing:g}, rotation {lattice_fill.rotation_degrees:g} deg about "
+              f"{list(lattice_fill.origin[:dimension])}): {filled.fluid_positions.shape[0]:,} fluid, "
+              f"{filled.wall_positions.shape[0]:,} wall candidates, {filled.empty_count:,} lattice points left empty "
+              f"(0 <= sigma < dx / 2)", flush=True)
+        if own_pool_size is None:
+            workgroup = int(caps["workgroup"])
+            own_pool_size = int(math.ceil(1.1 * filled.fluid_positions.shape[0] + filled.wall_positions.shape[0]))
+            own_pool_size = ((own_pool_size + workgroup - 1) // workgroup) * workgroup
+    for entry in geometry.get("particles") or []:
         obj_path = (case_dir / entry["file"]).resolve()
         verts = _parse_obj_vertices(obj_path)
         if dimension == 2:
@@ -588,14 +681,24 @@ def load_case_v7(case_yaml_path: str | pathlib.Path) -> CaseV7:
                              f"this case also has {other_kinds} (inlet / rotor)")
         material_kinds = np.asarray([material.kind for material in materials], dtype=np.int64)
         is_wall = material_kinds[material_group] == KIND_BOUNDARY
-        numerics.wall_crossing = resolve_wall_crossing_box(
-            numerics.wall_crossing, positions, is_wall, particle_radius, dimension)
+        if wall_geometry is None:
+            numerics.wall_crossing = resolve_wall_crossing_box(
+                numerics.wall_crossing, positions, is_wall, particle_radius, dimension)
+        else:
+            numerics.wall_crossing = resolve_general_geometry_box(
+                numerics.wall_crossing, positions[~is_wall], 2.0 * particle_radius, dimension)
         print("[case_loader_v7] " + describe_wall_crossing(
             numerics.wall_crossing, particle_radius, dimension, positions, is_wall), flush=True)
 
     # --- Grid: bbox from frame.obj (single-GPU = full domain) -------------
-    frame_obj = (case_dir / geometry["frame"]).resolve()
-    frame_verts = _parse_obj_vertices(frame_obj)
+    # general geometry without geometry.frame: the bounding box of every particle (fluid and walls)
+    if geometry.get("frame") is None:
+        if wall_geometry is None:
+            raise ValueError("geometry.frame: required (only a general-geometry case may leave it out)")
+        frame_verts = positions.astype(np.float64)
+    else:
+        frame_obj = (case_dir / geometry["frame"]).resolve()
+        frame_verts = _parse_obj_vertices(frame_obj)
     if frame_verts.shape[0] == 0:
         raise ValueError(f"frame OBJ {frame_obj} contains no vertices")
     bbox_min = frame_verts.min(axis=0)
@@ -642,9 +745,14 @@ def load_case_v7(case_yaml_path: str | pathlib.Path) -> CaseV7:
         # DIAGNOSTIC V7_WALL_STORE_KEEP_ALL_WALLS=1: keep every wall layer (the deeper ones are in no support; for the
         # check that dropping them changes nothing)
         keep_all_walls = os.environ.get("V7_WALL_STORE_KEEP_ALL_WALLS", "0") == "1"
-        wall_source = build_wall_source(positions[is_wall], velocities[is_wall], material_group[is_wall], materials,
-                                        settings.box_lower, settings.box_upper, h, dimension,
-                                        rule_set=settings.rule_set, keep_all_walls=keep_all_walls)
+        if wall_geometry is None:
+            wall_source = build_wall_source(positions[is_wall], velocities[is_wall], material_group[is_wall],
+                                            materials, settings.box_lower, settings.box_upper, h, dimension,
+                                            rule_set=settings.rule_set, keep_all_walls=keep_all_walls)
+        else:
+            wall_source = _build_general_wall_store(wall_geometry, positions, is_wall, material_group, materials,
+                                                    material_name_to_group, h, dimension, settings, particle_radius,
+                                                    lattice_fill)
         if keep_all_walls:
             print("[case_loader_v7] DIAGNOSTIC V7_WALL_STORE_KEEP_ALL_WALLS=1: every wall layer kept", flush=True)
         positions, velocities, material_group = positions[~is_wall], velocities[~is_wall], material_group[~is_wall]
@@ -657,7 +765,7 @@ def load_case_v7(case_yaml_path: str | pathlib.Path) -> CaseV7:
         capacities.own_pool_size = own_pool_size
         print("[case_loader_v7] " + describe_wall_source(wall_source)
               + f"; particle pool: {positions.shape[0]:,} fluid particles, pool size {own_pool_size:,} "
-              f"(capacities.pool_size {int(caps['pool_size']):,} less the {wall_count:,} walls)", flush=True)
+              f"(capacities.pool_size {caps['pool_size']} less the {wall_count:,} walls)", flush=True)
 
     initial = InitialParticles(
         positions=positions, velocities=velocities, material_group=material_group)

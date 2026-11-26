@@ -1,0 +1,987 @@
+"""
+wall_geometry_v7.py - the general wall geometry of wall_boundary crossing (branch v7-crossing-general-geometry,
+claude/general_geometry_report.md): the fluid region is the intersection of the fluid sides of analytic primitives,
+
+    Omega = Omega_1 n Omega_2 n ...,
+
+each primitive a half-space (2-D: a line), a cylinder (2-D: a circle) or a sphere, with the fluid inside or outside
+the cylinder / sphere, and each belonging to a body of the body table (v_w(x) = V_b + omega_b x (x - c_b),
+a_w(x) = omega_b x (omega_b x (x - c_b)); uniform translation and uniform rotation only).
+
+What lives here (host only, float64; no Vulkan import):
+  - Primitive / Body / WallGeometry and their parsing from case.yaml (numerics.wall_crossing.geometry);
+  - sigma_k(x), the signed distance to the surface of primitive k (> 0 on its fluid side), its gradient and Hessian;
+    sigma(x) of Omega: min_k sigma_k inside (exact: the ball of radius min_k sigma_k lies in every Omega_k), and
+    -|x - x*| outside, x* the nearest point of the closure of Omega (nearest_points);
+  - nearest_points: x* by candidates: the projection onto the surface of every nearby primitive, the points of the
+    pairwise intersections (2-D: points; 3-D: the nearest point of the intersection curve), the triple points (3-D);
+    closed forms where they exist (2-D: line / circle pairs; 3-D: plane-plane lines, plane-sphere and sphere-sphere
+    circles, three planes), a batched Newton iteration on the Lagrange system otherwise; the candidates outside the
+    closure of Omega are dropped and the nearest one is kept;
+  - the mirror point r' = 2 x* - r with its validity check (r' and the segment x* -> r' in the closure of Omega,
+    16 points with sigma >= -1e-9 L) and the nearest-point fallback r' = x* (mirror_points);
+  - the lattice fill of a case: fluid where sigma >= dx / 2, walls where -h < sigma < 0, nothing in between
+    (lattice_fill);
+  - the geometry check of the loader (geometry_check): radius / h of every solid bump (a cylinder or sphere with the
+    fluid outside), the smallest distance between two surfaces facing each other across the fluid, the fallback
+    walls, the distribution of the number of primitives a wall lies outside of;
+  - the GPU tables: the primitive table (the plane table's binding and stride: two vec4 per primitive) and the body
+    table (the box's layout, wall_store_v7).
+
+The primitive table, row 2 k and 2 k + 1 of shaders/wall_boundary.glsl's wall_planes:
+    [2 k]     = (direction xyz, uintBitsToFloat(word))    direction = the half-space's unit normal into the fluid,
+                                                           the cylinder's unit axis, 0 for a sphere
+    [2 k + 1] = (point xyz, radius)                        a point of the plane / of the axis, the centre
+    word: bits 0-1 kind (0 half-space, 1 cylinder, 2 sphere), bit 2 fluid outside, bits 8-14 body id.
+An axis-aligned box's plane table (wall_store_v7.box_planes, both w = 0) reads as half-spaces of body 0.
+"""
+
+from __future__ import annotations
+
+import itertools
+import math
+from dataclasses import dataclass, field
+from typing import Optional
+
+import numpy as np
+
+PRIMITIVE_HALF_SPACE = 0
+PRIMITIVE_CYLINDER = 1
+PRIMITIVE_SPHERE = 2
+PRIMITIVE_KINDS = {"half_space": PRIMITIVE_HALF_SPACE, "line": PRIMITIVE_HALF_SPACE, "plane": PRIMITIVE_HALF_SPACE,
+                   "cylinder": PRIMITIVE_CYLINDER, "circle": PRIMITIVE_CYLINDER, "sphere": PRIMITIVE_SPHERE}
+PRIMITIVE_KIND_NAMES = {PRIMITIVE_HALF_SPACE: "half_space", PRIMITIVE_CYLINDER: "cylinder",
+                        PRIMITIVE_SPHERE: "sphere"}
+PRIMITIVE_OUTSIDE_BIT = 4
+PRIMITIVE_BODY_SHIFT = 8
+PRIMITIVE_BODY_MASK = 127
+# the tolerance of "in the closure of Omega" and of the surface tests, in units of the length scale L (the fluid
+# region's bounding-box diagonal)
+GEOMETRY_TOLERANCE = 1e-9
+# points of the segment x* -> r' the mirror check samples (both ends included)
+MIRROR_CHECK_POINTS = 16
+WALLS_PER_PARTICLE = 3            # wall_store_v7.WALL_STORE_PLANES_PER_PARTICLE
+NEWTON_ITERATIONS = 60
+
+
+@dataclass(frozen=True)
+class Primitive:
+    """One primitive of the fluid region. kind PRIMITIVE_*; point: a point of the plane (half-space), of the axis
+    (cylinder), the centre (sphere); direction: the unit normal into the fluid (half-space), the unit axis (cylinder),
+    unused (sphere); radius (cylinder, sphere); fluid_outside: the fluid lies outside the cylinder / sphere (a solid
+    bump); body: the row of the body table the surface moves with; material: the wall material of the walls whose
+    nearest point lies on this surface (lattice fill; None = the fill's wall material); name: for the reports."""
+    kind: int
+    point: tuple
+    direction: tuple = (0.0, 0.0, 0.0)
+    radius: float = 0.0
+    fluid_outside: bool = False
+    body: int = 0
+    material: Optional[str] = None
+    name: str = ""
+
+    @property
+    def kind_name(self) -> str:
+        return PRIMITIVE_KIND_NAMES[self.kind]
+
+    def describe(self) -> str:
+        label = self.name or self.kind_name
+        if self.kind == PRIMITIVE_HALF_SPACE:
+            return (f"{label}: half-space, point {_short(self.point)}, normal into the fluid {_short(self.direction)}, "
+                    f"body {self.body}")
+        side = "outside (solid bump)" if self.fluid_outside else "inside"
+        axis = f", axis {_short(self.direction)}" if self.kind == PRIMITIVE_CYLINDER else ""
+        return (f"{label}: {self.kind_name}, {'axis point' if self.kind == PRIMITIVE_CYLINDER else 'centre'} "
+                f"{_short(self.point)}{axis}, radius {self.radius:g}, fluid {side}, body {self.body}")
+
+
+@dataclass(frozen=True)
+class Body:
+    """A row of the body table: v_w(x) = velocity + angular_velocity x (x - centre)."""
+    velocity: tuple = (0.0, 0.0, 0.0)
+    angular_velocity: tuple = (0.0, 0.0, 0.0)
+    centre: tuple = (0.0, 0.0, 0.0)
+
+    @property
+    def rotates(self) -> bool:
+        return any(component != 0.0 for component in self.angular_velocity)
+
+
+@dataclass(frozen=True)
+class LatticeFill:
+    """geometry.lattice_fill of case.yaml: the loader makes the particles from a lattice (instead of OBJ files).
+    origin: a lattice point; rotation_degrees: the lattice's rotation about origin (2-D: about z; 3-D: about
+    rotation_axis); extent_lower / extent_upper: the region the lattice is laid over (default: the bounding box of
+    the fluid region widened by h)."""
+    fluid_material: str
+    wall_material: str
+    spacing: Optional[float] = None
+    origin: tuple = (0.0, 0.0, 0.0)
+    rotation_degrees: float = 0.0
+    rotation_axis: tuple = (0.0, 0.0, 1.0)
+    extent_lower: Optional[tuple] = None
+    extent_upper: Optional[tuple] = None
+
+
+@dataclass(frozen=True)
+class WallGeometry:
+    """numerics.wall_crossing.geometry, resolved: the primitives, the bodies, the dimension; the analysis rotation
+    (degrees about the centre, 2-D: about z) that takes the case back to the axis-aligned frame of its benchmark
+    (tools only; the solver never reads it); allow_unresolved: the geometry check's two hard conditions warn only."""
+    primitives: tuple
+    bodies: tuple
+    dimension: int
+    analysis_rotation_degrees: float = 0.0
+    analysis_rotation_centre: tuple = (0.0, 0.0, 0.0)
+    analysis_rotation_axis: tuple = (0.0, 0.0, 1.0)
+    allow_unresolved: bool = False
+    lattice_fill: Optional[LatticeFill] = None
+    condition_limit: Optional[float] = None
+
+    @property
+    def rotates(self) -> bool:
+        return any(body.rotates for body in self.bodies)
+
+
+def _short(values) -> str:
+    return "[" + ", ".join(f"{float(value):.6g}" for value in values) + "]"
+
+
+def _vector(values, what: str, dimension: int) -> tuple:
+    components = [float(component) for component in values]
+    if len(components) not in (2, 3):
+        raise ValueError(f"{what}: {values!r}, expected 2 or 3 components")
+    components += [0.0] * (3 - len(components))
+    if dimension == 2 and components[2] != 0.0:
+        raise ValueError(f"{what}: {values!r}, a 2-D case keeps z = 0")
+    return tuple(components)
+
+
+def _unit(values, what: str, dimension: int) -> tuple:
+    vector = np.asarray(_vector(values, what, dimension), dtype=np.float64)
+    norm = float(np.linalg.norm(vector))
+    if norm == 0.0:
+        raise ValueError(f"{what}: {values!r} is the zero vector")
+    return tuple(float(component) for component in vector / norm)
+
+
+GEOMETRY_KEYS = {"primitives", "bodies", "analysis_rotation", "allow_unresolved", "lattice_fill", "condition_limit"}
+
+
+def parse_wall_geometry(mapping: dict, dimension: int) -> WallGeometry:
+    """numerics.wall_crossing.geometry of case.yaml:
+        primitives:                   (list, at least one; in id order)
+          - {type: half_space | line | plane, point: [x, y(, z)], normal: [..]          (normal into the fluid)
+             (, body: b, material: <wall material>, name: <label>)}
+          - {type: cylinder | circle, point / centre: [..], axis: [..] (3-D; 2-D: z), radius: R,
+             fluid: inside | outside (, body, material, name)}
+          - {type: sphere, centre: [..], radius: R, fluid: inside | outside (, body, material, name)}
+        bodies:                       (list; default one fixed body; body 0 should be the fixed wall)
+          - {velocity: [..], angular_velocity: [..] (2-D: a number = about z, or [0, 0, w]), centre: [..]}
+        analysis_rotation: {degrees: a, centre: [..](, axis: [..])}   (tools only: back to the benchmark's frame)
+        allow_unresolved: true | false                                (default false; see geometry_check)
+        condition_limit: <float >= 0>                                 (the gradient guard; 0 = off; default the
+                                                                       solver's)
+        lattice_fill: {fluid_material: .., wall_material: .., spacing: .., origin: [..], rotation_degrees: ..,
+                       rotation_axis: [..], extent: {lower: [..], upper: [..]}}"""
+    if not isinstance(mapping, dict):
+        raise ValueError(f"numerics.wall_crossing.geometry: expected a mapping, got {mapping!r}")
+    unknown = sorted(set(mapping) - GEOMETRY_KEYS)
+    if unknown:
+        raise ValueError(f"numerics.wall_crossing.geometry: unknown keys {unknown} (known: {sorted(GEOMETRY_KEYS)})")
+    entries = mapping.get("primitives") or []
+    if not entries:
+        raise ValueError("numerics.wall_crossing.geometry.primitives: at least one primitive")
+    primitives = []
+    for index, entry in enumerate(entries):
+        what = f"numerics.wall_crossing.geometry.primitives[{index}]"
+        if not isinstance(entry, dict) or "type" not in entry:
+            raise ValueError(f"{what}: expected a mapping with a type, got {entry!r}")
+        kind_name = str(entry["type"])
+        if kind_name not in PRIMITIVE_KINDS:
+            raise ValueError(f"{what}.type: {kind_name!r}, expected one of {sorted(PRIMITIVE_KINDS)}")
+        kind = PRIMITIVE_KINDS[kind_name]
+        body = int(entry.get("body", 0))
+        if not 0 <= body <= PRIMITIVE_BODY_MASK:
+            raise ValueError(f"{what}.body: {body}, expected 0 .. {PRIMITIVE_BODY_MASK}")
+        common = {"body": body, "material": entry.get("material"), "name": str(entry.get("name", ""))}
+        if kind == PRIMITIVE_HALF_SPACE:
+            allowed = {"type", "point", "normal", "body", "material", "name"}
+            point = _vector(entry["point"], f"{what}.point", dimension)
+            direction = _unit(entry["normal"], f"{what}.normal", dimension)
+            primitive = Primitive(kind=kind, point=point, direction=direction, **common)
+        else:
+            allowed = {"type", "point", "centre", "center", "axis", "radius", "fluid", "body", "material", "name"}
+            centre_value = entry.get("centre", entry.get("center", entry.get("point")))
+            if centre_value is None:
+                raise ValueError(f"{what}: give the centre (or the axis point)")
+            point = _vector(centre_value, f"{what}.centre", dimension)
+            radius = float(entry["radius"])
+            if not radius > 0.0:
+                raise ValueError(f"{what}.radius: {radius!r}, expected > 0")
+            fluid = str(entry.get("fluid", "inside"))
+            if fluid not in ("inside", "outside"):
+                raise ValueError(f"{what}.fluid: {fluid!r}, expected inside or outside")
+            if kind == PRIMITIVE_CYLINDER:
+                if dimension == 2:
+                    direction = (0.0, 0.0, 1.0)
+                    if "axis" in entry and _unit(entry["axis"], f"{what}.axis", 3) != direction:
+                        raise ValueError(f"{what}.axis: a 2-D circle's axis is z")
+                else:
+                    direction = _unit(entry["axis"], f"{what}.axis", dimension)
+            else:
+                if dimension == 2:
+                    raise ValueError(f"{what}: a sphere in a 2-D case; use a circle")
+                direction = (0.0, 0.0, 0.0)
+            primitive = Primitive(kind=kind, point=point, direction=direction, radius=radius,
+                                  fluid_outside=(fluid == "outside"), **common)
+        extra = sorted(set(entry) - allowed)
+        if extra:
+            raise ValueError(f"{what}: unknown keys {extra} for type {kind_name}")
+        primitives.append(primitive)
+    bodies = []
+    for index, entry in enumerate(mapping.get("bodies") or [{}]):
+        what = f"numerics.wall_crossing.geometry.bodies[{index}]"
+        if not isinstance(entry, dict):
+            raise ValueError(f"{what}: expected a mapping, got {entry!r}")
+        extra = sorted(set(entry) - {"velocity", "angular_velocity", "centre", "center", "name"})
+        if extra:
+            raise ValueError(f"{what}: unknown keys {extra}")
+        angular = entry.get("angular_velocity", (0.0, 0.0, 0.0))
+        if isinstance(angular, (int, float)):
+            angular = (0.0, 0.0, float(angular))
+        angular = tuple(float(component) for component in angular) + (0.0,) * (3 - len(tuple(angular)))
+        if dimension == 2 and (angular[0] != 0.0 or angular[1] != 0.0):
+            raise ValueError(f"{what}.angular_velocity: a 2-D body rotates about z only")
+        bodies.append(Body(velocity=_vector(entry.get("velocity", (0.0, 0.0, 0.0)), f"{what}.velocity", dimension),
+                           angular_velocity=angular,
+                           centre=_vector(entry.get("centre", entry.get("center", (0.0, 0.0, 0.0))),
+                                          f"{what}.centre", dimension)))
+    for index, primitive in enumerate(primitives):
+        if primitive.body >= len(bodies):
+            raise ValueError(f"numerics.wall_crossing.geometry.primitives[{index}].body: {primitive.body}, the body "
+                             f"table has {len(bodies)} rows")
+    rotation = mapping.get("analysis_rotation") or {}
+    lattice = None
+    if mapping.get("lattice_fill") is not None:
+        fill = mapping["lattice_fill"]
+        extra = sorted(set(fill) - {"fluid_material", "wall_material", "spacing", "origin", "rotation_degrees",
+                                    "rotation_axis", "extent"})
+        if extra:
+            raise ValueError(f"numerics.wall_crossing.geometry.lattice_fill: unknown keys {extra}")
+        extent = fill.get("extent") or {}
+        lattice = LatticeFill(
+            fluid_material=str(fill["fluid_material"]), wall_material=str(fill["wall_material"]),
+            spacing=None if fill.get("spacing") is None else float(fill["spacing"]),
+            origin=_vector(fill.get("origin", (0.0, 0.0, 0.0)), "lattice_fill.origin", dimension),
+            rotation_degrees=float(fill.get("rotation_degrees", 0.0)),
+            rotation_axis=_unit(fill.get("rotation_axis", (0.0, 0.0, 1.0)), "lattice_fill.rotation_axis", 3),
+            extent_lower=None if "lower" not in extent else _vector(extent["lower"], "extent.lower", dimension),
+            extent_upper=None if "upper" not in extent else _vector(extent["upper"], "extent.upper", dimension))
+    limit = mapping.get("condition_limit")
+    if limit is not None and not float(limit) >= 0.0:
+        raise ValueError(f"numerics.wall_crossing.geometry.condition_limit: {limit!r}, expected >= 0 (0 = off)")
+    return WallGeometry(
+        primitives=tuple(primitives), bodies=tuple(bodies), dimension=int(dimension),
+        analysis_rotation_degrees=float(rotation.get("degrees", 0.0)),
+        analysis_rotation_centre=_vector(rotation.get("centre", rotation.get("center", (0.0, 0.0, 0.0))),
+                                         "analysis_rotation.centre", dimension),
+        analysis_rotation_axis=_unit(rotation.get("axis", (0.0, 0.0, 1.0)), "analysis_rotation.axis", 3),
+        allow_unresolved=bool(mapping.get("allow_unresolved", False)), lattice_fill=lattice,
+        condition_limit=None if limit is None else float(limit))
+
+
+# ------------------------------------------------------------------------------------------------ one primitive
+def _arrays(primitive: Primitive) -> tuple:
+    return (np.asarray(primitive.point, dtype=np.float64), np.asarray(primitive.direction, dtype=np.float64),
+            float(primitive.radius))
+
+
+def primitive_signed_distance(primitive: Primitive, positions: np.ndarray) -> np.ndarray:
+    """sigma_k(x) for (N, 3) positions: the signed distance to the primitive's surface, > 0 on the fluid side."""
+    positions = np.asarray(positions, dtype=np.float64)
+    point, direction, radius = _arrays(primitive)
+    if primitive.kind == PRIMITIVE_HALF_SPACE:
+        return (positions - point) @ direction
+    relative = positions - point
+    if primitive.kind == PRIMITIVE_CYLINDER:
+        relative = relative - np.outer(relative @ direction, direction)
+    distance = np.sqrt((relative * relative).sum(axis=1))
+    return distance - radius if primitive.fluid_outside else radius - distance
+
+
+def _radial(primitive: Primitive, positions: np.ndarray) -> tuple:
+    """(unit radial vector e (N, 3), radial distance rho (N,), the projector P) of a cylinder / sphere; e is an
+    arbitrary perpendicular unit vector where rho = 0."""
+    point, direction, _ = _arrays(primitive)
+    relative = np.asarray(positions, dtype=np.float64) - point
+    if primitive.kind == PRIMITIVE_CYLINDER:
+        projector = np.eye(3) - np.outer(direction, direction)
+        relative = relative @ projector.T
+    else:
+        projector = np.eye(3)
+    rho = np.sqrt((relative * relative).sum(axis=1))
+    unit = np.zeros_like(relative)
+    good = rho > 0.0
+    unit[good] = relative[good] / rho[good, None]
+    if (~good).any():
+        fallback = np.array([1.0, 0.0, 0.0]) @ projector.T
+        if np.linalg.norm(fallback) < 0.5:
+            fallback = np.array([0.0, 1.0, 0.0]) @ projector.T
+        unit[~good] = fallback / np.linalg.norm(fallback)
+    return unit, rho, projector
+
+
+def primitive_gradient(primitive: Primitive, positions: np.ndarray) -> np.ndarray:
+    """grad sigma_k (N, 3): the unit normal into the fluid side."""
+    positions = np.asarray(positions, dtype=np.float64)
+    if primitive.kind == PRIMITIVE_HALF_SPACE:
+        return np.broadcast_to(np.asarray(primitive.direction, dtype=np.float64), positions.shape).copy()
+    unit, _, _ = _radial(primitive, positions)
+    return unit if primitive.fluid_outside else -unit
+
+
+def primitive_hessian(primitive: Primitive, positions: np.ndarray) -> np.ndarray:
+    """The Hessian of sigma_k (N, 3, 3)."""
+    positions = np.asarray(positions, dtype=np.float64)
+    if primitive.kind == PRIMITIVE_HALF_SPACE:
+        return np.zeros((positions.shape[0], 3, 3))
+    unit, rho, projector = _radial(primitive, positions)
+    curvature = (projector[None, :, :] - unit[:, :, None] * unit[:, None, :]) / np.maximum(rho, 1e-300)[:, None, None]
+    return curvature if primitive.fluid_outside else -curvature
+
+
+def project_to_surface(primitive: Primitive, positions: np.ndarray) -> np.ndarray:
+    """The nearest point of the primitive's surface (N, 3)."""
+    positions = np.asarray(positions, dtype=np.float64)
+    if primitive.kind == PRIMITIVE_HALF_SPACE:
+        return positions - np.outer(primitive_signed_distance(primitive, positions),
+                                    np.asarray(primitive.direction, dtype=np.float64))
+    point, direction, radius = _arrays(primitive)
+    unit, _, _ = _radial(primitive, positions)
+    base = point if primitive.kind == PRIMITIVE_SPHERE else point + np.outer((positions - point) @ direction, direction)
+    return base + radius * unit
+
+
+def surface_normal(primitive: Primitive, points: np.ndarray) -> np.ndarray:
+    """The unit normal into the fluid at points of (or near) the surface (N, 3)."""
+    return primitive_gradient(primitive, points)
+
+
+# ------------------------------------------------------------------------------------------------ the region
+def membership(geometry: WallGeometry, positions: np.ndarray) -> np.ndarray:
+    """(N, P) sigma_k of every primitive."""
+    positions = np.asarray(positions, dtype=np.float64)
+    return np.stack([primitive_signed_distance(primitive, positions) for primitive in geometry.primitives], axis=1)
+
+
+def minimum_primitive_distance(geometry: WallGeometry, positions: np.ndarray) -> np.ndarray:
+    """min_k sigma_k: sigma inside Omega; outside, a negative number with |.| <= the distance to Omega."""
+    return membership(geometry, positions).min(axis=1)
+
+
+def length_scale(geometry: WallGeometry, lower, upper) -> float:
+    """L: the diagonal of the box [lower, upper] over the active axes (the tolerance unit)."""
+    span = (np.asarray(upper, dtype=np.float64) - np.asarray(lower, dtype=np.float64))[:geometry.dimension]
+    return float(np.sqrt((span * span).sum()))
+
+
+def _plane(primitive: Primitive) -> tuple:
+    normal = np.asarray(primitive.direction, dtype=np.float64)
+    return normal, float(normal @ np.asarray(primitive.point, dtype=np.float64))
+
+
+def _two_dimensional_pair_points(first: Primitive, second: Primitive) -> np.ndarray:
+    """The intersection points of two 2-D curves (lines / circles), (C, 3), C <= 2 (none for disjoint curves)."""
+    points = []
+    if first.kind == PRIMITIVE_HALF_SPACE and second.kind == PRIMITIVE_HALF_SPACE:
+        (normal_a, offset_a), (normal_b, offset_b) = _plane(first), _plane(second)
+        matrix = np.array([normal_a[:2], normal_b[:2]])
+        if abs(np.linalg.det(matrix)) > 1e-14:
+            solution = np.linalg.solve(matrix, np.array([offset_a, offset_b]))
+            points.append([solution[0], solution[1], 0.0])
+    elif first.kind == PRIMITIVE_HALF_SPACE or second.kind == PRIMITIVE_HALF_SPACE:
+        line, circle = (first, second) if first.kind == PRIMITIVE_HALF_SPACE else (second, first)
+        normal, offset = _plane(line)
+        centre = np.asarray(circle.point, dtype=np.float64)
+        signed = float(normal @ centre) - offset
+        if abs(signed) <= circle.radius:
+            foot = centre - signed * normal
+            half_chord = math.sqrt(max(circle.radius ** 2 - signed ** 2, 0.0))
+            tangent = np.array([-normal[1], normal[0], 0.0])
+            points += [foot + half_chord * tangent, foot - half_chord * tangent]
+    else:
+        centre_a, centre_b = np.asarray(first.point, dtype=np.float64), np.asarray(second.point, dtype=np.float64)
+        separation = centre_b - centre_a
+        distance = float(np.linalg.norm(separation[:2]))
+        if 0.0 < distance <= first.radius + second.radius and distance >= abs(first.radius - second.radius):
+            along = (first.radius ** 2 - second.radius ** 2 + distance ** 2) / (2.0 * distance)
+            height = math.sqrt(max(first.radius ** 2 - along ** 2, 0.0))
+            unit = separation / distance
+            foot = centre_a + along * unit
+            perpendicular = np.array([-unit[1], unit[0], 0.0])
+            points += [foot + height * perpendicular, foot - height * perpendicular]
+    return np.asarray(points, dtype=np.float64).reshape(-1, 3)
+
+
+def _alternating_projection(primitives: list, positions: np.ndarray, sweeps: int = 40) -> np.ndarray:
+    current = np.asarray(positions, dtype=np.float64).copy()
+    for _ in range(sweeps):
+        for primitive in primitives:
+            current = project_to_surface(primitive, current)
+    return current
+
+
+def _newton_nearest(primitives: list, targets: np.ndarray, starts: np.ndarray, dimension: int) -> tuple:
+    """The nearest point of {x: sigma_k(x) = 0 for every k of primitives} to every target, by Newton's method on
+    the Lagrange system from starts (batched). Returns (points (N, 3), converged (N,))."""
+    count = targets.shape[0]
+    constraints = len(primitives)
+    size = dimension + constraints
+    x = starts[:, :dimension].copy()
+    target = targets[:, :dimension]
+    full = np.zeros((count, 3))
+
+    def evaluate(current):
+        full[:, :dimension] = current
+        values = np.stack([primitive_signed_distance(p, full) for p in primitives], axis=1)
+        gradients = np.stack([primitive_gradient(p, full)[:, :dimension] for p in primitives], axis=1)
+        hessians = np.stack([primitive_hessian(p, full)[:, :dimension, :dimension] for p in primitives], axis=1)
+        return values, gradients, hessians
+
+    values, gradients, hessians = evaluate(x)
+    # initial multipliers: least squares of x - target + G^T lambda = 0
+    multipliers = np.zeros((count, constraints))
+    for row in range(count):
+        multipliers[row] = np.linalg.lstsq(gradients[row].T, target[row] - x[row], rcond=None)[0]
+    converged = np.zeros(count, dtype=bool)
+    for _ in range(NEWTON_ITERATIONS):
+        values, gradients, hessians = evaluate(x)
+        jacobian = np.zeros((count, size, size))
+        jacobian[:, :dimension, :dimension] = np.eye(dimension)[None] + np.einsum("nk,nkij->nij", multipliers, hessians)
+        jacobian[:, :dimension, dimension:] = np.transpose(gradients, (0, 2, 1))
+        jacobian[:, dimension:, :dimension] = gradients
+        residual = np.concatenate([x - target + np.einsum("nk,nki->ni", multipliers, gradients), values], axis=1)
+        try:
+            step = np.linalg.solve(jacobian, -residual[:, :, None])[:, :, 0]
+        except np.linalg.LinAlgError:
+            step = np.zeros_like(residual)
+            for row in range(count):
+                step[row] = np.linalg.lstsq(jacobian[row], -residual[row], rcond=None)[0]
+        x = x + step[:, :dimension]
+        multipliers = multipliers + step[:, dimension:]
+        converged = np.abs(step[:, :dimension]).max(axis=1) < 1e-15 * (1.0 + np.abs(x).max(axis=1))
+        if converged.all():
+            break
+    values, gradients, _ = evaluate(x)
+    residual = np.abs(values).max(axis=1)
+    out = np.zeros((count, 3))
+    out[:, :dimension] = x
+    return out, residual < 1e-12
+
+
+def _pair_candidates(first: Primitive, second: Primitive, positions: np.ndarray, dimension: int) -> np.ndarray:
+    """(N, C, 3) candidate points on the intersection of two surfaces, NaN where there is none."""
+    count = positions.shape[0]
+    if dimension == 2:
+        points = _two_dimensional_pair_points(first, second)
+        if points.shape[0] == 0:
+            return np.full((count, 1, 3), np.nan)
+        return np.broadcast_to(points[None, :, :], (count, points.shape[0], 3)).copy()
+    kinds = {first.kind, second.kind}
+    if kinds == {PRIMITIVE_HALF_SPACE}:
+        (normal_a, offset_a), (normal_b, offset_b) = _plane(first), _plane(second)
+        line_direction = np.cross(normal_a, normal_b)
+        norm = float(np.linalg.norm(line_direction))
+        if norm < 1e-12:
+            return np.full((count, 1, 3), np.nan)
+        line_direction /= norm
+        matrix = np.array([normal_a, normal_b, line_direction])
+        base = np.linalg.solve(matrix, np.array([offset_a, offset_b, 0.0]))
+        along = (positions - base) @ line_direction
+        return (base[None, :] + along[:, None] * line_direction[None, :])[:, None, :]
+    if kinds <= {PRIMITIVE_HALF_SPACE, PRIMITIVE_SPHERE} and PRIMITIVE_SPHERE in kinds:
+        # a circle: the plane of the intersection, its centre and radius
+        if first.kind == PRIMITIVE_SPHERE and second.kind == PRIMITIVE_SPHERE:
+            centre_a, centre_b = np.asarray(first.point, float), np.asarray(second.point, float)
+            separation = centre_b - centre_a
+            distance = float(np.linalg.norm(separation))
+            if distance == 0.0 or distance > first.radius + second.radius or distance < abs(first.radius - second.radius):
+                return np.full((count, 1, 3), np.nan)
+            normal = separation / distance
+            along = (first.radius ** 2 - second.radius ** 2 + distance ** 2) / (2.0 * distance)
+            circle_centre = centre_a + along * normal
+            circle_radius = math.sqrt(max(first.radius ** 2 - along ** 2, 0.0))
+        else:
+            plane, sphere = (first, second) if first.kind == PRIMITIVE_HALF_SPACE else (second, first)
+            normal, offset = _plane(plane)
+            centre = np.asarray(sphere.point, dtype=np.float64)
+            signed = float(normal @ centre) - offset
+            if abs(signed) > sphere.radius:
+                return np.full((count, 1, 3), np.nan)
+            circle_centre = centre - signed * normal
+            circle_radius = math.sqrt(max(sphere.radius ** 2 - signed ** 2, 0.0))
+        in_plane = (positions - circle_centre) - np.outer((positions - circle_centre) @ normal, normal)
+        length = np.sqrt((in_plane * in_plane).sum(axis=1))
+        unit = np.where(length[:, None] > 0.0, in_plane / np.maximum(length, 1e-300)[:, None], 0.0)
+        return (circle_centre[None, :] + circle_radius * unit)[:, None, :]
+    if kinds == {PRIMITIVE_HALF_SPACE, PRIMITIVE_CYLINDER}:
+        plane, cylinder = (first, second) if first.kind == PRIMITIVE_HALF_SPACE else (second, first)
+        normal, offset = _plane(plane)
+        axis = np.asarray(cylinder.direction, dtype=np.float64)
+        if abs(abs(float(normal @ axis)) - 1.0) < 1e-14:
+            # the plane perpendicular to the axis: a circle
+            axis_point = np.asarray(cylinder.point, dtype=np.float64)
+            circle_centre = axis_point + ((offset - float(normal @ axis_point)) / float(normal @ axis)) * axis
+            in_plane = (positions - circle_centre) - np.outer((positions - circle_centre) @ axis, axis)
+            length = np.sqrt((in_plane * in_plane).sum(axis=1))
+            unit = np.where(length[:, None] > 0.0, in_plane / np.maximum(length, 1e-300)[:, None], 0.0)
+            return (circle_centre[None, :] + cylinder.radius * unit)[:, None, :]
+    # general: Newton on the Lagrange system from the alternating projection
+    starts = _alternating_projection([first, second], positions)
+    points, converged = _newton_nearest([first, second], positions, starts, dimension)
+    points[~converged] = np.nan
+    return points[:, None, :]
+
+
+def _triple_candidates(primitives: list, positions: np.ndarray, dimension: int) -> np.ndarray:
+    """(N, C, 3) candidate points where three surfaces meet (3-D)."""
+    count = positions.shape[0]
+    if all(primitive.kind == PRIMITIVE_HALF_SPACE for primitive in primitives):
+        normals = np.array([_plane(primitive)[0] for primitive in primitives])
+        offsets = np.array([_plane(primitive)[1] for primitive in primitives])
+        if abs(np.linalg.det(normals)) < 1e-12:
+            return np.full((count, 1, 3), np.nan)
+        point = np.linalg.solve(normals, offsets)
+        return np.broadcast_to(point[None, None, :], (count, 1, 3)).copy()
+    starts = _alternating_projection(primitives, positions)
+    points, converged = _newton_nearest(primitives, positions, starts, dimension)
+    points[~converged] = np.nan
+    return points[:, None, :]
+
+
+@dataclass
+class NearestResult:
+    points: np.ndarray            # (N, 3) the nearest point of the closure of Omega (NaN where none was found)
+    distances: np.ndarray         # (N,)
+    surfaces: list                # per row, the primitive ids the point lies on (|sigma_k| <= tolerance)
+    adjacent_pairs: set           # pairs of primitives whose surfaces meet on the boundary of Omega
+
+
+def nearest_points(geometry: WallGeometry, positions: np.ndarray, reach: float, scale: float) -> NearestResult:
+    """x*, the nearest point of the closure of Omega, for (N, 3) positions outside (or on) Omega. Candidates from the
+    primitives within reach (|sigma_k(r)| <= reach; the surfaces the nearest point lies on are within the distance to
+    Omega, so reach >= that distance loses nothing); scale = L (the tolerance unit)."""
+    positions = np.asarray(positions, dtype=np.float64)
+    count = positions.shape[0]
+    dimension = geometry.dimension
+    tolerance = GEOMETRY_TOLERANCE * scale
+    sigma = membership(geometry, positions)
+    near = np.abs(sigma) <= reach
+    best = np.full((count, 3), np.nan)
+    best_distance = np.full(count, np.inf)
+    adjacent = set()
+    primitive_count = len(geometry.primitives)
+    subsets = [(index,) for index in range(primitive_count)]
+    subsets += list(itertools.combinations(range(primitive_count), 2))
+    if dimension == 3:
+        subsets += list(itertools.combinations(range(primitive_count), 3))
+    for subset in subsets:
+        rows = np.flatnonzero(near[:, list(subset)].all(axis=1))
+        if rows.size == 0:
+            continue
+        chosen = [geometry.primitives[index] for index in subset]
+        if len(subset) == 1:
+            candidates = project_to_surface(chosen[0], positions[rows])[:, None, :]
+        elif len(subset) == 2:
+            candidates = _pair_candidates(chosen[0], chosen[1], positions[rows], dimension)
+        else:
+            candidates = _triple_candidates(chosen, positions[rows], dimension)
+        for slot in range(candidates.shape[1]):
+            candidate = candidates[:, slot, :]
+            valid = np.isfinite(candidate).all(axis=1)
+            if not valid.any():
+                continue
+            feasible = np.zeros(rows.size, dtype=bool)
+            feasible[valid] = membership(geometry, candidate[valid]).min(axis=1) >= -tolerance
+            if len(subset) >= 2 and feasible.any():
+                adjacent.update(itertools.combinations(subset, 2))
+            difference = candidate - positions[rows]
+            distance = np.sqrt((difference * difference).sum(axis=1))
+            better = feasible & (distance < best_distance[rows])
+            best[rows[better]] = candidate[better]
+            best_distance[rows[better]] = distance[better]
+    surfaces = []
+    finite = np.isfinite(best).all(axis=1)
+    on_surface = np.zeros((count, primitive_count), dtype=bool)
+    if finite.any():
+        on_surface[finite] = np.abs(membership(geometry, best[finite])) <= tolerance
+    for row in range(count):
+        surfaces.append(list(np.flatnonzero(on_surface[row])))
+    return NearestResult(points=best, distances=best_distance, surfaces=surfaces, adjacent_pairs=adjacent)
+
+
+def signed_distance(geometry: WallGeometry, positions: np.ndarray, reach: float, scale: float) -> np.ndarray:
+    """sigma(x) of Omega: min_k sigma_k inside; -|x - x*| outside for the points whose min_k sigma_k > -reach (the
+    others get min_k sigma_k, which is <= -reach and >= -the distance)."""
+    positions = np.asarray(positions, dtype=np.float64)
+    value = minimum_primitive_distance(geometry, positions)
+    outside = np.flatnonzero((value < 0.0) & (value > -reach))
+    if outside.size:
+        result = nearest_points(geometry, positions[outside], reach, scale)
+        value[outside] = -result.distances
+    return value
+
+
+@dataclass
+class MirrorResult:
+    nearest: np.ndarray           # (N, 3) x*
+    mirror: np.ndarray            # (N, 3) r', = 2 x* - r or the fallback x*
+    fallback: np.ndarray          # (N,) bool: the nearest-point fallback r' = x*
+    surfaces: list
+    adjacent_pairs: set
+
+
+def mirror_points(geometry: WallGeometry, positions: np.ndarray, reach: float, scale: float) -> MirrorResult:
+    """For wall positions (outside Omega): x*, r' = 2 x* - r, and the check: r' and the segment x* -> r' must lie in the
+    closure of Omega (MIRROR_CHECK_POINTS points with sigma >= -GEOMETRY_TOLERANCE L); a wall that fails takes
+    r' = x* (the nearest-point fallback)."""
+    positions = np.asarray(positions, dtype=np.float64)
+    result = nearest_points(geometry, positions, reach, scale)
+    if not np.isfinite(result.points).all():
+        missing = int((~np.isfinite(result.points).all(axis=1)).sum())
+        raise ValueError(f"wall geometry: no nearest boundary point for {missing} wall position(s) (first at "
+                         f"{positions[~np.isfinite(result.points).all(axis=1)][0].tolist()})")
+    mirror = 2.0 * result.points - positions
+    tolerance = GEOMETRY_TOLERANCE * scale
+    good = np.ones(positions.shape[0], dtype=bool)
+    for fraction in np.linspace(0.0, 1.0, MIRROR_CHECK_POINTS):
+        sample = result.points + fraction * (mirror - result.points)
+        good &= minimum_primitive_distance(geometry, sample) >= -tolerance
+    fallback = ~good
+    mirror[fallback] = result.points[fallback]
+    return MirrorResult(nearest=result.points, mirror=mirror, fallback=fallback, surfaces=result.surfaces,
+                        adjacent_pairs=result.adjacent_pairs)
+
+
+# ------------------------------------------------------------------------------------------------ the lattice fill
+def rotation_matrix(degrees: float, axis=(0.0, 0.0, 1.0)) -> np.ndarray:
+    """The rotation by degrees about the unit axis (Rodrigues)."""
+    angle = math.radians(float(degrees))
+    axis = np.asarray(axis, dtype=np.float64)
+    axis = axis / np.linalg.norm(axis)
+    cross = np.array([[0.0, -axis[2], axis[1]], [axis[2], 0.0, -axis[0]], [-axis[1], axis[0], 0.0]])
+    return np.eye(3) + math.sin(angle) * cross + (1.0 - math.cos(angle)) * cross @ cross
+
+
+def lattice_points(spacing: float, origin, rotation: np.ndarray, lower, upper, dimension: int) -> np.ndarray:
+    """Every point origin + rotation (k dx) (k integer, z = 0 in 2-D) inside the box [lower, upper]."""
+    origin = np.asarray(origin, dtype=np.float64)
+    lower = np.asarray(lower, dtype=np.float64)
+    upper = np.asarray(upper, dtype=np.float64)
+    corners = np.array(list(itertools.product(*[(lower[axis], upper[axis]) for axis in range(3)])))
+    local = (corners - origin) @ rotation          # rotation^T (corner - origin)
+    first = np.floor(local.min(axis=0) / spacing).astype(np.int64) - 1
+    last = np.ceil(local.max(axis=0) / spacing).astype(np.int64) + 1
+    if dimension == 2:
+        first[2] = last[2] = 0
+    axes = [np.arange(first[axis], last[axis] + 1) for axis in range(3)]
+    grid = np.stack(np.meshgrid(*axes, indexing="ij"), axis=-1).reshape(-1, 3).astype(np.float64)
+    points = origin + (grid * spacing) @ rotation.T
+    if dimension == 2:
+        points[:, 2] = 0.0
+    inside = ((points[:, :dimension] >= lower[:dimension]) & (points[:, :dimension] <= upper[:dimension])).all(axis=1)
+    return points[inside]
+
+
+@dataclass
+class FilledLattice:
+    fluid_positions: np.ndarray           # (F, 3)
+    wall_positions: np.ndarray            # (W, 3)
+    empty_count: int                      # lattice points with 0 <= sigma < dx / 2 (left empty)
+    empty_positions: np.ndarray
+    spacing: float
+
+
+def lattice_fill(geometry: WallGeometry, spacing: float, support: float, lower, upper) -> FilledLattice:
+    """The lattice of geometry.lattice_fill over [lower, upper]: fluid where sigma >= dx / 2, walls where
+    -h < sigma < 0 (both within GEOMETRY_TOLERANCE L, so a rotated copy of a lattice classifies as the unrotated one),
+    nothing where 0 <= sigma < dx / 2."""
+    fill = geometry.lattice_fill
+    rotation = rotation_matrix(fill.rotation_degrees, fill.rotation_axis)
+    points = lattice_points(spacing, fill.origin, rotation, lower, upper, geometry.dimension)
+    scale = length_scale(geometry, lower, upper)
+    tolerance = GEOMETRY_TOLERANCE * scale
+    sigma = signed_distance(geometry, points, reach=support, scale=scale)
+    fluid = sigma >= 0.5 * spacing - tolerance
+    wall = (sigma < -tolerance) & (sigma > -support + tolerance)
+    empty = ~fluid & (sigma >= -tolerance)
+    return FilledLattice(fluid_positions=points[fluid], wall_positions=points[wall], empty_count=int(empty.sum()),
+                         empty_positions=points[empty], spacing=float(spacing))
+
+
+def _chord_intervals(geometry: WallGeometry, origin: np.ndarray, low: float, high: float) -> list:
+    """The parts of the line origin + t e_x, low <= t <= high, inside Omega: exact per primitive (a half-line, an
+    interval, or the complement of one), intersected."""
+    intervals = [(low, high)]
+    for primitive in geometry.primitives:
+        point, direction, radius = _arrays(primitive)
+        if primitive.kind == PRIMITIVE_HALF_SPACE:
+            slope = direction[0]
+            value = float(direction @ (origin - point))
+            if slope == 0.0:
+                allowed = [(low, high)] if value >= 0.0 else []
+            elif slope > 0.0:
+                allowed = [(-value / slope, high)]
+            else:
+                allowed = [(low, -value / slope)]
+        else:
+            relative = origin - point
+            along = np.array([1.0, 0.0, 0.0])
+            if primitive.kind == PRIMITIVE_CYLINDER:
+                relative = relative - (relative @ direction) * direction
+                along = along - (along @ direction) * direction
+            a = float(along @ along)
+            b = float(relative @ along)
+            c = float(relative @ relative) - radius * radius
+            discriminant = b * b - a * c
+            if a == 0.0 or discriminant <= 0.0:
+                inside = c < 0.0 if a == 0.0 else False
+                allowed = ([(low, high)] if (inside != primitive.fluid_outside) else [])
+            else:
+                root = math.sqrt(discriminant)
+                first, second = (-b - root) / a, (-b + root) / a
+                allowed = [(low, first), (second, high)] if primitive.fluid_outside else [(first, second)]
+        intervals = [(max(start, other_start), min(end, other_end)) for start, end in intervals
+                     for other_start, other_end in allowed if min(end, other_end) > max(start, other_start)]
+        if not intervals:
+            break
+    return intervals
+
+
+def region_volume(geometry: WallGeometry, lower, upper, samples_per_axis: Optional[int] = None) -> tuple:
+    """The volume (area in 2-D) of Omega over [lower, upper]: exact chord lengths along x on lines (midpoint rule in
+    y, and z in 3-D; the chord length is piecewise smooth, so the rule is second order). (value, estimated error =
+    the change against half the lines). 2-D 20000 lines, 3-D 400^2 by default."""
+    dimension = geometry.dimension
+    lower = np.asarray(lower, dtype=np.float64)
+    upper = np.asarray(upper, dtype=np.float64)
+
+    def at(lines: int) -> float:
+        total = 0.0
+        if dimension == 2:
+            cell = (upper[1] - lower[1]) / lines
+            for y_value in lower[1] + (np.arange(lines) + 0.5) * cell:
+                origin = np.array([0.0, y_value, 0.0])
+                total += sum(end - start for start, end in _chord_intervals(geometry, origin, lower[0], upper[0]))
+            return total * cell
+        cells = (upper[1:3] - lower[1:3]) / lines
+        for y_value in lower[1] + (np.arange(lines) + 0.5) * cells[0]:
+            for z_value in lower[2] + (np.arange(lines) + 0.5) * cells[1]:
+                origin = np.array([0.0, y_value, z_value])
+                total += sum(end - start for start, end in _chord_intervals(geometry, origin, lower[0], upper[0]))
+        return total * float(cells[0] * cells[1])
+
+    lines = samples_per_axis or (20000 if dimension == 2 else 400)
+    fine = at(lines)
+    coarse = at(lines // 2)
+    return fine, abs(fine - coarse)
+
+
+# ------------------------------------------------------------------------------------------------ the check
+@dataclass
+class GeometryCheck:
+    rows: list = field(default_factory=list)          # (item, value, requirement, verdict)
+    errors: list = field(default_factory=list)
+    warnings: list = field(default_factory=list)
+    fallback_positions: Optional[np.ndarray] = None
+    primitive_count_histogram: dict = field(default_factory=dict)
+    gap_pairs: list = field(default_factory=list)      # (a, b, gap, gap / h)
+    bumps: list = field(default_factory=list)          # (k, R, R / h)
+
+    def text(self) -> str:
+        lines = ["wall geometry check:", "  item | value | requirement | verdict"]
+        lines += [f"  {item} | {value} | {requirement} | {verdict}" for item, value, requirement, verdict in self.rows]
+        lines += [f"  WARNING: {warning}" for warning in self.warnings]
+        lines += [f"  ERROR: {error}" for error in self.errors]
+        return "\n".join(lines)
+
+
+def geometry_check(geometry: WallGeometry, support: float, fluid_positions: np.ndarray, mirror: MirrorResult,
+                   wall_positions: np.ndarray, wall_primitive_counts: np.ndarray) -> GeometryCheck:
+    """The loader's table: (1) R / h of every cylinder or sphere with the fluid outside (R >= h required, R < 3 h
+    warns of a loss of accuracy); (2) the smallest distance between two surfaces facing each other across the fluid
+    (two primitives whose surfaces do not meet on the boundary of Omega), over h (>= 1 required): min over the fluid
+    particles of sigma_a + sigma_b (exact on the segment of the shortest distance; the lattice gives it to about dx);
+    (3) the walls with the nearest-point fallback and where they are; (4) the distribution of the number of primitives
+    a wall lies outside of. (1) and (2) are errors unless allow_unresolved."""
+    check = GeometryCheck()
+    for index, primitive in enumerate(geometry.primitives):
+        if primitive.kind != PRIMITIVE_HALF_SPACE and primitive.fluid_outside:
+            ratio = primitive.radius / support
+            verdict = "ok" if ratio >= 3.0 else ("warning: accuracy drops (R < 3 h)" if ratio >= 1.0 else "FAIL")
+            check.rows.append((f"R / h of solid {primitive.name or index} ({primitive.kind_name})", f"{ratio:.3f}",
+                               ">= 1 (warn < 3)", verdict))
+            check.bumps.append((index, primitive.radius, ratio))
+            if ratio < 1.0:
+                check.errors.append(f"primitive {index}: a solid {primitive.kind_name} of radius {primitive.radius:g} "
+                                    f"< h = {support:g}")
+            elif ratio < 3.0:
+                check.warnings.append(f"primitive {index}: radius {primitive.radius:g} < 3 h: accuracy drops")
+    sigma = membership(geometry, fluid_positions) if fluid_positions.size else np.zeros((0, len(geometry.primitives)))
+    smallest = None
+    for first, second in itertools.combinations(range(len(geometry.primitives)), 2):
+        if (first, second) in mirror.adjacent_pairs:
+            continue
+        both = sigma[:, first] + sigma[:, second]
+        if both.size == 0:
+            continue
+        gap = float(both.min())
+        check.gap_pairs.append((first, second, gap, gap / support))
+        if smallest is None or gap < smallest[2]:
+            smallest = (first, second, gap)
+    if smallest is None:
+        check.rows.append(("smallest gap between facing surfaces / h", "none (every pair of surfaces meets)", ">= 1",
+                           "ok"))
+    else:
+        first, second, gap = smallest
+        verdict = "ok" if gap >= support else "FAIL"
+        check.rows.append((f"smallest gap between facing surfaces / h (primitives {first}, {second})",
+                           f"{gap / support:.3f} (gap {gap:.6g})", ">= 1", verdict))
+        if gap < support:
+            check.errors.append(f"primitives {first} and {second}: the fluid between them is {gap:.6g} < h = "
+                                f"{support:g} wide")
+    fallback_count = int(mirror.fallback.sum())
+    check.fallback_positions = wall_positions[mirror.fallback]
+    where = ""
+    if fallback_count:
+        where = "; at " + ", ".join(_short(position[:geometry.dimension]) for position in check.fallback_positions[:4])
+        if fallback_count > 4:
+            where += ", ..."
+    check.rows.append(("walls with the nearest-point fallback", f"{fallback_count:,}{where}", "-", "info"))
+    values, counts = np.unique(np.asarray(wall_primitive_counts, dtype=np.int64), return_counts=True)
+    check.primitive_count_histogram = {int(value): int(number) for value, number in zip(values, counts)}
+    check.rows.append(("walls by the number of primitives they lie outside of",
+                       ", ".join(f"{value}: {number:,}" for value, number in check.primitive_count_histogram.items()),
+                       f"<= {WALLS_PER_PARTICLE}", "ok" if max(check.primitive_count_histogram, default=0)
+                       <= WALLS_PER_PARTICLE else "FAIL"))
+    return check
+
+
+# ------------------------------------------------------------------------------------------------ the GPU tables
+def primitive_word(primitive: Primitive) -> int:
+    return (int(primitive.kind) | (PRIMITIVE_OUTSIDE_BIT if primitive.fluid_outside else 0)
+            | (int(primitive.body) << PRIMITIVE_BODY_SHIFT))
+
+
+def primitive_table(geometry: WallGeometry) -> np.ndarray:
+    """(P, 8) float32: [direction xyz, word bits as float, point xyz, radius] per primitive."""
+    rows = np.zeros((len(geometry.primitives), 8), dtype=np.float32)
+    for index, primitive in enumerate(geometry.primitives):
+        rows[index, 0:3] = primitive.direction
+        rows[index, 3] = np.array([primitive_word(primitive)], dtype=np.uint32).view(np.float32)[0]
+        rows[index, 4:7] = primitive.point
+        rows[index, 7] = primitive.radius
+    return rows
+
+
+def body_table(geometry: WallGeometry) -> np.ndarray:
+    """(B, 20) float32 in the wall store's layout: V, omega, c, A = 0, alpha = 0 (each xyz, 0)."""
+    rows = np.zeros((len(geometry.bodies), 20), dtype=np.float32)
+    for index, body in enumerate(geometry.bodies):
+        rows[index, 0:3] = body.velocity
+        rows[index, 4:7] = body.angular_velocity
+        rows[index, 8:11] = body.centre
+    return rows
+
+
+def body_velocity(geometry: WallGeometry, body_ids: np.ndarray, points: np.ndarray) -> np.ndarray:
+    """v_w = V_b + omega_b x (x - c_b) (N, 3), float64."""
+    points = np.asarray(points, dtype=np.float64)
+    out = np.zeros_like(points)
+    for index, body in enumerate(geometry.bodies):
+        rows = np.asarray(body_ids) == index
+        if rows.any():
+            arm = points[rows] - np.asarray(body.centre)
+            out[rows] = np.asarray(body.velocity) + np.cross(np.asarray(body.angular_velocity), arm)
+    return out
+
+
+# ------------------------------------------------------------------------------------------------ the pair (numpy)
+def crossing_parameters(geometry: WallGeometry, fluid_positions: np.ndarray, wall_positions: np.ndarray,
+                        primitive_lists: list, distance_floor: float) -> dict:
+    """The shader's general pair geometry (wall_crossing_general_pair_geometry) in float64, pair by pair: for every
+    primitive k of the wall j (the ones j lies outside of), s_k in [0, 1], the parameter where the segment
+    r_i -> r_j leaves Omega_k (half-space: phi / (phi + d), phi clamped at 0; cylinder / sphere: the root of the
+    quadratic: the exit root with the fluid inside, the entry (smaller) root with the fluid outside); s* = min_k s_k,
+    k*, the normal into the fluid at x_c = r_i + s* (r_j - r_i), L_n = |(r_j - r_i) . n_c|, phi_e = s* L_n,
+    d_e = (1 - s*) L_n, depth ratio = d_e / max(phi_e, floor). Returns a dict of arrays."""
+    fluid_positions = np.asarray(fluid_positions, dtype=np.float64)
+    wall_positions = np.asarray(wall_positions, dtype=np.float64)
+    count = fluid_positions.shape[0]
+    segment = wall_positions - fluid_positions
+    best = np.full(count, 2.0)
+    chosen = np.full(count, -1, dtype=np.int64)
+    for slot in range(WALLS_PER_PARTICLE):
+        ids = np.array([items[slot] if slot < len(items) else -1 for items in primitive_lists], dtype=np.int64)
+        for index, primitive in enumerate(geometry.primitives):
+            rows = ids == index
+            if not rows.any():
+                continue
+            s = _segment_exit(primitive, fluid_positions[rows], segment[rows])
+            better = s < best[rows]
+            target = np.flatnonzero(rows)[better]
+            best[target] = s[better]
+            chosen[target] = index
+    crossing = fluid_positions + best[:, None] * segment
+    normal = np.zeros_like(crossing)
+    for index, primitive in enumerate(geometry.primitives):
+        rows = chosen == index
+        if rows.any():
+            normal[rows] = surface_normal(primitive, crossing[rows])
+    normal_length = np.abs((segment * normal).sum(axis=1))
+    inward = best * normal_length
+    depth = (1.0 - best) * normal_length
+    return {"s": best, "primitive": chosen, "crossing_point": crossing, "normal": normal,
+            "depth_ratio": depth / np.maximum(inward, float(distance_floor))}
+
+
+def _segment_exit(primitive: Primitive, starts: np.ndarray, segments: np.ndarray) -> np.ndarray:
+    point, direction, radius = _arrays(primitive)
+    if primitive.kind == PRIMITIVE_HALF_SPACE:
+        inward = np.maximum((starts - point) @ direction, 0.0)
+        depth = (point - (starts + segments)) @ direction
+        return inward / (inward + depth)
+    relative = starts - point
+    along = segments
+    if primitive.kind == PRIMITIVE_CYLINDER:
+        relative = relative - np.outer(relative @ direction, direction)
+        along = along - np.outer(along @ direction, direction)
+    a = (along * along).sum(axis=1)
+    b = (relative * along).sum(axis=1)
+    c = (relative * relative).sum(axis=1) - radius * radius
+    root = np.sqrt(np.maximum(b * b - a * c, 0.0))
+    with np.errstate(divide="ignore", invalid="ignore"):
+        if not primitive.fluid_outside:
+            s = np.where(b >= 0.0, -c / (b + root), (root - b) / a)
+            s = np.where(c >= 0.0, 0.0, s)
+        else:
+            s = np.where(b < 0.0, c / (root - b), 1.0)
+            s = np.where(c <= 0.0, 0.0, s)
+    return np.clip(s, 0.0, 1.0)
+
+
+def bisection_exit(primitive: Primitive, start: np.ndarray, segment: np.ndarray, iterations: int = 80) -> np.ndarray:
+    """The reference of _segment_exit for the unit tests: bisection on sigma_k along the segment (the first sign
+    change from the fluid side to the other), float64."""
+    count = start.shape[0]
+    low = np.zeros(count)
+    high = np.ones(count)
+    inside_start = primitive_signed_distance(primitive, start) > 0.0
+    for _ in range(iterations):
+        middle = 0.5 * (low + high)
+        inside = primitive_signed_distance(primitive, start + middle[:, None] * segment) > 0.0
+        low = np.where(inside, middle, low)
+        high = np.where(inside, high, middle)
+    result = 0.5 * (low + high)
+    return np.where(inside_start, result, 0.0)

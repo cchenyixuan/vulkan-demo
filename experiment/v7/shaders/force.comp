@@ -363,14 +363,17 @@ void process_particle(uint self_particle_id) {
                         vec3  crossed_wall_normal;
                         float depth_ratio;
                         vec3  mirror_displacement = wall_mirror_identity.xyz;
-                        wall_crossing_pair_geometry(self_position, neighbor_position,
-                                                    wall_crossing_plane_ids(wall_identity), crossed_wall_normal,
-                                                    depth_ratio, mirror_displacement);
+                        vec3  wall_velocity_point;
+                        uint  wall_velocity_body;
+                        wall_crossing_pair_geometry(self_position, neighbor_position, wall_identity,
+                                                    crossed_wall_normal, depth_ratio, mirror_displacement,
+                                                    wall_velocity_point, wall_velocity_body);
                         float extrapolation_factor = 1.0 + depth_ratio;
                         uint  rule_base = wall_crossing_material_id(wall_identity) * WALL_CROSSING_RULE_FIELDS;
                         uint  wall_body_id = wall_crossing_body_id(wall_identity);
-                        vec3  wall_velocity     = wall_crossing_body_velocity(wall_body_id, neighbor_position);
-                        vec3  wall_acceleration = wall_crossing_body_acceleration(wall_body_id, neighbor_position);
+                        vec3  wall_velocity     = wall_crossing_body_velocity(wall_velocity_body, wall_velocity_point);
+                        vec3  wall_acceleration = wall_crossing_body_acceleration(
+                            wall_body_id, wall_crossing_acceleration_point(neighbor_position, mirror_displacement));
 
                         // ==== Pressure (TIC), p_j by the pressure rule
                         float neighbor_pressure = self_pressure + wall_crossing_rule_scalar_difference(

@@ -2459,6 +2459,11 @@ class SphSimulatorV7:
                 (131, 'I', 0),
                 (142, 'I', 1 if self._wall_crossing_wall_rate_loop() == "after_store" else 0),   # report section 10.5
             ] + self._wall_crossing_rule_entries()
+            # general geometry (claude/general_geometry_report.md): 143 = 1 the primitive table's pair geometry,
+            # 144 the gradient guard's limit. Appended only with a geometry, so a box slab's entries stay the ones
+            # it had (143 = 0 by the shader's default: the box's own code path).
+            if getattr(settings, "general_geometry", False):
+                wall_crossing_entries += [(143, 'I', 1), (144, 'f', float(settings.condition_limit()))]
         return [
             (0,  'f', p.smoothing_length),
             (1,  'f', p.speed_of_sound),

@@ -133,11 +133,14 @@ void wall_crossing_wall_rate_pair(uint wall_index, vec3 neighbor_position, vec3 
     vec3  crossed_wall_normal;
     float depth_ratio;
     vec3  mirror_displacement = wall_mirror_identity.xyz;
-    wall_crossing_pair_geometry(self_position, neighbor_position, wall_crossing_plane_ids(wall_identity),
-                                crossed_wall_normal, depth_ratio, mirror_displacement);
+    vec3  wall_velocity_point;
+    uint  wall_velocity_body;
+    wall_crossing_pair_geometry(self_position, neighbor_position, wall_identity,
+                                crossed_wall_normal, depth_ratio, mirror_displacement, wall_velocity_point,
+                                wall_velocity_body);
     float extrapolation_factor = 1.0 + depth_ratio;
     uint  rule_base = wall_crossing_material_id(wall_identity) * WALL_CROSSING_RULE_FIELDS;
-    vec3  wall_velocity = wall_crossing_body_velocity(wall_crossing_body_id(wall_identity), neighbor_position);
+    vec3  wall_velocity = wall_crossing_body_velocity(wall_velocity_body, wall_velocity_point);
     vec3  pair_velocity_difference = wall_crossing_rule_velocity_difference(
         wall_crossing_rule(rule_base, WALL_CROSSING_RULE_CONTINUITY_VELOCITY), extrapolation_factor,
         wall_velocity, self_velocity, crossed_wall_normal);
@@ -156,8 +159,8 @@ void wall_crossing_wall_rate_pair(uint wall_index, vec3 neighbor_position, vec3 
 #else
     if (USE_DENSITY_DIFFUSION) {
 #endif
-        vec3 wall_acceleration = wall_crossing_body_acceleration(wall_crossing_body_id(wall_identity),
-                                                                 neighbor_position);
+        vec3 wall_acceleration = wall_crossing_body_acceleration(
+            wall_crossing_body_id(wall_identity), wall_crossing_acceleration_point(neighbor_position, mirror_displacement));
         float psi_ij = wall_crossing_rule_scalar_difference(
             wall_crossing_rule(rule_base, WALL_CROSSING_RULE_DENSITY), extrapolation_factor, self_density,
             one_sided_density_gradient, position_difference_self_to_neighbor - mirror_displacement,
@@ -201,7 +204,7 @@ void wall_crossing_wall_segment(uint self_particle_id, vec3 self_position, ivec3
     vec4 fluid_inverse_xz_and_yz = vec4(
         fluid_correction_inverse[0][2],
         fluid_correction_inverse[1][2],
-        0.0,
+        WALL_CROSSING_GENERAL_GEOMETRY ? wall_crossing_condition_estimate : 0.0,
         fluid_inverse_valid ? 1.0 : 0.0);
     wall_crossing_fluid_inverse[self_particle_id * 2u]      = fluid_inverse_diagonal_and_xy;
     wall_crossing_fluid_inverse[self_particle_id * 2u + 1u] = fluid_inverse_xz_and_yz;
