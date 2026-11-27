@@ -647,6 +647,12 @@ def load_case_v7(case_yaml_path: str | pathlib.Path) -> CaseV7:
                                                        else np.zeros(3, dtype=np.float32), (count, 3)).copy())
             all_material_group_list.append(np.full(count, group, dtype=np.uint32))
             total_loaded += count
+        if lattice_fill.separate_wall_lattice:
+            wall_degrees = (lattice_fill.rotation_degrees if lattice_fill.wall_rotation_degrees is None
+                            else lattice_fill.wall_rotation_degrees)
+            wall_origin = lattice_fill.origin if lattice_fill.wall_origin is None else lattice_fill.wall_origin
+            print(f"  - DIAGNOSTIC lattice_fill.wall_lattice: the walls from their own lattice (rotation "
+                  f"{wall_degrees:g} deg about {list(wall_origin[:dimension])})", flush=True)
         print(f"  - lattice fill (spacing {fill_spacing:g}, rotation {lattice_fill.rotation_degrees:g} deg about "
               f"{list(lattice_fill.origin[:dimension])}): {filled.fluid_positions.shape[0]:,} fluid, "
               f"{filled.wall_positions.shape[0]:,} wall candidates, {filled.empty_count:,} lattice points left empty "

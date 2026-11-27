@@ -143,6 +143,14 @@ def geometry_text(primitives: list, bodies: list, dimension: int, lattice: dict 
             lines.append(f"        rotation_axis: {_vector(lattice['rotation_axis'], 3)}")
         lines.append(f"        extent: {{lower: {_vector(lattice['lower'], dimension)}, upper: "
                      f"{_vector(lattice['upper'], dimension)}}}")
+        if "wall_lattice" in lattice:
+            wall_lattice = lattice["wall_lattice"]
+            parts = []
+            if "origin" in wall_lattice:
+                parts.append(f"origin: {_vector(wall_lattice['origin'], dimension)}")
+            if "rotation_degrees" in wall_lattice:
+                parts.append(f"rotation_degrees: {_number(wall_lattice['rotation_degrees'])}")
+            lines.append("        wall_lattice: {" + ", ".join(parts) + "}")
     return "\n".join(lines) + "\n" + extra
 
 
@@ -340,6 +348,7 @@ def main() -> int:
     write_round2(force)
     write_round3(force)
     write_round4(force)
+    write_round5(force)
     return 0
 
 
@@ -599,6 +608,75 @@ def write_round4(force: bool) -> None:
                                    "rotation_degrees": 0.0, **extent_2d},
                           analysis_rotation={"degrees": 30.0, "centre": (0.0, 0.0)}),
             library_2d), force)
+
+
+ROUND5_COMBINATIONS = {
+    # name suffix -> (the fluid lattice's rotation, the walls' lattice: None = the fluid's, else its rotation, what)
+    "rot30_all_smooth_lid": (30.0, None, "walls parallel + fluid parallel (the whole cavity turned: walls, lattice, lid)"),
+    "rot30_wall_parallel_fluid_cut_smooth_lid": (0.0, 30.0, "walls parallel (their lattice turned with the cavity) + "
+                                                            "fluid cut (the axis-aligned lattice, sigma >= dx / 2)"),
+    "rot30_wall_cut_fluid_parallel_smooth_lid": (30.0, 0.0, "walls cut (the axis-aligned lattice outside the walls) + "
+                                                            "fluid parallel (the lattice turned with the cavity)"),
+}
+
+
+def write_round5(force: bool) -> None:
+    """Round 5 of claude/general_geometry_report.md (第五轮（诊断）): the 30-degree cavity with the smooth lid, the wall
+    particles and the fluid particles each from the lattice turned with the cavity ("parallel": rows dx / 2, 3 dx / 2, ..
+    from every wall) or the axis-aligned one ("cut": the points the walls cut out), 250^2 and 500^2:
+        cavity_2d_n{250,500}_rot30_all_smooth_lid                    parallel + parallel
+        cavity_2d_n{250,500}_rot30_wall_parallel_fluid_cut_smooth_lid
+        cavity_2d_n{250,500}_rot30_wall_cut_fluid_parallel_smooth_lid
+    (cut + cut is round 4's cavity_2d_n{250,500}_rot30_walls_smooth_lid.) Both lattices have the spacing dx and the
+    origin at the cavity's centre; the walls' records (nearest point, mirror, body) come from the primitives as always.
+    And the uniform-lid axis-aligned 500^2 cavity translated by (dx/3, 0) against the lattice:
+        cavity_2d_n500_box_lattice_translated_x1of3"""
+    library_2d = "../../../materials/standard.yaml"
+    extent_2d = {"lower": (-0.75, -0.75), "upper": (0.75, 0.75)}
+    turn = rotation(30.0)
+    smooth_note = ("The lid's velocity_profile (round 4, (b)): v_w(x_c) = U f(s) t, f(s) = 16 s^2 (1 - s)^2, s from the\n"
+                   "upper-left corner over the side; Re 1000 with U = the largest lid speed.")
+    for resolution, half_width, h, radius in ((250, HALF_WIDTH_2D, 0.02, 0.002), (500, 0.501, 0.01, 0.001)):
+        lid = {"name": "lid", "velocity": turn @ np.array([1.0, 0.0, 0.0]),
+               "velocity_profile": {"kind": "quartic", "start": turn @ np.array([-half_width, half_width, 0.0]),
+                                    "length": 2.0 * half_width}}
+        for suffix, (fluid_degrees, wall_degrees, what) in ROUND5_COMBINATIONS.items():
+            lattice = {"fluid_material": "stick_water", "wall_material": "stick_wall",
+                       "rotation_degrees": fluid_degrees, **extent_2d}
+            if wall_degrees is not None:
+                lattice["wall_lattice"] = {"rotation_degrees": wall_degrees}
+            write(f"cavity_2d_n{resolution}_{suffix}", case_text(
+                f"GENERAL GEOMETRY round 5 (claude/general_geometry_report.md 第五轮（诊断）): the {resolution}^2 cavity "
+                f"(Re 1000)\nturned 30 degrees about its centre, the smooth lid; {what}.\n"
+                "lattice_fill.wall_lattice (DIAGNOSTIC): the walls' own lattice (same spacing dx, origin the centre).\n"
+                + smooth_note + "\n"
+                "analysis_rotation: the tools turn positions and velocities back by -30 degrees before the analysis.",
+                2, h, radius, 100.0, (0, 0, 0),
+                geometry_text(box_primitives(half_width, 2, turn), [{"name": "fixed"}, lid], 2, lattice=lattice,
+                              analysis_rotation={"degrees": 30.0, "centre": (0.0, 0.0)}),
+                library_2d), force)
+    spacing_500 = 0.002
+    along_x = ROUND4_TRANSLATIONS["x1of3"][0]
+    identity = np.eye(3)
+    write("cavity_2d_n500_box_lattice_translated_x1of3", case_text(
+        "GENERAL GEOMETRY round 5 (claude/general_geometry_report.md 第五轮（诊断）): the axis-aligned 500^2 cavity (the\n"
+        "box [-0.501, 0.501]^2 as four half-spaces, the lattice fill, the uniform lid) translated by (dx/3, 0) against\n"
+        f"the lattice: the lattice origin at ({-along_x * spacing_500:.17g}, 0) (round 4's 250^2 case at 500^2).",
+        2, 0.01, 0.001, 100.0, (0, 0, 0),
+        geometry_text(box_primitives(0.501, 2, identity), [{"name": "fixed"}, {"name": "lid", "velocity": (1.0, 0.0, 0.0)}],
+                      2, lattice={"fluid_material": "stick_water", "wall_material": "stick_wall",
+                                  "origin": (-along_x * spacing_500, 0.0), **extent_2d}),
+        library_2d), force)
+    # its (0, 0) partner from the lattice fill (the host check that the fill gives the OBJ particles of the 500^2
+    # main series, so that round 2's OBJ run is the (0, 0) result)
+    write("cavity_2d_n500_box_lattice", case_text(
+        "GENERAL GEOMETRY round 5: the axis-aligned 500^2 cavity (the box [-0.501, 0.501]^2 as four half-spaces, the\n"
+        "uniform lid), particles from the lattice fill (origin 0, spacing 0.002): the host check that the fill gives\n"
+        "the OBJ particles of cases/lid_driven_cavity_2d_n500.",
+        2, 0.01, 0.001, 100.0, (0, 0, 0),
+        geometry_text(box_primitives(0.501, 2, identity), [{"name": "fixed"}, {"name": "lid", "velocity": (1.0, 0.0, 0.0)}],
+                      2, lattice={"fluid_material": "stick_water", "wall_material": "stick_wall", **extent_2d}),
+        library_2d), force)
 
 
 def write_couette_sound_speed(ratio: int, speed_of_sound: float, force: bool) -> None:

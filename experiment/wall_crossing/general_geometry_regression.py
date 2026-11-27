@@ -57,6 +57,14 @@ COVERAGE_STATES = {
     # round 4: the smooth lid's build (spec const 153 = 1) on the 250^2 state
     "n250_smooth_lid": ("cases/general_geometry/cavity_2d_n250_box_half_spaces_smooth_lid/case.yaml",
                         STATES["n250"][1]),
+    # round 5: the two mixed lattices of the 30-degree cavity (lattice_fill.wall_lattice), box_run.py to t = 1 (a path
+    # starting with logs/ is relative to the repository root)
+    "n250_wall_parallel_fluid_cut": (
+        "cases/general_geometry/cavity_2d_n250_rot30_wall_parallel_fluid_cut_smooth_lid/case.yaml",
+        "logs/general_geometry/round5/regression/box_run/state_wall_parallel_fluid_cut/checkpoints/c0000033000.npz"),
+    "n250_wall_cut_fluid_parallel": (
+        "cases/general_geometry/cavity_2d_n250_rot30_wall_cut_fluid_parallel_smooth_lid/case.yaml",
+        "logs/general_geometry/round5/regression/box_run/state_wall_cut_fluid_parallel/checkpoints/c0000033000.npz"),
 }
 HALF_SPACE_CASES = {
     # label: (the general-path case, the box half-width, the kernel support h)
@@ -271,7 +279,7 @@ def coverage(arguments) -> int:
     out = OUT / "coverage"
     out.mkdir(parents=True, exist_ok=True)
     general_case, state = COVERAGE_STATES[arguments.label]
-    state_path = STATE_ROOT / state
+    state_path = (REPOSITORY_ROOT / state) if state.startswith("logs/") else (STATE_ROOT / state)
     reference_path = out / f"{arguments.label}_reference.npz"
     evaluate(REPOSITORY_ROOT, general_case, state_path, arguments.device, reference_path, fluid_inverse=True,
              split=False, fused_only=True)
