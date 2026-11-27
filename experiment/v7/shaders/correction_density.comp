@@ -257,7 +257,6 @@ void wall_crossing_wall_segment(uint self_particle_id, vec3 self_position, ivec3
             }
         }
     }
-    wall_crossing_flush_pair_counters();      // round 2: the general geometry's pair counters (spec const 145)
 }
 
 // wall_boundary crossing, the wall pairs of S of a particle near a wall, after the epilogue's store
@@ -319,7 +318,6 @@ void wall_crossing_wall_rate_segment(uint self_particle_id, vec3 self_position, 
             }
         }
     }
-    wall_crossing_flush_pair_counters();      // round 2: the general geometry's pair counters (spec const 145)
 }
 #endif
 

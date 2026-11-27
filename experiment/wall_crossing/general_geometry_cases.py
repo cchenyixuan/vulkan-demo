@@ -383,6 +383,62 @@ def write_round2(force: bool) -> None:
                                "rotation_degrees": 0.0, "lower": (-0.75, -0.75), "upper": (0.75, 0.75)},
                       analysis_rotation={"degrees": 30.0, "centre": (0.0, 0.0)}),
         library_2d), force)
+    # ---- section 6, timing: the 1000^2 cavity and the 3-D N = 100 cavity with the box as half-spaces (their OBJ
+    # particles), Taylor-Couette R1/h = 40 (crossing and the same particles with simple)
+    write("cavity_2d_n1000_box_half_spaces", case_text(
+        "GENERAL GEOMETRY (claude/general_geometry_report.md, round 2 section 6, timing): the 1000^2 cavity\n"
+        "(cases/lid_driven_cavity_2d_n1000_xi0p001_eps0p0025_crossing: its particles, numerics, materials) with the box\n"
+        "[-0.5005, 0.5005]^2 as four half-spaces (the general path).",
+        2, 0.005, 0.0005, 100.0, (0, 0, 0),
+        geometry_text(box_primitives(0.5005, 2, identity, lid_material=None), lid_bodies, 2),
+        library_2d, particles=("  particles:\n"
+                               "    - {file: ../../lid_driven_cavity_2d_n1000/domain.obj,   material: stick_water}\n"
+                               "    - {file: ../../lid_driven_cavity_2d_n1000/wall.obj,     material: stick_wall}\n"
+                               "    - {file: ../../lid_driven_cavity_2d_n1000/wall_top.obj, material: stick_lid}\n"),
+        frame="../../lid_driven_cavity_2d_n1000/frame.obj", pool_size="1203584"), force)
+    numerics_3d = NUMERICS_2D.replace("  defrag_cadence: 1000\n", "  defrag_cadence: 1000\n  defrag_order: prefix\n")
+    write("cavity3d_n100_box_half_spaces", case_text(
+        "GENERAL GEOMETRY (claude/general_geometry_report.md, round 2 section 6, timing): the 3-D N = 100 cavity of\n"
+        "cases/cavity3d_re1000_n100_hdx4_crossing (its particles, numerics, materials) with the box [-0.505, 0.505]^3\n"
+        "as six half-spaces (the general path).",
+        3, 0.04, 0.005, 100.0, (0, 0, 0),
+        geometry_text(box_primitives(0.505, 3, identity, lid_material=None),
+                      [{"name": "fixed"}, {"name": "lid", "velocity": (1.0, 0.0, 0.0)}], 3),
+        "../../cavity3d_re1000_n100/materials.yaml",
+        particles=("  particles:\n"
+                   "    - {file: ../../cavity3d_re1000_n100/domain.obj,   material: stick_water}\n"
+                   "    - {file: ../../cavity3d_re1000_n100/wall.obj,     material: stick_wall}\n"
+                   "    - {file: ../../cavity3d_re1000_n100/wall_top.obj, material: stick_lid}\n"),
+        frame="../../cavity3d_re1000_n100/frame.obj", max_per_voxel=128, max_incoming=32, pool_size="1938048",
+        numerics=numerics_3d), force)
+    settings = TAYLOR_COUETTE
+    inner, outer = settings["inner_radius"], settings["outer_radius"]
+    omega = settings["inner_speed"] / inner
+    ratio = 40
+    h = inner / ratio
+    spacing = h / settings["support_ratio"]
+    reach = outer + h + 2.0 * spacing
+    numerics = NUMERICS_2D.replace("  defrag_cadence: 1000\n", "  defrag_cadence: 2000\n")
+    primitives = [{"type": "circle", "name": "inner", "centre": (0.0, 0.0), "radius": inner, "fluid": "outside",
+                   "body": 1},
+                  {"type": "circle", "name": "outer", "centre": (0.0, 0.0), "radius": outer, "fluid": "inside"}]
+    bodies = [{"name": "fixed"}, {"name": "inner cylinder", "angular_velocity": (0.0, 0.0, omega), "centre": (0.0, 0.0)}]
+    # the CFL number 0.075 (dt = 0.075 h / c0 = 4.6875e-5): at 0.15 the start blows up at the inner cylinder (with round
+    # 1's code as well; round 2 section 6): nu dt / h^2 doubles with every refinement at a fixed c0, and the explicit
+    # viscous term (amplified at the walls by 1 + d / phi) sets the limit at Re = 20
+    text = case_text(
+        f"GENERAL GEOMETRY (claude/general_geometry_report.md, round 2 section 6, timing): taylor_couette_2d_r20 at\n"
+        f"R1 / h = {ratio} (h = {h:g} = 5 dx, dx = {spacing:g}) with the CFL number 0.075 (0.15 blows up at the start:\n"
+        f"a viscous time-step limit); the defrag cadence 2000 keeps cadence x dt <= 0.2.",
+        2, h, 0.5 * spacing, settings["speed_of_sound"], (0, 0, 0),
+        geometry_text(primitives, bodies, 2, lattice={"fluid_material": "couette_fluid", "wall_material": "couette_wall",
+                                                      "origin": (0.5 * spacing, 0.5 * spacing),
+                                                      "lower": (-reach, -reach), "upper": (reach, reach)}),
+        "../taylor_couette_2d_r20/materials.yaml", numerics=numerics)
+    if text.count("  cfl: 0.15\n") != 1:
+        raise ValueError("taylor_couette_2d_r40: expected one 'cfl: 0.15'")
+    write(f"taylor_couette_2d_r{ratio}", text.replace("  cfl: 0.15\n", "  cfl: 0.075\n"), force)
+    write_simple_couette(ratio, force)
     source = CASE_ROOT / "taylor_couette_2d_r10" / "case.yaml"
     directory = CASE_ROOT / "taylor_couette_2d_r10_cfl0p075"
     if force or not (directory / "case.yaml").exists():

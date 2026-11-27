@@ -404,31 +404,13 @@ void wall_crossing_primitive_distances(vec4 direction_word, vec4 point_radius, v
 // per step: [0] the wall pairs whose crossed primitive k* has phi < 0 (r_i on its solid side), [1] those with
 // phi < the distance floor (the coefficient 1 + d / floor: the floor binds), [2] the largest coefficient 1 + d / max(phi,
 // floor) (floatBitsToUint, atomicMax: positive floats order as their bits), [3] the pairs counted. The host reads and
-// zeroes them (simulator_v7.readback_wall_crossing_pair_counters).
+// zeroes them (simulator_v7.readback_wall_crossing_pair_counters). Atomics per pair (a diagnostic): module-scope counters
+// in private variables raised the box path's near-wall registers from 56 to 64 although the box never runs them.
 layout(constant_id = 145) const uint WALL_CROSSING_PAIR_COUNTERS = 0u;
 const bool WALL_CROSSING_COUNT_PAIRS = WALL_CROSSING_GENERAL_GEOMETRY && (WALL_CROSSING_PAIR_COUNTERS != 0u);
 layout(std430, set = 3, binding = 13) buffer WallCrossingPairCounterBuffer {
     uint wall_crossing_pair_counter_words[4];
 };
-uint  wall_crossing_solid_side_pairs = 0u;
-uint  wall_crossing_floor_pairs      = 0u;
-uint  wall_crossing_counted_pairs    = 0u;
-float wall_crossing_largest_factor   = 0.0;
-
-// the invocation's counts into the counter buffer (the fused pass, once per particle near a wall)
-void wall_crossing_flush_pair_counters() {
-    if (!WALL_CROSSING_COUNT_PAIRS) return;
-    if (wall_crossing_solid_side_pairs != 0u) atomicAdd(wall_crossing_pair_counter_words[0], wall_crossing_solid_side_pairs);
-    if (wall_crossing_floor_pairs != 0u) atomicAdd(wall_crossing_pair_counter_words[1], wall_crossing_floor_pairs);
-    if (wall_crossing_counted_pairs != 0u) {
-        atomicMax(wall_crossing_pair_counter_words[2], floatBitsToUint(wall_crossing_largest_factor));
-        atomicAdd(wall_crossing_pair_counter_words[3], wall_crossing_counted_pairs);
-    }
-    wall_crossing_solid_side_pairs = 0u;
-    wall_crossing_floor_pairs      = 0u;
-    wall_crossing_counted_pairs    = 0u;
-    wall_crossing_largest_factor   = 0.0;
-}
 
 // the general geometry's pair geometry (see the section comment; round 2, section 2): for every primitive k of j,
 // phi_k and d_k (wall_crossing_primitive_distances) and the selection parameter s_k = phi^_k / (phi^_k + d_k),
@@ -483,10 +465,10 @@ void wall_crossing_general_pair_geometry(vec3 fluid_position, vec3 wall_position
     depth_ratio = crossed_depth / max(crossed_phi, WALL_CROSSING_DISTANCE_FLOOR);
     wall_velocity_body = (floatBitsToUint(direction_word.w) >> WALL_CROSSING_PRIMITIVE_BODY_SHIFT) & 127u;
     if (WALL_CROSSING_COUNT_PAIRS) {
-        wall_crossing_counted_pairs++;
-        if (crossed_phi < 0.0) wall_crossing_solid_side_pairs++;
-        if (crossed_phi < WALL_CROSSING_DISTANCE_FLOOR) wall_crossing_floor_pairs++;
-        wall_crossing_largest_factor = max(wall_crossing_largest_factor, 1.0 + depth_ratio);
+        atomicAdd(wall_crossing_pair_counter_words[3], 1u);
+        if (crossed_phi < 0.0) atomicAdd(wall_crossing_pair_counter_words[0], 1u);
+        if (crossed_phi < WALL_CROSSING_DISTANCE_FLOOR) atomicAdd(wall_crossing_pair_counter_words[1], 1u);
+        atomicMax(wall_crossing_pair_counter_words[2], floatBitsToUint(1.0 + depth_ratio));
     }
 }
 
@@ -591,7 +573,14 @@ vec3 wall_crossing_body_velocity(uint body_id, vec3 position) {
     }
 #endif
     vec3 arm = position - wall_bodies[5u * body_id + 2u].xyz;
-    return wall_bodies[5u * body_id].xyz + cross(wall_bodies[5u * body_id + 1u].xyz, arm);
+    vec3 angular_velocity = wall_bodies[5u * body_id + 1u].xyz;
+    if (WALL_CROSSING_GENERAL_GEOMETRY && DIMENSION == 2u) {
+        // round 2 section 6: a 2-D body turns about z (the host refuses anything else), the arm lies in the plane;
+        // the zero terms are left out (exactly)
+        angular_velocity.xy = vec2(0.0);
+        arm.z = 0.0;
+    }
+    return wall_bodies[5u * body_id].xyz + cross(angular_velocity, arm);
 }
 
 vec3 wall_crossing_body_acceleration(uint body_id, vec3 position) {
@@ -602,7 +591,13 @@ vec3 wall_crossing_body_acceleration(uint body_id, vec3 position) {
 #endif
     vec3 arm = position - wall_bodies[5u * body_id + 2u].xyz;
     vec3 angular_velocity = wall_bodies[5u * body_id + 1u].xyz;
-    return wall_bodies[5u * body_id + 3u].xyz + cross(wall_bodies[5u * body_id + 4u].xyz, arm)
+    vec3 angular_acceleration = wall_bodies[5u * body_id + 4u].xyz;
+    if (WALL_CROSSING_GENERAL_GEOMETRY && DIMENSION == 2u) {
+        angular_velocity.xy = vec2(0.0);           // round 2 section 6, as in wall_crossing_body_velocity
+        angular_acceleration.xy = vec2(0.0);
+        arm.z = 0.0;
+    }
+    return wall_bodies[5u * body_id + 3u].xyz + cross(angular_acceleration, arm)
          + cross(angular_velocity, cross(angular_velocity, arm));
 }
 

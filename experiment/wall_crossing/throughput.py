@@ -35,10 +35,19 @@ from experiment.wall_crossing.run_log import LOG_ROOT, LoggedRun     # noqa: E40
 
 
 def parse_entry(text: str) -> tuple:
-    label, _, case = text.partition("=")
+    """LABEL=CASE or LABEL=CASE@VAR=VALUE[,VAR=VALUE...] (general geometry round 2: an entry's own environment, e.g.
+    a V7_ switch, so that variants of one case interleave in the same rounds)."""
+    label, _, rest = text.partition("=")
+    case, _, extra = rest.partition("@")
     if not label or not case:
-        raise argparse.ArgumentTypeError(f"entry {text!r}: expected LABEL=CASE")
-    return label, case
+        raise argparse.ArgumentTypeError(f"entry {text!r}: expected LABEL=CASE[@VAR=VALUE,...]")
+    variables = {}
+    for item in filter(None, extra.split(",")):
+        name, separator, value = item.partition("=")
+        if not separator:
+            raise argparse.ArgumentTypeError(f"entry {text!r}: {item!r} is not VAR=VALUE")
+        variables[name] = value
+    return label, case, variables
 
 
 def main() -> int:
@@ -60,15 +69,16 @@ def main() -> int:
                        "uuids": arguments.uuid, "max_steps": arguments.max_steps, "warmup": arguments.warmup,
                        "wall_boundary": None, "steps_per_second_trials": [], "drifts": [], "verdicts": [],
                        "run_ids": []}
-               for label, case in arguments.entry}
-    for label, case in arguments.entry:
+               for label, case, _ in arguments.entry}
+    for label, case, variables in arguments.entry:
+        results[label]["environment"] = variables
         numerics = yaml.safe_load((REPOSITORY_ROOT / case).read_text(encoding="utf-8")).get("numerics", {})
         crossing = numerics.get("wall_crossing") or {}
         results[label]["wall_boundary"] = numerics.get("wall_boundary", "simple") + (
             f" ({crossing.get('continuity', 'extrapolate')})" if numerics.get("wall_boundary") == "crossing" else "")
 
     for round_index in range(arguments.rounds):
-        for label, case in arguments.entry:
+        for label, case, variables in arguments.entry:
             command = [sys.executable, "experiment/v7/_run_v7_chain_bench.py", "--case", case, "--weights",
                        ",".join(["1"] * slabs), "--device-map", arguments.device_map, "--max-steps",
                        str(arguments.max_steps), "--warmup", str(arguments.warmup)]
@@ -77,8 +87,8 @@ def main() -> int:
                            command=" ".join(command[1:])) as run:
                 run.extra["label"] = f"{label} K={slabs} round {round_index}"
                 with open(log_path, "w", encoding="utf-8", newline="\n") as log:
-                    exit_code = subprocess.call(command, cwd=REPOSITORY_ROOT, env=environment, stdout=log,
-                                                stderr=subprocess.STDOUT)
+                    exit_code = subprocess.call(command, cwd=REPOSITORY_ROOT, env={**environment, **variables},
+                                                stdout=log, stderr=subprocess.STDOUT)
                 text = log_path.read_text(encoding="utf-8", errors="replace")
                 steady = re.search(r"STEADY \(post-warmup \d+\): \d+ steps in [\d.]+s = ([\d.]+) fps", text)
                 drift = re.search(r"drift=(-?\d+)", text)

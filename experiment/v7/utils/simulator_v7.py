@@ -2642,6 +2642,15 @@ class SphSimulatorV7:
         WALL_CROSSING_WALL_RATE_LOOP_BY_DIMENSION, V7_WALL_CROSSING_WALL_RATE_LOOP)."""
         if _WALL_RATE_LOOP != "auto":
             return _WALL_RATE_LOOP
+        # general geometry round 2 (section 6): a slab with a cylinder or a sphere takes the wall pairs of S after the
+        # store (the curved pair geometry in the combined loop held 71 registers and cost Taylor-Couette R1/h = 20 / 40
+        # 20 % / 41 % of the step; after the store 56 registers, results bit-identical); half-spaces only keep the
+        # dimension's default (after the store was +4.6 % at 250^2 but -5.7 % at 1000^2)
+        settings = self.case.numerics.wall_crossing
+        if getattr(settings, "general_geometry", False):
+            kinds, _ = self._wall_crossing_geometry_usage()
+            if kinds & 0b110:
+                return "after_store"
         return WALL_CROSSING_WALL_RATE_LOOP_BY_DIMENSION[int(self.case.physics.dimension)]
 
     def _wall_crossing_items(self) -> tuple:
