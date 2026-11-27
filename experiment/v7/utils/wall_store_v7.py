@@ -272,21 +272,37 @@ def build_general_wall_source(geometry, positions: np.ndarray, material_groups: 
     counts = np.array([len(items) for items in plane_lists], dtype=np.int64)
     if (counts == 0).any():
         raise ValueError("general geometry: a wall particle lies outside no primitive")
-    # the record's body (a_w at x_j, and v_w at x_c through the copies below): the body of the surface x_j lies on;
-    # where surfaces of different bodies meet (x_j on their junction: a cavity's lid corner), the lowest body id, so
-    # the lid corner walls of a cavity written as half-spaces are the fixed walls' as in the box cases' wall files
+    # the record's body B_j (a_w at x_j, and v_w at x_c through the copies below; round 2 of the report, section 4):
+    # the body of the surface x_j lies on; where surfaces of different bodies meet (x_j on their edge or corner: a
+    # cavity's lid corner), the body at rest among them (V = 0 and omega = 0; several at rest: the first, they agree),
+    # else the one with the smallest speed at x_j; two equally slow ones: undecided (a geometry check error). On a box
+    # this is the box cases' wall files: a cavity's lid corner walls are the fixed walls'.
     body_ids = np.zeros(positions.shape[0], dtype=np.uint32)
     junction = np.zeros(positions.shape[0], dtype=bool)
+    junction_detail = {"at_rest": 0, "slowest": 0, "undecided": 0, "rule": geometry.junction_rule}
     for row, surfaces in enumerate(mirror_result.surfaces):
         if surfaces:
             first = int(surfaces[0])
-            bodies_here = {int(geometry.primitives[int(surface)].body) for surface in surfaces}
-            body_ids[row] = min(bodies_here)
-            junction[row] = len(bodies_here) > 1
+            bodies_here = sorted({int(geometry.primitives[int(surface)].body) for surface in surfaces})
+            body_ids[row] = bodies_here[0]
+            if len(bodies_here) > 1:
+                junction[row] = True
+                at_rest = [body for body in bodies_here if geometry.bodies[body].at_rest]
+                if at_rest:
+                    body_ids[row] = at_rest[0]
+                    junction_detail["at_rest"] += 1
+                else:
+                    speeds = np.linalg.norm(geometry_module.body_velocity(
+                        geometry, np.asarray(bodies_here), np.repeat(mirror_result.nearest[row:row + 1],
+                                                                     len(bodies_here), axis=0)), axis=1)
+                    slowest = float(speeds.min())
+                    ties = np.flatnonzero(speeds <= slowest + 1e-12 * max(1.0, slowest))
+                    body_ids[row] = bodies_here[int(ties[0])]
+                    junction_detail["undecided" if ties.size > 1 else "slowest"] += 1
             if wall_material_by_primitive and first in wall_material_by_primitive:
                 material_groups[row] = wall_material_by_primitive[first]
     check = geometry_module.geometry_check(geometry, h, fluid_positions, mirror_result, wall64, counts,
-                                           junction=junction)
+                                           junction=junction, junction_detail=junction_detail)
     if (counts > WALL_STORE_PLANES_PER_PARTICLE).any():
         check.errors.append(f"{int((counts > WALL_STORE_PLANES_PER_PARTICLE).sum()):,} wall particle(s) lie outside "
                             f"more than {WALL_STORE_PLANES_PER_PARTICLE} primitives (the record holds three)")
@@ -305,9 +321,13 @@ def build_general_wall_source(geometry, positions: np.ndarray, material_groups: 
     # a wall whose primitive has another body points at a copy of that primitive carrying the record's body (the same
     # surface, appended to the primitive table; the ids keep their order, so s*, n_c and ties are unchanged). Only
     # junction walls get copies (a cavity's lid corner walls: the lid with the fixed walls' body).
+    # With junction_rule crossed (round 1's brief, kept for the comparison of round 2 section 4) no copies: v_w of the
+    # crossed primitive's own body.
     copies = {}
     for row, items in enumerate(plane_lists):
         body = int(body_ids[row])
+        if geometry.junction_rule == "crossed":
+            break
         for slot, primitive_id in enumerate(items):
             if int(geometry.primitives[int(primitive_id)].body) != body:
                 key = (int(primitive_id), body)

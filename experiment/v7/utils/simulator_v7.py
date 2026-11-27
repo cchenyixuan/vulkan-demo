@@ -194,6 +194,8 @@ _WALL_CROSSING_FORCE_FACTORED = _default_switch("V7_WALL_CROSSING_FORCE_FACTORED
 if _LEAN_SELECTED and "zero_z" in _LEAN_SELECTED and not _WALL_CROSSING_ZERO_Z:
     raise ValueError("V7_FLUID_SEGMENT_ZERO_Z=1 with V7_WALL_CROSSING_ZERO_Z=0: one says on, the other off")
 # None = "auto" (the rule, SphSimulatorV7._near_wall_lanes); else the k asked for
+# round 2 (general geometry): the fused pass's pair counters (spec const 145), on unless V7_WALL_CROSSING_PAIR_COUNTERS=0
+_WALL_CROSSING_PAIR_COUNTERS = os.environ.get("V7_WALL_CROSSING_PAIR_COUNTERS", "1") != "0"
 _WALL_CROSSING_NEAR_WALL_LANES_SETTING = os.environ.get("V7_WALL_CROSSING_NEAR_WALL_LANES", "auto")
 if _WALL_CROSSING_NEAR_WALL_LANES_SETTING == "auto":
     _WALL_CROSSING_NEAR_WALL_LANES_EXPLICIT = None
@@ -1789,6 +1791,9 @@ class SphSimulatorV7:
                 # fused pass when spec const 130 is on. Zero (no term) until the first update; 16 bytes that
                 # nothing reads with the constraint off.
                 _BufferSpec("volume_constraint_state", 0, 15, 16, BSU | TRANSFER),
+                # round 2 (general geometry): the fused pass's pair counters (wall_boundary.glsl, spec const 145): 4 uint,
+                # zeroed at the start and by readback_wall_crossing_pair_counters; nothing writes them on a box slab
+                _BufferSpec("wall_crossing_pair_counters", 3, 13, 16, BSU | TRANSFER),
             ] + [_BufferSpec(name, 1, binding, len(wall_payloads[name]), BSU | TRANSFER)
                  for binding, name in ((9, "wall_store_near_wall_voxel_flag"), (10, "wall_store_voxel_offset"),
                                        (11, "wall_store_particles"), (12, "wall_store_planes"),
@@ -2464,6 +2469,9 @@ class SphSimulatorV7:
             # it had (143 = 0 by the shader's default: the box's own code path).
             if getattr(settings, "general_geometry", False):
                 wall_crossing_entries += [(143, 'I', 1), (144, 'f', float(settings.condition_limit()))]
+                # round 2 (report, round 2 section 2): 145 = the fused pass's pair counters (diagnostic,
+                # V7_WALL_CROSSING_PAIR_COUNTERS=0 turns them off)
+                wall_crossing_entries += [(145, 'I', 1 if _WALL_CROSSING_PAIR_COUNTERS else 0)]
         return [
             (0,  'f', p.smoothing_length),
             (1,  'f', p.speed_of_sound),
@@ -4679,6 +4687,20 @@ class SphSimulatorV7:
         fields = struct.unpack("<I f " + "I " * 38, payload)
         return {name: fields[index]
                 for index, name in enumerate(_GLOBAL_STATUS_FIELD_NAMES)}
+
+    def readback_wall_crossing_pair_counters(self, reset: bool = True) -> dict:
+        """Round 2 (general geometry, spec const 145): the fused pass's pair counters since the last reset - the wall
+        pairs whose crossed primitive has phi < 0 (the fluid particle on its solid side), those with phi below the
+        distance floor (the floor binds the coefficient), the largest coefficient 1 + d / max(phi, floor), the pairs
+        counted. Synchronous; call with the frames drained. reset: zero them after the read."""
+        buffer = self.buffers.get("wall_crossing_pair_counters")
+        if buffer is None:
+            return {}
+        words = struct.unpack("<4I", self._readback_buffer(buffer)[:16])
+        if reset:
+            self._zero_buffer(buffer)
+        return {"solid_side_pairs": words[0], "floor_pairs": words[1],
+                "largest_factor": struct.unpack("<f", struct.pack("<I", words[2]))[0], "pairs": words[3]}
 
     def readback_pool_health(self) -> dict:
         """PoolHealthBuffer (set 3 binding 1) = 4 uint = 16 B. atomicMax

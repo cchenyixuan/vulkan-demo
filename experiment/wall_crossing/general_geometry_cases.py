@@ -333,7 +333,69 @@ def main() -> int:
     write_simple_couette(20, force)
     # ---- 4.5, the Mach test: R1/h = 20 with c0 = 40 (dt halves)
     write_couette_sound_speed(20, 40.0, force)
+    write_round2(force)
     return 0
+
+
+def write_round2(force: bool) -> None:
+    """Round 2 of claude/general_geometry_report.md:
+      cavity_2d_n250_box_half_spaces_crossed   section 4: the 250^2 half-space box with junction_rule crossed (v_w of the
+                                               crossed primitive's body: the lid corner walls move with the lid)
+      cavity_2d_n500_box_half_spaces(_crossed) the same at 500^2 (the particles of cases/lid_driven_cavity_2d_n500, the
+                                               numerics of ..._n500_xi0p001_eps0p0025_crossing; box [-0.501, 0.501]^2)
+      cavity_2d_n500_rot30_walls               section 5: only the walls turned 30 degrees, 500^2 lattice
+      taylor_couette_2d_r10_cfl0p075           section 7: R1/h = 10 with the CFL number halved (dt halves, c0 kept)"""
+    library_2d = "../../../materials/standard.yaml"
+    identity = np.eye(3)
+    lid_bodies = [{"name": "fixed"}, {"name": "lid", "velocity": (1.0, 0.0, 0.0)}]
+    crossed = "      junction_rule: crossed\n"
+    for resolution, half_width, h, radius, pool in ((250, HALF_WIDTH_2D, 0.02, 0.002, "85760"),
+                                                   (500, 0.501, 0.01, 0.001, "314624")):
+        particles = ("  particles:\n"
+                     f"    - {{file: ../../lid_driven_cavity_2d_n{resolution}/domain.obj,   material: stick_water}}\n"
+                     f"    - {{file: ../../lid_driven_cavity_2d_n{resolution}/wall.obj,     material: stick_wall}}\n"
+                     f"    - {{file: ../../lid_driven_cavity_2d_n{resolution}/wall_top.obj, material: stick_lid}}\n")
+        for suffix, extra, what in (("", "", "junction_rule stationary (the default: the lid corner walls are the fixed "
+                                              "walls', as in the box)"),
+                                    ("_crossed", crossed, "junction_rule crossed (round 1's brief: v_w of the crossed "
+                                                          "primitive's body; the lid corner walls move with the lid)")):
+            name = f"cavity_2d_n{resolution}_box_half_spaces{suffix}"
+            if resolution == 250 and not suffix:
+                continue                                    # round 1's case
+            write(name, case_text(
+                f"GENERAL GEOMETRY (claude/general_geometry_report.md, round 2 section 4): the {resolution}^2 cavity\n"
+                f"(cases/lid_driven_cavity_2d_n{resolution}_xi0p001_eps0p0025_crossing: its particles, numerics,\n"
+                f"materials) with the box [-{half_width:g}, {half_width:g}]^2 as four half-spaces, {what}.",
+                2, h, radius, 100.0, (0, 0, 0),
+                geometry_text(box_primitives(half_width, 2, identity, lid_material=None), lid_bodies, 2, extra=extra),
+                library_2d, particles=particles, frame=f"../../lid_driven_cavity_2d_n{resolution}/frame.obj",
+                pool_size=pool), force)
+    turn = rotation(30.0)
+    turned_bodies = [{"name": "fixed"}, {"name": "lid", "velocity": turn @ np.array([1.0, 0.0, 0.0])}]
+    write("cavity_2d_n500_rot30_walls", case_text(
+        "GENERAL GEOMETRY (claude/general_geometry_report.md, round 2 section 5): the 500^2 cavity (Re 1000, the main\n"
+        "series' numerics) with only the walls and the lid velocity turned 30 degrees about the centre; the lattice\n"
+        "(dx 0.002) stays axis-aligned and is cut by the walls.\n"
+        "analysis_rotation: the tools turn positions and velocities back by -30 degrees before the analysis.",
+        2, 0.01, 0.001, 100.0, (0, 0, 0),
+        geometry_text(box_primitives(0.501, 2, turn), turned_bodies, 2,
+                      lattice={"fluid_material": "stick_water", "wall_material": "stick_wall",
+                               "rotation_degrees": 0.0, "lower": (-0.75, -0.75), "upper": (0.75, 0.75)},
+                      analysis_rotation={"degrees": 30.0, "centre": (0.0, 0.0)}),
+        library_2d), force)
+    source = CASE_ROOT / "taylor_couette_2d_r10" / "case.yaml"
+    directory = CASE_ROOT / "taylor_couette_2d_r10_cfl0p075"
+    if force or not (directory / "case.yaml").exists():
+        text = source.read_text(encoding="utf-8")
+        if text.count("  cfl: 0.15\n") != 1:
+            raise ValueError(f"{source}: expected one 'cfl: 0.15'")
+        text = (text.replace("  cfl: 0.15\n", "  cfl: 0.075\n")
+                .replace("schema_version: 2\n\n", "schema_version: 2\n\n# ROUND 2, section 7: taylor_couette_2d_r10 with "
+                                                  "the CFL number halved (dt halves, c0 kept).\n", 1)
+                .replace("material_library: materials.yaml", "material_library: ../taylor_couette_2d_r10/materials.yaml"))
+        directory.mkdir(parents=True, exist_ok=True)
+        (directory / "case.yaml").write_text(text, encoding="utf-8", newline="\n")
+        print(f"[general_geometry_cases] wrote {(directory / 'case.yaml').relative_to(REPOSITORY_ROOT)}")
 
 
 def write_couette_sound_speed(ratio: int, speed_of_sound: float, force: bool) -> None:

@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import csv
 import json
+import os
 import pathlib
 import re
 import sys
@@ -25,7 +26,7 @@ import numpy as np
 REPOSITORY_ROOT = pathlib.Path(__file__).resolve().parents[2]
 ROOT = REPOSITORY_ROOT / "logs" / "general_geometry" / "hydrostatic"
 EARLIER = REPOSITORY_ROOT / "logs" / "wall_crossing" / "hydrostatic" / "2d_n250_gy_crossing"
-FIGURES = REPOSITORY_ROOT / "claude" / "general_geometry"
+FIGURES = REPOSITORY_ROOT / "claude" / "general_geometry" / os.environ.get("GENERAL_GEOMETRY_OUTPUT", "")   # round2: round 2
 TABLES = FIGURES / "tables"
 RUNS = (("box_gy", "盒子（原路径，本代码）"), ("circle_bw", "圆形"), ("square30", "倾斜 30° 的正方形"),
         ("hexagon_bw", "正六边形"), ("triangle", "正三角形"),

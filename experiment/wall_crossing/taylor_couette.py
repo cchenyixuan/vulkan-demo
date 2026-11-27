@@ -29,6 +29,7 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import os
 import math
 import pathlib
 import sys
@@ -43,7 +44,7 @@ if str(REPOSITORY_ROOT) not in sys.path:
 from experiment.wall_crossing.run_log import LOG_ROOT, LoggedRun                                      # noqa: E402
 
 OUT_ROOT = REPOSITORY_ROOT / "logs" / "general_geometry" / "taylor_couette"
-FIGURES = REPOSITORY_ROOT / "claude" / "general_geometry"
+FIGURES = REPOSITORY_ROOT / "claude" / "general_geometry" / os.environ.get("GENERAL_GEOMETRY_OUTPUT", "")   # round2: round 2
 TABLES = FIGURES / "tables"
 INNER, OUTER, INNER_SPEED = 0.5, 1.0, 1.0
 REFERENCE_RADIUS = 0.75

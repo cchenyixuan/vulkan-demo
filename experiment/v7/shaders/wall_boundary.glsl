@@ -225,10 +225,12 @@ const bool WALL_CROSSING_WALL_RATE_AFTER_STORE = WALL_CROSSING_WALL_RATE_LOOP ==
 // (a box's plane table, w = 0, reads as half-spaces of body 0). A wall record's plane ids are the primitives it lies
 // outside of; its mirror displacement r_j - r_j' comes from its nearest boundary point x_j (r_j' = 2 x_j - r_j, or the
 // nearest-point fallback r_j' = x_j), computed by the host; its body id is the body of the surface x_j lies on.
-// Per pair (wall_crossing_general_pair_geometry): s_k where the segment r_i -> r_j leaves Omega_k for every primitive k
-// of j, s* = min_k s_k, the normal n_c into the fluid at x_c = r_i + s* (r_j - r_i), L_n = |(r_j - r_i) . n_c|,
-// phi_e = s* L_n, d_e = (1 - s*) L_n, depth ratio d_e / max(phi_e, floor) (on a half-space d / max(phi, floor), the
-// box's); v_w of the body of k* at x_c; a_w of the record's body at x_j = r_j - (r_j - r_j') / 2.
+// Per pair (wall_crossing_general_pair_geometry; round 2 of the report, section 2): phi_k, d_k of every primitive k
+// of j (wall_crossing_primitive_distances), k* = argmin of phi^_k / (phi^_k + d_k) with phi^_k = max(phi_k, floor),
+// depth ratio d_k* / max(phi_k*, floor) with k*'s unclamped phi and d (on a half-space the box's d / max(phi, floor)),
+// x_c = r_i + s* (r_j - r_i) with the clamped s*, n_c = k*'s normal at x_c; v_w of the body of k* at x_c (the host
+// points a junction wall's primitive ids at copies that carry the record's body); a_w of the record's body at
+// x_j = r_j - (r_j - r_j') / 2.
 layout(constant_id = 143) const uint WALL_CROSSING_GEOMETRY = 0u;
 const bool WALL_CROSSING_GENERAL_GEOMETRY = (WALL_CROSSING_GEOMETRY == 1u);
 // spec const 144 (general geometry only): the gradient guard. Between the segments the fused pass estimates the
@@ -289,36 +291,134 @@ vec3 wall_crossing_primitive_normal(vec4 direction_word, vec4 point_radius, vec3
     if ((word & WALL_CROSSING_PRIMITIVE_KIND_MASK) == WALL_CROSSING_PRIMITIVE_CYLINDER) {
         radial -= dot(radial, direction_word.xyz) * direction_word.xyz;
     }
-    radial = normalize(radial);
+    radial *= inversesqrt(max(dot(radial, radial), 1e-30));       // (a point on the axis gives 0, not NaN)
     return ((word & WALL_CROSSING_PRIMITIVE_OUTSIDE_BIT) != 0u) ? radial : -radial;
 }
 
-// the general geometry's pair geometry (see the section comment): the crossed normal n_c, the depth ratio, and where
-// and of which body the wall velocity is taken (x_c, the body of k*)
+// Round 2 (claude/general_geometry_report.md, round 2 section 2): phi_k and d_k of one primitive k of the wall j for
+// the segment r_i -> r_j (segment = r_j - r_i):
+//   half-space: phi = n . (r_i - p), d = n . (p - r_j)  (the box's phi and d);
+//   cylinder / sphere, r_i on the fluid side and the segment leaving the fluid side within [0, 1] (a real root): s_k
+//     as in wall_crossing_primitive_exit, L_n = |(r_j - r_i) . n(x_k)| at x_k = r_i + s_k (r_j - r_i),
+//     phi = s_k L_n, d = (1 - s_k) L_n;
+//   cylinder / sphere otherwise (r_i already on the solid side, or no root in [0, 1]): phi = sigma_k(r_i) (negative
+//     on the solid side), d = -sigma_k(r_j) (> 0 for a wall outside k).
+// sigma_k(x) = R - |w| with the fluid inside, |w| - R with the fluid outside (w: x - centre, the part perpendicular to
+// the axis for a cylinder).
+void wall_crossing_primitive_distances(vec4 direction_word, vec4 point_radius, vec3 fluid_position, vec3 segment,
+                                       out float phi, out float depth) {
+    uint word = floatBitsToUint(direction_word.w);
+    if ((word & WALL_CROSSING_PRIMITIVE_KIND_MASK) == WALL_CROSSING_PRIMITIVE_HALF_SPACE) {
+        phi   = dot(direction_word.xyz, fluid_position - point_radius.xyz);
+        depth = dot(direction_word.xyz, point_radius.xyz - (fluid_position + segment));
+        return;
+    }
+    vec3 relative = fluid_position - point_radius.xyz;
+    vec3 along = segment;
+    if ((word & WALL_CROSSING_PRIMITIVE_KIND_MASK) == WALL_CROSSING_PRIMITIVE_CYLINDER) {
+        relative -= dot(relative, direction_word.xyz) * direction_word.xyz;
+        along    -= dot(along, direction_word.xyz) * direction_word.xyz;
+    }
+    float radius    = point_radius.w;
+    float quadratic = dot(along, along);
+    float linear    = dot(relative, along);
+    float constant  = dot(relative, relative) - radius * radius;
+    float discriminant = linear * linear - quadratic * constant;
+    float root      = sqrt(max(discriminant, 0.0));
+    bool  fluid_outside = (word & WALL_CROSSING_PRIMITIVE_OUTSIDE_BIT) != 0u;
+    float side      = fluid_outside ? 1.0 : -1.0;               // sigma = side (|w| - R)
+    float crossing  = 2.0;                                      // > 1: no crossing in [0, 1]
+    if (!fluid_outside) {
+        if (constant < 0.0) {                                   // r_i inside: the exit root, always real
+            crossing = (linear >= 0.0) ? (-constant / (linear + root)) : ((root - linear) / quadratic);
+        }
+    } else if (constant > 0.0 && linear < 0.0 && discriminant >= 0.0) {
+        crossing = constant / (root - linear);                  // r_i outside: the entry (smaller) root
+    }
+    if (crossing <= 1.0) {
+        vec3 radial = relative + crossing * along;              // x_k - centre, perpendicular to the axis
+        float normal_length = abs(dot(along, radial)) * inversesqrt(max(dot(radial, radial), 1e-30));   // L_n
+        phi   = crossing * normal_length;
+        depth = (1.0 - crossing) * normal_length;
+        return;
+    }
+    vec3 wall_relative = relative + along;                      // r_j - centre, perpendicular to the axis
+    phi   = side * (length(relative) - radius);                 // sigma_k(r_i)
+    depth = -side * (length(wall_relative) - radius);           // -sigma_k(r_j)
+}
+
+// Round 2, section 2: the pair counters of the general geometry (spec const 145 = 1; diagnostic). The fused pass adds
+// per step: [0] the wall pairs whose crossed primitive k* has phi < 0 (r_i on its solid side), [1] those with
+// phi < the distance floor (the coefficient 1 + d / floor: the floor binds), [2] the largest coefficient 1 + d / max(phi,
+// floor) (floatBitsToUint, atomicMax: positive floats order as their bits), [3] the pairs counted. The host reads and
+// zeroes them (simulator_v7.readback_wall_crossing_pair_counters).
+layout(constant_id = 145) const uint WALL_CROSSING_PAIR_COUNTERS = 0u;
+const bool WALL_CROSSING_COUNT_PAIRS = WALL_CROSSING_GENERAL_GEOMETRY && (WALL_CROSSING_PAIR_COUNTERS != 0u);
+layout(std430, set = 3, binding = 13) buffer WallCrossingPairCounterBuffer {
+    uint wall_crossing_pair_counter_words[4];
+};
+uint  wall_crossing_solid_side_pairs = 0u;
+uint  wall_crossing_floor_pairs      = 0u;
+uint  wall_crossing_counted_pairs    = 0u;
+float wall_crossing_largest_factor   = 0.0;
+
+// the invocation's counts into the counter buffer (the fused pass, once per particle near a wall)
+void wall_crossing_flush_pair_counters() {
+    if (!WALL_CROSSING_COUNT_PAIRS) return;
+    if (wall_crossing_solid_side_pairs != 0u) atomicAdd(wall_crossing_pair_counter_words[0], wall_crossing_solid_side_pairs);
+    if (wall_crossing_floor_pairs != 0u) atomicAdd(wall_crossing_pair_counter_words[1], wall_crossing_floor_pairs);
+    if (wall_crossing_counted_pairs != 0u) {
+        atomicMax(wall_crossing_pair_counter_words[2], floatBitsToUint(wall_crossing_largest_factor));
+        atomicAdd(wall_crossing_pair_counter_words[3], wall_crossing_counted_pairs);
+    }
+    wall_crossing_solid_side_pairs = 0u;
+    wall_crossing_floor_pairs      = 0u;
+    wall_crossing_counted_pairs    = 0u;
+    wall_crossing_largest_factor   = 0.0;
+}
+
+// the general geometry's pair geometry (see the section comment; round 2, section 2): for every primitive k of j,
+// phi_k and d_k (wall_crossing_primitive_distances) and the selection parameter s_k = phi^_k / (phi^_k + d_k),
+// phi^_k = max(phi_k, floor), d_k taken >= 0; k* = the smallest s_k (the first on a tie), s* = its s_k. The coefficient
+// takes k*'s unclamped phi and d: depth ratio = d / max(phi, floor) (on a half-space the box's formula, word for word;
+// at most h / floor). x_c = r_i + s* (r_j - r_i) with the clamped s*; n_c = k*'s normal at x_c; v_w of k*'s body at x_c.
 void wall_crossing_general_pair_geometry(vec3 fluid_position, vec3 wall_position, uint plane_ids,
                                          out vec3 crossed_wall_normal, out float depth_ratio,
                                          out vec3 wall_velocity_point, out uint wall_velocity_body) {
     vec3 segment = wall_position - fluid_position;                  // r_j - r_i
-    float smallest_crossing = 2.0;
-    uint crossed_primitive = 0u;
+    float smallest_selection = 2.0;
+    float crossed_phi = 0.0;
+    float crossed_depth = 0.0;
+    uint crossed_primitive = plane_ids & WALL_CROSSING_PLANE_ID_NONE;
     for (uint slot_index = 0u; slot_index < 3u; slot_index++) {
         uint primitive_id = (plane_ids >> (WALL_CROSSING_PLANE_ID_BITS * slot_index)) & WALL_CROSSING_PLANE_ID_NONE;
         if (primitive_id == WALL_CROSSING_PLANE_ID_NONE) break;
-        float crossing = wall_crossing_primitive_exit(wall_planes[2u * primitive_id], wall_planes[2u * primitive_id + 1u],
-                                                      fluid_position, segment, wall_position);
-        if (crossing < smallest_crossing) {
-            smallest_crossing = crossing;
+        float phi;
+        float depth;
+        wall_crossing_primitive_distances(wall_planes[2u * primitive_id], wall_planes[2u * primitive_id + 1u],
+                                          fluid_position, segment, phi, depth);
+        depth = max(depth, 0.0);
+        float clamped_phi = max(phi, WALL_CROSSING_DISTANCE_FLOOR);
+        float selection = clamped_phi / (clamped_phi + depth);
+        if (selection < smallest_selection) {
+            smallest_selection = selection;
+            crossed_phi = phi;
+            crossed_depth = depth;
             crossed_primitive = primitive_id;
         }
     }
     vec4 direction_word = wall_planes[2u * crossed_primitive];
     vec4 point_radius   = wall_planes[2u * crossed_primitive + 1u];
-    wall_velocity_point = fluid_position + smallest_crossing * segment;                    // x_c
+    wall_velocity_point = fluid_position + min(smallest_selection, 1.0) * segment;         // x_c
     crossed_wall_normal = wall_crossing_primitive_normal(direction_word, point_radius, wall_velocity_point);
-    float normal_length = abs(dot(segment, crossed_wall_normal));                          // L_n
-    depth_ratio = ((1.0 - smallest_crossing) * normal_length)
-                / max(smallest_crossing * normal_length, WALL_CROSSING_DISTANCE_FLOOR);
+    depth_ratio = crossed_depth / max(crossed_phi, WALL_CROSSING_DISTANCE_FLOOR);
     wall_velocity_body = (floatBitsToUint(direction_word.w) >> WALL_CROSSING_PRIMITIVE_BODY_SHIFT) & 127u;
+    if (WALL_CROSSING_COUNT_PAIRS) {
+        wall_crossing_counted_pairs++;
+        if (crossed_phi < 0.0) wall_crossing_solid_side_pairs++;
+        if (crossed_phi < WALL_CROSSING_DISTANCE_FLOOR) wall_crossing_floor_pairs++;
+        wall_crossing_largest_factor = max(wall_crossing_largest_factor, 1.0 + depth_ratio);
+    }
 }
 
 // where a wall's acceleration a_w is taken: the box, the wall particle; the general geometry, its nearest boundary

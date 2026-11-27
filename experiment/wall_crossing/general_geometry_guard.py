@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import pathlib
 import subprocess
 import sys
@@ -29,7 +30,7 @@ if str(REPOSITORY_ROOT) not in sys.path:
     sys.path.insert(0, str(REPOSITORY_ROOT))
 
 OUT = REPOSITORY_ROOT / "logs" / "general_geometry" / "guard"
-TABLES = REPOSITORY_ROOT / "claude" / "general_geometry" / "tables"
+TABLES = REPOSITORY_ROOT / "claude" / "general_geometry" / os.environ.get("GENERAL_GEOMETRY_OUTPUT", "") / "tables"   # round2: round 2
 BOX_STATES = (
     ("cavity box (half-spaces), t = 1.5", "cases/general_geometry/cavity_2d_n250_box_half_spaces/case.yaml",
      "logs/general_geometry/regression/box_run/state_n250/checkpoints/c0000050000.npz"),

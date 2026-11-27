@@ -106,6 +106,11 @@ class Body:
     def rotates(self) -> bool:
         return any(component != 0.0 for component in self.angular_velocity)
 
+    @property
+    def at_rest(self) -> bool:
+        """V = 0 and omega = 0 (round 2, section 4: the body a junction wall belongs to)."""
+        return not self.rotates and all(component == 0.0 for component in self.velocity)
+
 
 @dataclass(frozen=True)
 class LatticeFill:
@@ -144,6 +149,11 @@ class WallGeometry:
     allow_unresolved: bool = False
     lattice_fill: Optional[LatticeFill] = None
     condition_limit: Optional[float] = None
+    # round 2, section 4: the wall velocity of a junction wall (x_j where surfaces of different bodies meet).
+    # "stationary" (default): v_w of the wall's own body B_j at x_c (B_j: the body at rest among those meeting at x_j,
+    # else the slowest there; the box's rule: a cavity's lid corner walls are the fixed walls'); "crossed": v_w of the
+    # crossed primitive's body (round 1's brief; a cavity's lid corner walls then move with the lid).
+    junction_rule: str = "stationary"
 
     @property
     def rotates(self) -> bool:
@@ -172,7 +182,9 @@ def _unit(values, what: str, dimension: int) -> tuple:
     return tuple(float(component) for component in vector / norm)
 
 
-GEOMETRY_KEYS = {"primitives", "bodies", "analysis_rotation", "allow_unresolved", "lattice_fill", "condition_limit"}
+GEOMETRY_KEYS = {"primitives", "bodies", "analysis_rotation", "allow_unresolved", "lattice_fill", "condition_limit",
+                 "junction_rule"}
+JUNCTION_RULES = ("stationary", "crossed")
 
 
 def parse_wall_geometry(mapping: dict, dimension: int) -> WallGeometry:
@@ -189,6 +201,7 @@ def parse_wall_geometry(mapping: dict, dimension: int) -> WallGeometry:
         allow_unresolved: true | false                                (default false; see geometry_check)
         condition_limit: <float >= 0>                                 (the gradient guard; 0 = off; default the
                                                                        solver's)
+        junction_rule: stationary | crossed                           (default stationary; WallGeometry)
         lattice_fill: {fluid_material: .., wall_material: .., spacing: .., origin: [..], rotation_degrees: ..,
                        rotation_axis: [..], extent: {lower: [..], upper: [..]}}"""
     if not isinstance(mapping, dict):
@@ -289,6 +302,10 @@ def parse_wall_geometry(mapping: dict, dimension: int) -> WallGeometry:
             boundary_points=str(fill.get("boundary_points", "wall")))
         if lattice.boundary_points not in ("empty", "wall"):
             raise ValueError(f"lattice_fill.boundary_points: {lattice.boundary_points!r}, expected empty or wall")
+    junction_rule = str(mapping.get("junction_rule", "stationary"))
+    if junction_rule not in JUNCTION_RULES:
+        raise ValueError(f"numerics.wall_crossing.geometry.junction_rule: {junction_rule!r}, expected one of "
+                         f"{', '.join(JUNCTION_RULES)}")
     limit = mapping.get("condition_limit")
     if limit is not None and not float(limit) >= 0.0:
         raise ValueError(f"numerics.wall_crossing.geometry.condition_limit: {limit!r}, expected >= 0 (0 = off)")
@@ -299,7 +316,7 @@ def parse_wall_geometry(mapping: dict, dimension: int) -> WallGeometry:
                                          "analysis_rotation.centre", dimension),
         analysis_rotation_axis=_unit(rotation.get("axis", (0.0, 0.0, 1.0)), "analysis_rotation.axis", 3),
         allow_unresolved=bool(mapping.get("allow_unresolved", False)), lattice_fill=lattice,
-        condition_limit=None if limit is None else float(limit))
+        condition_limit=None if limit is None else float(limit), junction_rule=junction_rule)
 
 
 # ------------------------------------------------------------------------------------------------ one primitive
@@ -823,14 +840,16 @@ class GeometryCheck:
 
 def geometry_check(geometry: WallGeometry, support: float, fluid_positions: np.ndarray, mirror: MirrorResult,
                    wall_positions: np.ndarray, wall_primitive_counts: np.ndarray,
-                   junction: Optional[np.ndarray] = None) -> GeometryCheck:
+                   junction: Optional[np.ndarray] = None, junction_detail: Optional[dict] = None) -> GeometryCheck:
     """The loader's table: (1) R / h of every cylinder or sphere with the fluid outside (R >= h required, R < 3 h
     warns of a loss of accuracy); (2) the smallest distance between two surfaces facing each other across the fluid
     (two primitives whose surfaces do not meet on the boundary of Omega), over h (>= 1 required): min over the fluid
     particles of sigma_a + sigma_b (exact on the segment of the shortest distance; the lattice gives it to about dx);
     (3) the walls with the nearest-point fallback and where they are; (4) the distribution of the number of primitives
     a wall lies outside of; (5) junction (optional): the walls whose nearest point lies where surfaces of different
-    bodies meet (their record takes the lowest body id). (1) and (2) are errors unless allow_unresolved."""
+    bodies meet; junction_detail (round 2, section 4): how their body was decided ({"at_rest", "slowest",
+    "undecided"} counts, "rule"); undecided walls (no body at rest and two equally slow ones) are an error. (1), (2)
+    and (5)'s undecided walls are errors unless allow_unresolved."""
     check = GeometryCheck()
     for index, primitive in enumerate(geometry.primitives):
         if primitive.kind != PRIMITIVE_HALF_SPACE and primitive.fluid_outside:
@@ -882,8 +901,17 @@ def geometry_check(geometry: WallGeometry, support: float, fluid_positions: np.n
                        f"<= {WALLS_PER_PARTICLE}", "ok" if max(check.primitive_count_histogram, default=0)
                        <= WALLS_PER_PARTICLE else "FAIL"))
     if junction is not None:
-        check.rows.append(("walls where surfaces of different bodies meet (the lowest body id)",
-                           f"{int(np.count_nonzero(junction)):,}", "-", "info"))
+        detail = junction_detail or {}
+        how = ""
+        if detail:
+            how = (f" (body at rest {detail.get('at_rest', 0):,}, slowest body {detail.get('slowest', 0):,}, "
+                   f"undecided {detail.get('undecided', 0):,}; v_w: {detail.get('rule', 'stationary')})")
+        undecided = int(detail.get("undecided", 0))
+        check.rows.append(("walls where surfaces of different bodies meet", f"{int(np.count_nonzero(junction)):,}{how}",
+                           "no undecided", "ok" if undecided == 0 else "FAIL"))
+        if undecided:
+            check.errors.append(f"{undecided:,} junction wall(s): no body at rest and two equally slow bodies at x_j "
+                                "(round 2, section 4: the body cannot be decided)")
     return check
 
 
@@ -934,17 +962,20 @@ def body_velocity(geometry: WallGeometry, body_ids: np.ndarray, points: np.ndarr
 # ------------------------------------------------------------------------------------------------ the pair (numpy)
 def crossing_parameters(geometry: WallGeometry, fluid_positions: np.ndarray, wall_positions: np.ndarray,
                         primitive_lists: list, distance_floor: float) -> dict:
-    """The shader's general pair geometry (wall_crossing_general_pair_geometry) in float64, pair by pair: for every
-    primitive k of the wall j (the ones j lies outside of), s_k in [0, 1], the parameter where the segment
-    r_i -> r_j leaves Omega_k (half-space: phi / (phi + d), phi clamped at 0; cylinder / sphere: the root of the
-    quadratic: the exit root with the fluid inside, the entry (smaller) root with the fluid outside); s* = min_k s_k,
-    k*, the normal into the fluid at x_c = r_i + s* (r_j - r_i), L_n = |(r_j - r_i) . n_c|, phi_e = s* L_n,
-    d_e = (1 - s*) L_n, depth ratio = d_e / max(phi_e, floor). Returns a dict of arrays."""
+    """The shader's general pair geometry (wall_crossing_general_pair_geometry, round 2 of the report, section 2) in
+    float64, pair by pair: for every primitive k of the wall j (the ones j lies outside of), phi_k and d_k
+    (primitive_distances), the selection parameter s_k = phi^_k / (phi^_k + max(d_k, 0)), phi^_k = max(phi_k, floor);
+    k* = the smallest s_k (the first on a tie), s* = its s_k; x_c = r_i + min(s*, 1) (r_j - r_i), the normal into the
+    fluid at x_c, depth ratio = max(d_k*, 0) / max(phi_k*, floor). Also "exact": min_k of the exact crossing
+    parameter (_segment_exit; the unit test's s*). Returns a dict of arrays."""
     fluid_positions = np.asarray(fluid_positions, dtype=np.float64)
     wall_positions = np.asarray(wall_positions, dtype=np.float64)
     count = fluid_positions.shape[0]
     segment = wall_positions - fluid_positions
     best = np.full(count, 2.0)
+    exact = np.full(count, 2.0)
+    crossed_phi = np.zeros(count)
+    crossed_depth = np.zeros(count)
     chosen = np.full(count, -1, dtype=np.int64)
     for slot in range(WALLS_PER_PARTICLE):
         ids = np.array([items[slot] if slot < len(items) else -1 for items in primitive_lists], dtype=np.int64)
@@ -952,22 +983,68 @@ def crossing_parameters(geometry: WallGeometry, fluid_positions: np.ndarray, wal
             rows = ids == index
             if not rows.any():
                 continue
-            s = _segment_exit(primitive, fluid_positions[rows], segment[rows])
-            better = s < best[rows]
+            phi, depth = primitive_distances(primitive, fluid_positions[rows], segment[rows])
+            depth = np.maximum(depth, 0.0)
+            clamped = np.maximum(phi, float(distance_floor))
+            selection = clamped / (clamped + depth)
+            better = selection < best[rows]
             target = np.flatnonzero(rows)[better]
-            best[target] = s[better]
+            best[target] = selection[better]
+            crossed_phi[target] = phi[better]
+            crossed_depth[target] = depth[better]
             chosen[target] = index
-    crossing = fluid_positions + best[:, None] * segment
+            exact[rows] = np.minimum(exact[rows], _segment_exit(primitive, fluid_positions[rows], segment[rows]))
+    crossing = fluid_positions + np.minimum(best, 1.0)[:, None] * segment
     normal = np.zeros_like(crossing)
     for index, primitive in enumerate(geometry.primitives):
         rows = chosen == index
         if rows.any():
             normal[rows] = surface_normal(primitive, crossing[rows])
-    normal_length = np.abs((segment * normal).sum(axis=1))
-    inward = best * normal_length
-    depth = (1.0 - best) * normal_length
-    return {"s": best, "primitive": chosen, "crossing_point": crossing, "normal": normal,
-            "depth_ratio": depth / np.maximum(inward, float(distance_floor))}
+    return {"s": best, "exact": exact, "primitive": chosen, "crossing_point": crossing, "normal": normal,
+            "phi": crossed_phi, "depth": crossed_depth,
+            "depth_ratio": crossed_depth / np.maximum(crossed_phi, float(distance_floor))}
+
+
+def primitive_distances(primitive: Primitive, starts: np.ndarray, segments: np.ndarray) -> tuple:
+    """phi_k and d_k of one primitive for the segments r_i -> r_j (wall_crossing_primitive_distances, round 2 section
+    2): half-space phi = n . (r_i - p), d = n . (p - r_j); cylinder / sphere with r_i on the fluid side and a crossing
+    in [0, 1]: phi = s_k L_n, d = (1 - s_k) L_n, L_n = |segment . n(x_k)|; otherwise phi = sigma_k(r_i),
+    d = -sigma_k(r_j). float64."""
+    starts = np.asarray(starts, dtype=np.float64)
+    segments = np.asarray(segments, dtype=np.float64)
+    point, direction, radius = _arrays(primitive)
+    if primitive.kind == PRIMITIVE_HALF_SPACE:
+        return (starts - point) @ direction, (point - (starts + segments)) @ direction
+    relative = starts - point
+    along = segments
+    if primitive.kind == PRIMITIVE_CYLINDER:
+        relative = relative - np.outer(relative @ direction, direction)
+        along = along - np.outer(along @ direction, direction)
+    a = (along * along).sum(axis=1)
+    b = (relative * along).sum(axis=1)
+    c = (relative * relative).sum(axis=1) - radius * radius
+    discriminant = b * b - a * c
+    root = np.sqrt(np.maximum(discriminant, 0.0))
+    crossing = np.full(starts.shape[0], 2.0)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        if not primitive.fluid_outside:
+            inside = c < 0.0
+            value = np.where(b >= 0.0, -c / (b + root), (root - b) / a)
+            crossing = np.where(inside, value, 2.0)
+        else:
+            entering = (c > 0.0) & (b < 0.0) & (discriminant >= 0.0)
+            crossing = np.where(entering, c / (root - b), 2.0)
+    crossing = np.where(np.isfinite(crossing), crossing, 2.0)
+    radial = relative + crossing[:, None] * along
+    radial_length = np.sqrt(np.maximum((radial * radial).sum(axis=1), 1e-300))
+    normal_length = np.abs((along * radial).sum(axis=1)) / radial_length
+    side = 1.0 if primitive.fluid_outside else -1.0
+    sigma_start = side * (np.linalg.norm(relative, axis=1) - radius)
+    sigma_end = side * (np.linalg.norm(relative + along, axis=1) - radius)
+    on_segment = crossing <= 1.0
+    phi = np.where(on_segment, crossing * normal_length, sigma_start)
+    depth = np.where(on_segment, (1.0 - crossing) * normal_length, -sigma_end)
+    return phi, depth
 
 
 def _segment_exit(primitive: Primitive, starts: np.ndarray, segments: np.ndarray) -> np.ndarray:

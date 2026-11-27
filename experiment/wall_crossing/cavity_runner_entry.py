@@ -275,6 +275,24 @@ if __name__ == "__main__":
                               str(pathlib.Path(_argument("--run-dir")).resolve() / "volume_constraint.jsonl"))
         install_wall_crossing_diagnostics(pathlib.Path(_argument("--run-dir")).resolve())
         install_field_history(pathlib.Path(_argument("--run-dir")).resolve())
+        # 6. round 2 of claude/general_geometry_report.md, section 2 (SPH_NONFINITE_CHECK_STEPS = N > 0): every N steps
+        # a check for non-finite values and lost particles, the general geometry's pair counters
+        # (experiment/wall_crossing/nonfinite_check.py)
+        from experiment.wall_crossing import nonfinite_check
+        if nonfinite_check.cadence_from_environment() > 0:
+            run_directory = pathlib.Path(_argument("--run-dir")).resolve()
+
+            def segment_start_step(orchestrator) -> int:
+                """The step the runner resumes from: the newest checkpoint of the manifest (the runner's choice
+                when every listed file is readable), or 0."""
+                manifest = run_directory / "checkpoints" / "manifest.jsonl"
+                if "--resume" not in sys.argv or not manifest.exists():
+                    return 0
+                entries = [json.loads(line) for line in manifest.read_text(encoding="utf-8").splitlines() if line]
+                present = [entry for entry in entries if (manifest.parent / entry["file"]).exists()]
+                return int(present[-1]["step"]) if present else 0
+
+            nonfinite_check.install(run_directory, nonfinite_check.cadence_from_environment(), segment_start_step)
         if os.environ.get("SPH_EXTRA_SNAPSHOT_WINDOWS"):
             extra_windows = [tuple(float(value) for value in item.split(":"))
                              for item in os.environ["SPH_EXTRA_SNAPSHOT_WINDOWS"].split(",") if item.strip()]

@@ -37,7 +37,7 @@ if str(REPOSITORY_ROOT) not in sys.path:
     sys.path.insert(0, str(REPOSITORY_ROOT))
 
 OUT = REPOSITORY_ROOT / "logs" / "general_geometry" / "regression"
-TABLES = REPOSITORY_ROOT / "claude" / "general_geometry" / "tables"
+TABLES = REPOSITORY_ROOT / "claude" / "general_geometry" / os.environ.get("GENERAL_GEOMETRY_OUTPUT", "") / "tables"   # round2: round 2
 FIELDS = ("density_rate", "acceleration", "shift", "correction_inverse", "density_gradient_kernel_sum")
 STATES = {
     "n250": ("cases/lid_driven_cavity_2d_n250_xi0p001_eps0p0025_crossing/case.yaml",

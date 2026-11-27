@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import csv
 import json
+import os
 import pathlib
 import sys
 
@@ -26,7 +27,7 @@ import numpy as np
 REPOSITORY_ROOT = pathlib.Path(__file__).resolve().parents[2]
 CAVITY3D = REPOSITORY_ROOT / "logs" / "general_geometry" / "cavity3d" / "box_run"
 COUETTE = REPOSITORY_ROOT / "logs" / "general_geometry" / "taylor_couette"
-FIGURES = REPOSITORY_ROOT / "claude" / "general_geometry"
+FIGURES = REPOSITORY_ROOT / "claude" / "general_geometry" / os.environ.get("GENERAL_GEOMETRY_OUTPUT", "")   # round2: round 2
 TABLES = FIGURES / "tables"
 
 

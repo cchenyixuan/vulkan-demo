@@ -771,11 +771,19 @@ class ChainOrchestratorV7:
         warmup: int = 0,
         on_defrag=None,
         stall_timeout_s: float = 120.0,
+        check_cadence: int = 0,
+        on_check=None,
     ) -> dict:
         """Submit-ahead pipelined run loop — same protocol-safety argument
         as DualGpuOrchestratorV7.run_pipelined (see its docstring); the
         chain adds nothing new because all cross-sim dependencies remain
         nearest-neighbor worker-mediated edges.
+
+        check_cadence > 0 with on_check (general geometry round 2,
+        experiment/wall_crossing/nonfinite_check.py; the legacy loop only):
+        every check_cadence frames the frames in flight are drained and
+        on_check(frame_n) runs (before a defrag's on_defrag on a frame that
+        is both). Nothing else of the loop changes.
 
         Unlike the dual version, _wait_frame here is BOUNDED: a frame that
         fails to complete within ``stall_timeout_s`` triggers a full
@@ -820,6 +828,11 @@ class ChainOrchestratorV7:
             if warmup_t is None and n >= warmup:
                 warmup_t = time.perf_counter()
                 warmup_frame = n
+            if check_cadence > 0 and on_check is not None and n % check_cadence == 0:
+                while next_wait < n:
+                    self._wait_frame(next_wait, stall_timeout_s)
+                    next_wait += 1
+                on_check(n)
             if n % self.defrag_cadence == 0:
                 while next_wait < n:
                     self._wait_frame(next_wait, stall_timeout_s)

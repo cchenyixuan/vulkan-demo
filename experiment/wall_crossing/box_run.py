@@ -284,6 +284,11 @@ def main() -> int:
         (out / "initial_state.json").write_text(json.dumps(interpolation_report, indent=1), encoding="utf-8")
         print(f"[box_run] initial state interpolated: {json.dumps(interpolation_report)}", flush=True)
     start_step = restart["step"] if restart is not None else 0
+    # round 2 of claude/general_geometry_report.md, section 2 (SPH_NONFINITE_CHECK_STEPS = N > 0): every N steps a check
+    # for non-finite values and lost particles, and the general geometry's pair counters (nonfinite_check.py)
+    from experiment.wall_crossing import nonfinite_check
+    if nonfinite_check.cadence_from_environment() > 0:
+        nonfinite_check.install(out, nonfinite_check.cadence_from_environment(), lambda orchestrator: start_step)
     time_offset = float(arguments.time_offset)
     # the segment number: one more than any segment that left a trace (segments.jsonl is written at a segment's
     # end only, so a killed segment shows in the series rows and the constraint log's markers instead)

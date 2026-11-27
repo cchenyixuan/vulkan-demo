@@ -26,7 +26,7 @@ if str(REPOSITORY_ROOT) not in sys.path:
     sys.path.insert(0, str(REPOSITORY_ROOT))
 
 OUT = REPOSITORY_ROOT / "logs" / "general_geometry" / "registers"
-TABLES = REPOSITORY_ROOT / "claude" / "general_geometry" / "tables"
+TABLES = REPOSITORY_ROOT / "claude" / "general_geometry" / os.environ.get("GENERAL_GEOMETRY_OUTPUT", "") / "tables"   # round2: round 2
 CASES = (
     ("2-D 250² 盒子（原路径）", "box_2d", "cases/lid_driven_cavity_2d_n250_xi0p001_eps0p0025_crossing/case.yaml"),
     ("2-D 250² 盒子写成半空间（一般路径）", "general_box_2d", "cases/general_geometry/cavity_2d_n250_box_half_spaces/case.yaml"),

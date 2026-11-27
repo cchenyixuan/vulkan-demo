@@ -427,7 +427,7 @@ def crossing_tests(segments: int, kernel, rng) -> dict:
                 high = np.where(inside, high, middle)
             reference = 0.5 * (low + high)
             entry = {"dimension": dimension, "segments": int(start.shape[0]),
-                     "cpu_error": float(np.abs(cpu["s"] - reference).max())}
+                     "cpu_error": float(np.abs(cpu["exact"] - reference).max())}
             if kernel is not None:
                 packed = np.zeros((start.shape[0], 2, 4), dtype=np.float32)
                 packed[:, 0, :3] = start
@@ -457,7 +457,51 @@ def crossing_tests(segments: int, kernel, rng) -> dict:
                               "gpu_normal_error": float(np.linalg.norm(out[:, 0, :3] - cpu["normal"], axis=1).max()),
                               "gpu_depth_ratio_relative_error": float(np.percentile(
                                   np.abs(out[:, 0, 3] - cpu["depth_ratio"]) / np.maximum(cpu["depth_ratio"], 1e-3),
-                                  99.9))})
+                                  99.9)),
+                              "gpu_crossing_point_error": float(np.linalg.norm(out[:, 1, :3] - cpu["crossing_point"],
+                                                                               axis=1).max())})
+                # round 2, section 2: fluid particles already on the solid side (-2 floor < sigma < 0) against walls
+                # deeper than them: the solid-side branch (phi = sigma_k(r_i) < 0, d = -sigma_k(r_j)); GPU against the
+                # float64 model, the coefficient's bound 1 + h / floor
+                solid_starts, solid_ends = [], []
+                while sum(item.shape[0] for item in solid_starts) < segments // 10:
+                    batch = rng.uniform(-1.2, 1.2, size=(400000, 3))
+                    if dimension == 2:
+                        batch[:, 2] = 0.0
+                    value = geometry_module.minimum_primitive_distance(geometry, batch)
+                    near = batch[(value > -2.0 * FLOOR) & (value < 0.0)]
+                    step = rng.normal(size=near.shape)
+                    if dimension == 2:
+                        step[:, 2] = 0.0
+                    step *= (rng.uniform(0.05, 1.0, size=near.shape[0]) * SUPPORT / np.linalg.norm(step, axis=1))[:, None]
+                    wall = near + step
+                    wall_value = geometry_module.minimum_primitive_distance(geometry, wall)
+                    keep = (wall_value < -1e-7) & (wall_value > -SUPPORT)
+                    solid_starts.append(near[keep])
+                    solid_ends.append(wall[keep])
+                solid_start = np.concatenate(solid_starts)[:segments // 10].astype(np.float32).astype(np.float64)
+                solid_end = np.concatenate(solid_ends)[:segments // 10].astype(np.float32).astype(np.float64)
+                solid_outside = geometry_module.membership(geometry, solid_end) < 0.0
+                solid_lists = [list(np.flatnonzero(row))[:3] for row in solid_outside]
+                solid_cpu = geometry_module.crossing_parameters(geometry, solid_start, solid_end, solid_lists, FLOOR)
+                solid_packed = np.zeros((solid_start.shape[0], 2, 4), dtype=np.float32)
+                solid_packed[:, 0, :3] = solid_start
+                solid_packed[:, 1, :3] = solid_end
+                solid_ids = np.array([sum(int(item) << (6 * slot) for slot, item in enumerate(items))
+                                      | sum(63 << (6 * slot) for slot in range(len(items), 3)) for items in solid_lists],
+                                     dtype=np.uint32)
+                solid_packed[:, 0, 3] = solid_ids.view(np.float32)
+                solid_out = kernel.run(geometry_module.primitive_table(geometry), solid_packed, dimension, FLOOR)
+                solid_factor = 1.0 + solid_out[:, 0, 3].astype(np.float64)
+                entry.update({"solid_side_segments": int(solid_start.shape[0]),
+                              "solid_side_phi_negative": int((solid_cpu["phi"] < 0.0).sum()),
+                              "solid_side_gpu_factor_error": float(np.abs(solid_out[:, 0, 3]
+                                                                         - solid_cpu["depth_ratio"]).max()),
+                              "solid_side_gpu_crossing_point_error": float(np.linalg.norm(
+                                  solid_out[:, 1, :3] - solid_cpu["crossing_point"], axis=1).max()),
+                              "solid_side_largest_factor": float(solid_factor.max()),
+                              "solid_side_factor_bound": 1.0 + SUPPORT / FLOOR,
+                              "solid_side_finite": bool(np.isfinite(solid_out).all())})
             results[name] = entry
             print(f"[units] crossing {dimension}-D {name}: {entry}", flush=True)
     return results
@@ -469,7 +513,14 @@ def main() -> int:
     parser.add_argument("--points", type=int, default=10000)
     parser.add_argument("--segments", type=int, default=100000)
     parser.add_argument("--cpu-only", action="store_true")
+    parser.add_argument("--round2", action="store_true",
+                        help="write to claude/general_geometry/round2/tables and logs/general_geometry/round2/units "
+                             "(round 2's formula, with the solid-side table)")
     arguments = parser.parse_args()
+    global OUT, TABLES
+    if arguments.round2:
+        OUT = REPOSITORY_ROOT / "logs" / "general_geometry" / "round2" / "units"
+        TABLES = REPOSITORY_ROOT / "claude" / "general_geometry" / "round2" / "tables"
     rng = np.random.default_rng(20261126)
     kernel = None if arguments.cpu_only else GeometryKernel(arguments.device)
     try:
@@ -499,6 +550,16 @@ def main() -> int:
                      f"{entry.get('gpu_normal_error', float('nan')):.1e} | "
                      f"{entry.get('gpu_depth_ratio_relative_error', float('nan')):.1e} |")
     (TABLES / "units_crossing.md").write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+    if arguments.round2 and kernel is not None:
+        lines = ["| 图元组合 | 维数 | 线段数 | φ_k* < 0 的 | GPU 深度比误差（最大，对 float64） | GPU x_c 误差（最大） | 最大系数 | 上界 1 + h/下限 | 全部有限 |",
+                 "|---|---|---|---|---|---|---|---|---|"]
+        for name, entry in crossing.items():
+            lines.append(f"| {name} | {entry['dimension']} | {entry['solid_side_segments']:,} | "
+                         f"{entry['solid_side_phi_negative']:,} | {entry['solid_side_gpu_factor_error']:.1e} | "
+                         f"{entry['solid_side_gpu_crossing_point_error']:.1e} | {entry['solid_side_largest_factor']:.3f} | "
+                         f"{entry['solid_side_factor_bound']:.0f} | {'是' if entry['solid_side_finite'] else '否'} |")
+        (TABLES / "units_crossing_solid_side.md").write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+        print((TABLES / "units_crossing_solid_side.md").read_text(encoding="utf-8"))
     print((TABLES / "units_nearest.md").read_text(encoding="utf-8"))
     print((TABLES / "units_crossing.md").read_text(encoding="utf-8"))
     return 0

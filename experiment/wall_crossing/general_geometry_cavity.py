@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import csv
 import json
+import os
 import pathlib
 import sys
 
@@ -32,7 +33,7 @@ if str(REPOSITORY_ROOT) not in sys.path:
     sys.path.insert(0, str(REPOSITORY_ROOT))
 
 ROOT = REPOSITORY_ROOT / "logs" / "general_geometry" / "cavity" / "cavity"
-FIGURES = REPOSITORY_ROOT / "claude" / "general_geometry"
+FIGURES = REPOSITORY_ROOT / "claude" / "general_geometry" / os.environ.get("GENERAL_GEOMETRY_OUTPUT", "")   # round2: round 2
 TABLES = FIGURES / "tables"
 GROUPS = {"box": ("box_r1", "box_r2", "box_r3"),
           "half_spaces": ("half_spaces_fix_r1", "half_spaces_fix_r2", "half_spaces_fix_r3"),

@@ -371,6 +371,7 @@ void wall_crossing_wall_segment(uint self_particle_id, vec3 self_position, ivec3
             }
         }
     }
+    wall_crossing_flush_pair_counters();      // round 2: the general geometry's pair counters (spec const 145)
 #ifdef WALL_CROSSING_NEAR_WALL_LANES
     correction_matrix = fluid_correction_matrix + mat3(lanes_sum(correction_matrix[0]), lanes_sum(correction_matrix[1]),
                                                        lanes_sum(correction_matrix[2]));
@@ -451,6 +452,7 @@ void wall_crossing_wall_rate_segment(uint self_particle_id, vec3 self_position, 
             }
         }
     }
+    wall_crossing_flush_pair_counters();      // round 2: the general geometry's pair counters (spec const 145)
 }
 #endif
 
