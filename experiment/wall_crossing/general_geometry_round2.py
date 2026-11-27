@@ -353,6 +353,7 @@ def first_layer(arguments) -> int:
                 axis.step(edges[:-1], density, where="post", color=COLOURS[kind], linewidth=0.9, label=label)
             axis.axvline(0.25, color="0.6", linewidth=0.5, linestyle="--")
             axis.axvline(0.5, color="0.8", linewidth=0.5)
+            axis.set_xlim(edges[0], edges[-1])
             axis.set_title(f"{resolution}²")
             axis.set_xlabel("distance to the wall / dx")
         axes[0].set_ylabel("probability density")
@@ -378,12 +379,82 @@ def section8(arguments) -> int:
     return 0
 
 
+TC_RESULTS = REPOSITORY_ROOT / "logs" / "general_geometry" / "round2" / "taylor_couette" / "results"
+TC_FLOAT32 = REPOSITORY_ROOT.parent / "vulkan-demo-wall-crossing-f32" / "logs" / "general_geometry" / "taylor_couette"
+# name -> (directory, c0, CFL, pst_main, delta, kick, panel)
+TC_RUNS = {
+    "r10": (TC_RESULTS / "r10", 20, 0.15, 0.1, 0.1, "float32", "ab"),
+    "r10_rep2": (TC_RESULTS / "r10_rep2", 20, 0.15, 0.1, 0.1, "float32", "a"),
+    "r10_rep3": (TC_RESULTS / "r10_rep3", 20, 0.15, 0.1, 0.1, "float32", "a"),
+    "r10_cfl0p075": (TC_RESULTS / "r10_cfl0p075", 20, 0.075, 0.1, 0.1, "float32", "a"),
+    "r10_compensated": (TC_FLOAT32 / "r10_compensated", 20, 0.15, 0.1, 0.1, "Kahan", "a"),
+    "r10_cfl0p075_compensated": (TC_FLOAT32 / "r10_cfl0p075_compensated", 20, 0.075, 0.1, 0.1, "Kahan", "a"),
+    "r10_pst_half": (TC_RESULTS / "r10_pst_half", 20, 0.15, 0.05, 0.1, "float32", "b"),
+    "r10_c40": (TC_RESULTS / "r10_c40", 40, 0.15, 0.1, 0.1, "float32", "b"),
+    "r10_c40_delta_half": (TC_RESULTS / "r10_c40_delta_half", 40, 0.15, 0.1, 0.05, "float32", "b"),
+    "r10_c40_pst_half": (TC_RESULTS / "r10_c40_pst_half", 40, 0.15, 0.05, 0.1, "float32", "b"),
+    "r10_c40_pst_quarter": (TC_RESULTS / "r10_c40_pst_quarter", 40, 0.15, 0.025, 0.1, "float32", "b"),
+    "r10_c40_both": (TC_RESULTS / "r10_c40_both", 40, 0.15, 0.05, 0.05, "float32", "b"),
+}
+
+
+def section7(arguments) -> int:
+    """Taylor-Couette R1/h = 10: the dt, kick, PST and delta variants (table section7.md, figure section7_profiles.png)."""
+    loaded = {}
+    for name, (directory, *_rest) in TC_RUNS.items():
+        if (directory / "summary.json").exists():
+            loaded[name] = (json.loads((directory / "summary.json").read_text(encoding="utf-8")),
+                            dict(np.load(directory / "profile.npz")))
+        else:
+            print(f"[round2] {name}: no result in {directory}")
+    lines = ["| 运行 | c0 | CFL | PST 主系数 | δ | 速度更新 | PST 每单位时间的位移 ∝ c0 × 系数（以基准为 1） | v_θ 相对 L2 | 压力相对 L2 | 力矩 | 平均径向速度 |",
+             "|---|---|---|---|---|---|---|---|---|---|---|"]
+    for name, (summary, profile) in loaded.items():
+        _, c0, cfl, pst, delta, kick, _ = TC_RUNS[name]
+        count = profile["count"].astype(float)
+        radial = float((profile["radial"] * count).sum() / count.sum())
+        lines.append(f"| {name} | {c0} | {cfl} | {pst} | {delta} | {kick} | {c0 * pst / 2.0:.2f} | "
+                     f"{summary['velocity_l2_relative_particles']:.3e} | {summary['pressure_l2_relative_particles']:.3e} | "
+                     f"{100 * summary['torque_relative_error_particles']:+.3f} % | {radial:+.1e} |")
+    write_table("section7.md", lines)
+    plt = style()
+    figure, axes = plt.subplots(1, 2, figsize=(7.2, 2.8), sharey=True, constrained_layout=True)
+    palette = ["#1f3b73", "#2a9d8f", "#e76f51", "#8e5ea2", "#c9a227", "#6c757d", "#a0522d"]
+    with open(FIGURES / "section7_profiles.csv", "w", newline="", encoding="utf-8") as handle:
+        writer = csv.writer(handle)
+        writer.writerow(["run", "mean_radius", "velocity_error_against_particles", "count"])
+        for panel, axis, title in (("a", axes[0], "c0 = 20: dt and the kick"), ("b", axes[1], "PST and delta, c0 = 20 / 40")):
+            index = 0
+            for name, (summary, profile) in loaded.items():
+                if panel not in TC_RUNS[name][6]:
+                    continue
+                error = profile["velocity"] - profile["exact_velocity_particles"]
+                keep = profile["count"] > 0
+                for radius, value, number in zip(profile["mean_radius"][keep], error[keep], profile["count"][keep]):
+                    writer.writerow([name, f"{radius:.6f}", f"{value:.6e}", int(number)])
+                _, c0, cfl, pst, delta, kick, _ = TC_RUNS[name]
+                label = {"a": f"{name.replace('r10_', '').replace('r10', 'base')}",
+                         "b": f"c0 {c0}, PST {pst}, δ {delta}"}[panel]
+                axis.plot(profile["mean_radius"][keep], error[keep], color=palette[index % len(palette)],
+                          linewidth=0.9, label=label)
+                index += 1
+            axis.axhline(0.0, color="0.7", linewidth=0.5)
+            axis.set_title(title)
+            axis.set_xlabel("r")
+            axis.legend(fontsize=6)
+            axis.grid(axis="y", color="0.92", linewidth=0.5)
+        axes[0].set_ylabel(r"$\langle v_\theta\rangle - \langle v_\theta^{exact}(r_p)\rangle$")
+    figure.savefig(FIGURES / "section7_profiles.png", dpi=200)
+    return 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("command", choices=("section2", "section45", "first_layer", "section8", "all"))
+    parser.add_argument("command", choices=("section2", "section45", "first_layer", "section7", "section8", "all"))
     arguments = parser.parse_args()
     FIGURES.mkdir(parents=True, exist_ok=True)
-    commands = {"section2": section2, "section45": section45, "first_layer": first_layer, "section8": section8}
+    commands = {"section2": section2, "section45": section45, "first_layer": first_layer, "section7": section7,
+                "section8": section8}
     if arguments.command == "all":
         return max(function(arguments) for function in commands.values())
     return commands[arguments.command](arguments)

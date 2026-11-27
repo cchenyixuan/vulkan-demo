@@ -43,7 +43,9 @@ if str(REPOSITORY_ROOT) not in sys.path:
 
 from experiment.wall_crossing.run_log import LOG_ROOT, LoggedRun                                      # noqa: E402
 
-OUT_ROOT = REPOSITORY_ROOT / "logs" / "general_geometry" / "taylor_couette"
+# TAYLOR_COUETTE_OUT_ROOT (relative to the repository): another result directory (round 2 writes its own, so that
+# round 1's results are not overwritten by a run of the same name)
+OUT_ROOT = REPOSITORY_ROOT / os.environ.get("TAYLOR_COUETTE_OUT_ROOT", "logs/general_geometry/taylor_couette")
 FIGURES = REPOSITORY_ROOT / "claude" / "general_geometry" / os.environ.get("GENERAL_GEOMETRY_OUTPUT", "")   # round2: round 2
 TABLES = FIGURES / "tables"
 INNER, OUTER, INNER_SPEED = 0.5, 1.0, 1.0
