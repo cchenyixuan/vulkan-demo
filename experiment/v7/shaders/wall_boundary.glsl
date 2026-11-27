@@ -241,8 +241,59 @@ layout(constant_id = 144) const float WALL_CROSSING_CONDITION_LIMIT = 0.0;
 const uint WALL_CROSSING_PRIMITIVE_KIND_MASK   = 3u;
 const uint WALL_CROSSING_PRIMITIVE_HALF_SPACE  = 0u;
 const uint WALL_CROSSING_PRIMITIVE_CYLINDER    = 1u;
+const uint WALL_CROSSING_PRIMITIVE_SPHERE      = 2u;
 const uint WALL_CROSSING_PRIMITIVE_OUTSIDE_BIT = 4u;
 const uint WALL_CROSSING_PRIMITIVE_BODY_SHIFT  = 8u;
+// Round 2, section 6: what the case uses, fixed at pipeline creation (simulator_v7 sets both from the slab's wall
+// store; the defaults keep everything): spec const 146 = the primitive kinds present (bit 0 half-space, bit 1 cylinder,
+// bit 2 sphere), spec const 147 = the most primitives a wall record holds (1 to 3). A kind that is absent leaves its
+// code out (with one kind the kind test is a constant), and the loop over a wall's primitives stops at 147.
+layout(constant_id = 146) const uint WALL_CROSSING_PRIMITIVE_KINDS = 7u;
+layout(constant_id = 147) const uint WALL_CROSSING_PRIMITIVES_PER_WALL = 3u;
+// spec const 148 (round 2, section 4): 1 = v_w of the crossed primitive k*'s body (junction_rule crossed, round 1's
+// brief), 0 (the default) = of the record's body (junction_rule stationary; the same body, see wall_crossing_pair_geometry)
+layout(constant_id = 148) const uint WALL_CROSSING_VELOCITY_BODY = 0u;
+const bool WALL_CROSSING_VELOCITY_OF_CROSSED_BODY = (WALL_CROSSING_VELOCITY_BODY == 1u);
+const bool WALL_CROSSING_HAS_HALF_SPACES = (WALL_CROSSING_PRIMITIVE_KINDS & 1u) != 0u;
+const bool WALL_CROSSING_HAS_CYLINDERS   = (WALL_CROSSING_PRIMITIVE_KINDS & 2u) != 0u;
+const bool WALL_CROSSING_HAS_SPHERES     = (WALL_CROSSING_PRIMITIVE_KINDS & 4u) != 0u;
+
+// Round 2, section 6: the primitive table in shared memory. Spec const 149 = 2 x the rows of the primitive table (the
+// primitives and the junction copies); 0 (the default) = every pair reads the storage buffer (wall_planes). With 149 > 0
+// a pipeline that compiles the wall segment copies the table into shared memory at the start of its invocation group
+// (wall_crossing_load_primitive_cache, before any return), and every pair reads it there.
+layout(constant_id = 149) const uint WALL_CROSSING_PRIMITIVE_ROWS = 0u;
+shared vec4 wall_crossing_primitive_cache[WALL_CROSSING_PRIMITIVE_ROWS + 1u];
+
+vec4 wall_crossing_primitive_row(uint row) {
+    if (WALL_CROSSING_PRIMITIVE_ROWS > 0u) return wall_crossing_primitive_cache[row];
+    return wall_planes[row];
+}
+
+// the copy into shared memory: called at the top of main by every invocation of the group (uniform control flow)
+void wall_crossing_load_primitive_cache() {
+    if (!WALL_CROSSING_GENERAL_GEOMETRY || !WALL_CROSSING_WALL_SEGMENT_COMPILED || WALL_CROSSING_PRIMITIVE_ROWS == 0u) {
+        return;
+    }
+    for (uint row = gl_LocalInvocationIndex; row < WALL_CROSSING_PRIMITIVE_ROWS; row += WORKGROUP_SIZE) {
+        wall_crossing_primitive_cache[row] = wall_planes[row];
+    }
+    barrier();
+}
+
+// the kind of a primitive from its word; a constant when the case has one kind only
+uint wall_crossing_primitive_kind(uint word) {
+    if (!WALL_CROSSING_HAS_CYLINDERS && !WALL_CROSSING_HAS_SPHERES) return WALL_CROSSING_PRIMITIVE_HALF_SPACE;
+    if (!WALL_CROSSING_HAS_HALF_SPACES && !WALL_CROSSING_HAS_SPHERES) return WALL_CROSSING_PRIMITIVE_CYLINDER;
+    if (!WALL_CROSSING_HAS_HALF_SPACES && !WALL_CROSSING_HAS_CYLINDERS) return WALL_CROSSING_PRIMITIVE_SPHERE;
+    return word & WALL_CROSSING_PRIMITIVE_KIND_MASK;
+}
+// a curved primitive (cylinder or sphere): is it a cylinder (its axis component removed)?
+bool wall_crossing_curved_is_cylinder(uint kind) {
+    if (!WALL_CROSSING_HAS_SPHERES) return true;
+    if (!WALL_CROSSING_HAS_CYLINDERS) return false;
+    return kind == WALL_CROSSING_PRIMITIVE_CYLINDER;
+}
 
 // the last condition estimate of wall_crossing_invert_fluid_matrix (general geometry)
 float wall_crossing_condition_estimate = 0.0;
@@ -284,11 +335,12 @@ float wall_crossing_primitive_exit(vec4 direction_word, vec4 point_radius, vec3 
 // the unit normal into the fluid of a primitive at a point of its surface
 vec3 wall_crossing_primitive_normal(vec4 direction_word, vec4 point_radius, vec3 surface_point) {
     uint word = floatBitsToUint(direction_word.w);
-    if ((word & WALL_CROSSING_PRIMITIVE_KIND_MASK) == WALL_CROSSING_PRIMITIVE_HALF_SPACE) {
+    uint kind = wall_crossing_primitive_kind(word);
+    if (kind == WALL_CROSSING_PRIMITIVE_HALF_SPACE) {
         return direction_word.xyz;
     }
     vec3 radial = surface_point - point_radius.xyz;
-    if ((word & WALL_CROSSING_PRIMITIVE_KIND_MASK) == WALL_CROSSING_PRIMITIVE_CYLINDER) {
+    if (wall_crossing_curved_is_cylinder(kind)) {
         radial -= dot(radial, direction_word.xyz) * direction_word.xyz;
     }
     radial *= inversesqrt(max(dot(radial, radial), 1e-30));       // (a point on the axis gives 0, not NaN)
@@ -308,14 +360,15 @@ vec3 wall_crossing_primitive_normal(vec4 direction_word, vec4 point_radius, vec3
 void wall_crossing_primitive_distances(vec4 direction_word, vec4 point_radius, vec3 fluid_position, vec3 segment,
                                        out float phi, out float depth) {
     uint word = floatBitsToUint(direction_word.w);
-    if ((word & WALL_CROSSING_PRIMITIVE_KIND_MASK) == WALL_CROSSING_PRIMITIVE_HALF_SPACE) {
+    uint kind = wall_crossing_primitive_kind(word);
+    if (kind == WALL_CROSSING_PRIMITIVE_HALF_SPACE) {
         phi   = dot(direction_word.xyz, fluid_position - point_radius.xyz);
         depth = dot(direction_word.xyz, point_radius.xyz - (fluid_position + segment));
         return;
     }
     vec3 relative = fluid_position - point_radius.xyz;
     vec3 along = segment;
-    if ((word & WALL_CROSSING_PRIMITIVE_KIND_MASK) == WALL_CROSSING_PRIMITIVE_CYLINDER) {
+    if (wall_crossing_curved_is_cylinder(kind)) {
         relative -= dot(relative, direction_word.xyz) * direction_word.xyz;
         along    -= dot(along, direction_word.xyz) * direction_word.xyz;
     }
@@ -385,18 +438,30 @@ void wall_crossing_flush_pair_counters() {
 void wall_crossing_general_pair_geometry(vec3 fluid_position, vec3 wall_position, uint plane_ids,
                                          out vec3 crossed_wall_normal, out float depth_ratio,
                                          out vec3 wall_velocity_point, out uint wall_velocity_body) {
+    if (DIMENSION == 2u) {
+        // round 2 section 6: in 2-D every z is 0 (a cylinder's axis is z), so the z terms are left out (exactly: they
+        // add +-0)
+        fluid_position.z = 0.0;
+        wall_position.z = 0.0;
+    }
     vec3 segment = wall_position - fluid_position;                  // r_j - r_i
     float smallest_selection = 2.0;
     float crossed_phi = 0.0;
     float crossed_depth = 0.0;
     uint crossed_primitive = plane_ids & WALL_CROSSING_PLANE_ID_NONE;
-    for (uint slot_index = 0u; slot_index < 3u; slot_index++) {
+    for (uint slot_index = 0u; slot_index < WALL_CROSSING_PRIMITIVES_PER_WALL; slot_index++) {
         uint primitive_id = (plane_ids >> (WALL_CROSSING_PLANE_ID_BITS * slot_index)) & WALL_CROSSING_PLANE_ID_NONE;
         if (primitive_id == WALL_CROSSING_PLANE_ID_NONE) break;
         float phi;
         float depth;
-        wall_crossing_primitive_distances(wall_planes[2u * primitive_id], wall_planes[2u * primitive_id + 1u],
-                                          fluid_position, segment, phi, depth);
+        vec4 primitive_direction_word = wall_crossing_primitive_row(2u * primitive_id);
+        vec4 primitive_point_radius   = wall_crossing_primitive_row(2u * primitive_id + 1u);
+        if (DIMENSION == 2u) {
+            primitive_direction_word.z = 0.0;
+            primitive_point_radius.z = 0.0;
+        }
+        wall_crossing_primitive_distances(primitive_direction_word, primitive_point_radius, fluid_position, segment, phi,
+                                          depth);
         depth = max(depth, 0.0);
         float clamped_phi = max(phi, WALL_CROSSING_DISTANCE_FLOOR);
         float selection = clamped_phi / (clamped_phi + depth);
@@ -407,8 +472,12 @@ void wall_crossing_general_pair_geometry(vec3 fluid_position, vec3 wall_position
             crossed_primitive = primitive_id;
         }
     }
-    vec4 direction_word = wall_planes[2u * crossed_primitive];
-    vec4 point_radius   = wall_planes[2u * crossed_primitive + 1u];
+    vec4 direction_word = wall_crossing_primitive_row(2u * crossed_primitive);
+    vec4 point_radius   = wall_crossing_primitive_row(2u * crossed_primitive + 1u);
+    if (DIMENSION == 2u) {
+        direction_word.z = 0.0;
+        point_radius.z = 0.0;
+    }
     wall_velocity_point = fluid_position + min(smallest_selection, 1.0) * segment;         // x_c
     crossed_wall_normal = wall_crossing_primitive_normal(direction_word, point_radius, wall_velocity_point);
     depth_ratio = crossed_depth / max(crossed_phi, WALL_CROSSING_DISTANCE_FLOOR);
@@ -475,6 +544,11 @@ void wall_crossing_pair_geometry(vec3 fluid_position, vec3 wall_position, uint w
     if (WALL_CROSSING_GENERAL_GEOMETRY) {
         wall_crossing_general_pair_geometry(fluid_position, wall_position, plane_ids, crossed_wall_normal, depth_ratio,
                                             wall_velocity_point, wall_velocity_body);
+        if (!WALL_CROSSING_VELOCITY_OF_CROSSED_BODY) {
+            // round 2 sections 4 and 6 (junction_rule stationary): every primitive id of a record carries the record's
+            // body (the host's copies), so the record's body is k*'s and the table's word need not be read for it
+            wall_velocity_body = wall_crossing_body_id(wall_identity);
+        }
         return;
     }
     wall_velocity_point = wall_position;

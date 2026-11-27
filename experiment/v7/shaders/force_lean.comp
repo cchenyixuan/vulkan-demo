@@ -698,6 +698,9 @@ void dispatch_main() {
 #else
 void main() {
 #endif
+#ifdef WALL_CROSSING
+    wall_crossing_load_primitive_cache();      // round 2 section 6: the primitive table into shared memory (spec 149)
+#endif
 #ifdef FORCE_SEGMENT
     uint thread_id = gl_GlobalInvocationID.x + FORCE_SEGMENT_FIRST_THREAD;
 #else

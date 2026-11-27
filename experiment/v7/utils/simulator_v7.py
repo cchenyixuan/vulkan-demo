@@ -194,8 +194,15 @@ _WALL_CROSSING_FORCE_FACTORED = _default_switch("V7_WALL_CROSSING_FORCE_FACTORED
 if _LEAN_SELECTED and "zero_z" in _LEAN_SELECTED and not _WALL_CROSSING_ZERO_Z:
     raise ValueError("V7_FLUID_SEGMENT_ZERO_Z=1 with V7_WALL_CROSSING_ZERO_Z=0: one says on, the other off")
 # None = "auto" (the rule, SphSimulatorV7._near_wall_lanes); else the k asked for
-# round 2 (general geometry): the fused pass's pair counters (spec const 145), on unless V7_WALL_CROSSING_PAIR_COUNTERS=0
-_WALL_CROSSING_PAIR_COUNTERS = os.environ.get("V7_WALL_CROSSING_PAIR_COUNTERS", "1") != "0"
+# round 2 (general geometry): the fused pass's pair counters (spec const 145; a diagnostic): on with
+# V7_WALL_CROSSING_PAIR_COUNTERS=1, off with =0; unset: on when the non-finite check runs (SPH_NONFINITE_CHECK_STEPS > 0,
+# experiment/wall_crossing/nonfinite_check.py, which logs them)
+_WALL_CROSSING_PAIR_COUNTERS = (os.environ.get("V7_WALL_CROSSING_PAIR_COUNTERS") == "1"
+                                or (os.environ.get("V7_WALL_CROSSING_PAIR_COUNTERS") is None
+                                    and (os.environ.get("SPH_NONFINITE_CHECK_STEPS", "0") or "0").strip() not in ("", "0")))
+# round 2 section 6: V7_WALL_CROSSING_PRUNE=0 compiles every primitive kind and three primitives per wall (spec consts
+# 146 / 147 at their defaults) instead of what the slab uses
+_WALL_CROSSING_PRUNE = os.environ.get("V7_WALL_CROSSING_PRUNE", "1") != "0"
 _WALL_CROSSING_NEAR_WALL_LANES_SETTING = os.environ.get("V7_WALL_CROSSING_NEAR_WALL_LANES", "auto")
 if _WALL_CROSSING_NEAR_WALL_LANES_SETTING == "auto":
     _WALL_CROSSING_NEAR_WALL_LANES_EXPLICIT = None
@@ -2472,6 +2479,17 @@ class SphSimulatorV7:
                 # round 2 (report, round 2 section 2): 145 = the fused pass's pair counters (diagnostic,
                 # V7_WALL_CROSSING_PAIR_COUNTERS=0 turns them off)
                 wall_crossing_entries += [(145, 'I', 1 if _WALL_CROSSING_PAIR_COUNTERS else 0)]
+                # round 2 section 6: 146 the primitive kinds present, 147 the most primitives of a wall record
+                if _WALL_CROSSING_PRUNE:
+                    kinds, per_wall = self._wall_crossing_geometry_usage()
+                    wall_crossing_entries += [(146, 'I', kinds), (147, 'I', per_wall)]
+                # 149: 2 x the primitive table's rows, the table in shared memory (round 2 section 6;
+                # V7_WALL_CROSSING_PRIMITIVE_CACHE=0 keeps every read in the storage buffer)
+                if os.environ.get("V7_WALL_CROSSING_PRIMITIVE_CACHE", "1") != "0":
+                    wall_crossing_entries += [(149, 'I', 2 * int(self.case.wall_source.planes.shape[0]))]
+                # 148: v_w of the crossed primitive's body only with junction_rule crossed (round 2 section 4)
+                wall_crossing_entries += [(148, 'I', 1 if getattr(settings.geometry, "junction_rule", "stationary")
+                                          == "crossed" else 0)]
         return [
             (0,  'f', p.smoothing_length),
             (1,  'f', p.speed_of_sound),
@@ -4687,6 +4705,21 @@ class SphSimulatorV7:
         fields = struct.unpack("<I f " + "I " * 38, payload)
         return {name: fields[index]
                 for index, name in enumerate(_GLOBAL_STATUS_FIELD_NAMES)}
+
+    def _wall_crossing_geometry_usage(self) -> tuple[int, int]:
+        """Round 2 section 6 (spec consts 146, 147): the primitive kinds of the slab's general geometry (bit 0 half-space,
+        bit 1 cylinder, bit 2 sphere) and the most primitives a wall record of the slab holds (1 to 3)."""
+        from experiment.v7.utils.wall_store_v7 import WALL_STORE_PLANE_ID_NONE, unpack_plane_ids
+        geometry = self.case.numerics.wall_crossing.geometry
+        kinds = 0
+        for primitive in geometry.primitives:
+            kinds |= 1 << int(primitive.kind)
+        source = getattr(self.case, "wall_source", None)
+        per_wall = 3
+        if source is not None and source.plane_ids.size:
+            ids = unpack_plane_ids(source.plane_ids)
+            per_wall = max(1, int((ids != WALL_STORE_PLANE_ID_NONE).sum(axis=1).max()))
+        return kinds, per_wall
 
     def readback_wall_crossing_pair_counters(self, reset: bool = True) -> dict:
         """Round 2 (general geometry, spec const 145): the fused pass's pair counters since the last reset - the wall

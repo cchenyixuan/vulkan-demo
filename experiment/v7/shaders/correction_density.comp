@@ -613,6 +613,9 @@ void process_particle(uint self_particle_id) {
 // BAND_VOXEL_DISPATCH 0 / 1 / 2 at width NEIGHBOR_X_RANGE).
 // ---------------------------------------------------------------------------
 void main() {
+#ifdef WALL_CROSSING
+    wall_crossing_load_primitive_cache();      // round 2 section 6: the primitive table into shared memory (spec 149)
+#endif
     uint thread_id = gl_GlobalInvocationID.x;
     if (BAND_VOXEL_DISPATCH == 2u) {
         // V7_BAND_COMPACT_DISPATCH: thread = entry of the compacted band list

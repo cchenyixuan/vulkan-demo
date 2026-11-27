@@ -169,6 +169,52 @@ def frozen(arguments) -> int:
     return 0 if identical else 1
 
 
+# round 2 (sections 6 and 8): frozen states of the general path, a base build against this one. label -> (case, state;
+# a state path relative to OUT, or to the repository root when it starts with logs/)
+GENERAL_STATES = {
+    "n250_half_spaces": ("cases/general_geometry/cavity_2d_n250_box_half_spaces/case.yaml", STATES["n250"][1]),
+    "rot30_walls": ("cases/general_geometry/cavity_2d_n250_rot30_walls/case.yaml",
+                    "logs/general_geometry/cavity/cavity/rot30_walls_fix_r2/checkpoints/c0003024000.npz"),
+    "triangle": ("cases/general_geometry/hydrostatic_2d_triangle/case.yaml",
+                 "logs/general_geometry/guard/box_run/hydrostatic_2d_triangle/checkpoints/c0000068000.npz"),
+    "couette_r10": COVERAGE_STATES["couette_r10"],
+    "n50_3d_half_spaces": ("cases/general_geometry/cavity3d_n50_box_half_spaces/case.yaml", STATES["n50_3d"][1]),
+}
+
+
+def general(arguments) -> int:
+    """Round 2: the general path on frozen states (GENERAL_STATES), the build of --base against this one, each twice
+    (split dispatch, the step's pipelines; fused pass + force): the five outputs bitwise."""
+    base = pathlib.Path(arguments.base).resolve()
+    out = OUT / "general"
+    out.mkdir(parents=True, exist_ok=True)
+    summary = {}
+    lines = ["| 冻结状态（一般路径） | 比较 | " + " | ".join(FIELDS) + " |", "|---|---|" + "---|" * len(FIELDS)]
+    for label in arguments.labels.split(","):
+        case, state = GENERAL_STATES[label]
+        state_path = (REPOSITORY_ROOT / state) if state.startswith("logs/") else (OUT / state)
+        paths = {}
+        for build, repo in (("base", base), ("base_again", base), ("this", REPOSITORY_ROOT),
+                            ("this_again", REPOSITORY_ROOT)):
+            paths[build] = out / f"{label}_{build}.npz"
+            evaluate(repo, case, state_path, arguments.device, paths[build], fluid_inverse=True)
+        loaded = {build: dict(np.load(path)) for build, path in paths.items()}
+        summary[label] = {}
+        for name, (first, second) in (("base vs base_again", ("base", "base_again")),
+                                      ("this vs this_again", ("this", "this_again")),
+                                      ("base vs this", ("base", "this"))):
+            entry = compare(loaded[first], loaded[second])
+            summary[label][name] = entry
+            lines.append(f"| {label} | {name} | " + " | ".join(cell(entry[field]) for field in FIELDS) + " |")
+    (OUT / f"general_{arguments.tag}.json").write_text(json.dumps(summary, indent=1), encoding="utf-8")
+    TABLES.mkdir(parents=True, exist_ok=True)
+    (TABLES / f"regression_general_{arguments.tag}.md").write_text("\n".join(lines) + "\n", encoding="utf-8",
+                                                                   newline="\n")
+    print("\n".join(lines))
+    identical = all(entry["rows"] == 0 for label in summary for entry in summary[label]["base vs this"].values())
+    return 0 if identical else 1
+
+
 def lid_edge_distance(positions: np.ndarray, half_width: float, dimension: int) -> np.ndarray:
     """The distance of each (inside) row to the lid's edges: the two lid corners (+-a, a) in 2-D, the four lid edges
     y = a, |x| = a and y = a, |z| = a in 3-D (the lid is the plane y = a of the box [-a, a]^D)."""
@@ -279,9 +325,14 @@ def main() -> int:
     coverage_parser.add_argument("--device", type=int, default=1)
     coverage_parser.add_argument("--label", default="n50_3d", choices=sorted(COVERAGE_STATES))
     coverage_parser.add_argument("--repeats", type=int, default=3)
+    general_parser = commands.add_parser("general")
+    general_parser.add_argument("--base", required=True)
+    general_parser.add_argument("--device", type=int, default=1)
+    general_parser.add_argument("--labels", default=",".join(GENERAL_STATES))
+    general_parser.add_argument("--tag", default="section6")
     arguments = parser.parse_args()
     return {"spirv": spirv, "frozen": frozen, "half-spaces": half_spaces,
-            "coverage": coverage}[arguments.command](arguments)
+            "coverage": coverage, "general": general}[arguments.command](arguments)
 
 
 if __name__ == "__main__":
