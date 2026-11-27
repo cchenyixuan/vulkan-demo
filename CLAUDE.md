@@ -104,6 +104,36 @@ Summary for users: `claude/wall_store_report.md` section 11.7 (final defaults, e
 - **Gotcha — the overlap of the two split dispatches is fragile in the machine code:** builds that differ only in a spec constant or an inlined helper can lose it (k = 2: +19 % / +32 % / +32 % at 500² / 1000² / 2000²; (a)+(e) with S after the store +22–24 %). Instrumenting the shader changes the binary (the `*_timeline` builds, `V7_DISPATCH_TIMELINE=1`, do not show the loss). After any crossing shader change: whole-step timing (`V7_BENCH_TICK_DETAIL=step`) at 2-D 250² / 500² / 1000² and 3-D, not only per-dispatch ticks.
 - **Stalls:** one cavity run stalled in round 4 (K = 1 chain path, k = 1, timeline stuck after phase A, no TDR / device lost). A 5-hour soak in round 5 (both cards, k = 4 and k = 1, 301 runs, 71.4 M frames) did not reproduce it; cause unknown. Use `experiment/wall_crossing/soak.py` (watchdog with semaphore autopsy, nvidia-smi and queue probes) for long unattended runs on this Windows rig.
 
+### v7 crossing — general geometry, phase 1 (branch `v7-crossing-general-geometry`, rounds 1–4, 2026-11-26/28, local commits)
+
+Summary for users: `claude/general_geometry_report.md`, the phase-1 summary at the end of section "第四轮" (R4.8: method, results, known limits, every switch and how to go back, commands, commits); defaults in R4.5. The box path is unchanged: a crossing case without `numerics.wall_crossing.geometry` runs the old box code (spec const 143 = 0), bit-identical to tag `crossing-3d-benchmark`; simple / adami SPIR-V byte-identical in every round.
+
+- **Geometry = intersection of analytic primitives' fluid sides** (`experiment/v7/utils/wall_geometry_v7.py`; wall store `build_general_wall_source`; shader `wall_boundary.glsl` crossing section):
+  ```yaml
+  numerics:
+    wall_boundary: crossing
+    shift_correction: off              # default; directional (A) | gradient (B): round 3, not recommended
+    wall_crossing:
+      geometry:
+        primitives:                    # fluid = the intersection of their fluid sides
+          - {type: half_space, point: [x, y], normal: [nx, ny], body: 0}          # normal INTO the fluid
+          - {type: circle, centre: [0, 0], radius: 0.5, fluid: outside, body: 1}  # 3-D: cylinder (+ axis), sphere
+        bodies:                        # body 0 = the fixed walls
+          - {velocity: [0, 0]}
+          - {angular_velocity: 2.0, centre: [0, 0]}                               # 2-D: a number = about z
+          - {velocity: [1, 0], velocity_profile: {kind: quartic, start: [x0, y0], length: L}}   # round 4, smooth lid
+        junction_rule: stationary      # default (a lid's corner walls take the body at rest); crossed = round 1's rule
+        condition_limit: 29.5          # default gradient guard; 0 = off
+        lattice_fill: {fluid_material: .., wall_material: .., origin: [..], rotation_degrees: .., extent: {lower: [..], upper: [..]}}
+        analysis_rotation: {degrees: 30, centre: [0, 0]}   # tools only (turned back before the analysis)
+  ```
+  Lattice fill: fluid where sigma >= dx/2, walls where -h < sigma <= 0, 0 < sigma < dx/2 left empty (N dx^D < |Omega| by about (dx/2) x perimeter / area; the volume constraint keeps the initial volume). The loader's geometry check refuses solid cylinders / spheres with R < h (warns R < 3h) and fluid gaps narrower than h (`allow_unresolved` lets them through). Sharp convex solid edges cannot be expressed (an intersection only makes concave fluid corners).
+- **Spec consts 143–153** (table in `experiment/v7/shaders/README.md`): 143 general geometry, 144 guard, 145 pair counters (diagnostic), 146/147 pruning, 148 junction body, 149 primitive table in shared memory, 150/151/152 shift correction (only in the `*_shift_correction` modules), 153 velocity profile. The host appends them only for a case with a geometry.
+- **Defaults** (round 4, R4.5): `shift_correction: off`; pair counters (145) and the non-finite check off (with the counter code deleted the registers are identical: off costs nothing); no velocity profile (153 = 0, the code left out).
+- **Checks after ANY crossing shader change**: `python experiment/v7/compile_shaders_v7.py`, then `GENERAL_GEOMETRY_REGRESSION_OUT=logs/<round>/regression python -m experiment.wall_crossing.general_geometry_regression coverage --label n250|n50_3d|couette_r10|n250_smooth_lid --device 1` (the local driver 576.88 drops whole warps' near-wall stores in some builds; the same SPIR-V is clean on 610.88). Always set `GENERAL_GEOMETRY_REGRESSION_OUT` (else the tool's dumps overwrite earlier rounds'). Whole-step timing as well (the gotcha above).
+- **Non-finite check**: `SPH_NONFINITE_CHECK_STEPS=N` with `cavity_run` / `box_run` (host only: every N steps drain, read back, check finiteness and the particle count; on a failure it saves the states and the first bad particle's pairs and stops). It also turns the pair counters on (`pair_counters.jsonl`; since 7f00442 each pair counts twice per step, fused pass + force). N = 100 makes 500² CPU-bound; use 1000–2000.
+- **Known limits** (R4.8.3): a moving wall meeting a fixed wall at a corner (the cavity's lid) interacts with how the lattice cuts that corner: translating the 250² cavity by dx/3 against the lattice moves the walls-only extrema by 1.3–1.7 pp (even the axis-aligned cavity by 0.4 pp), so single runs cannot rank geometries; with a smooth lid (`velocity_profile`) the translation no longer matters but walls turned 30° stay 0.42–0.62 % (250²) / 0.36–0.52 % (500²) weaker than axis-aligned, shrinking only 6–16 % per refinement (not chased; ~13 % of the first layer sits below the 0.25 dx floor at both resolutions). R1/h = 40 Taylor–Couette blows up at CFL 0.15 (viscous time-step limit; 0.075 is stable). The shift correction makes Taylor–Couette worse (PST's steady mean shift ~ Omega² r dt / 2), so it stays off.
+
 ## Performance Benchmarks (current, measured 2026-05-22)
 
 | Configuration | fps | wall_time | vs single AMD | scaling efficiency |

@@ -274,6 +274,23 @@ compiled only into the `WALL_CROSSING` variants):
 | 141 | `WALL_CROSSING_LANES` | (`correction_density_lean.comp` / `force_lean.comp`, the `*_near_wall_lanes` builds) k invocations per near-wall particle in the near-wall pipelines; the simulator's rule (`V7_WALL_CROSSING_NEAR_WALL_LANES=auto`, the default since wall store round 4): k = 4 when 4 x (the slab's initial fluid particles in near-wall voxels) <= warps per SM x 32 x SM count, else 1 (no SM count from the device -> 1); an integer sets k. With a peer the phase-C band pipelines keep k = 1. |
 | 142 | `WALL_CROSSING_WALL_RATE_LOOP` | where the fused pass takes the wall pairs of S of a near-wall particle: **0 in the wall segment's loop (the default in 2-D and 3-D since wall store round 4)**, 1 a loop of their own after the epilogue's store (round 2's item S). Bit-identical results. Host: `simulator_v7.WALL_CROSSING_WALL_RATE_LOOP_BY_DIMENSION`, debug `V7_WALL_CROSSING_WALL_RATE_LOOP=combined / after_store`. The diagnostic `WALL_CROSSING_DIFFUSION_SUMMED` build always sums after the store. |
 
+General geometry (branch `v7-crossing-general-geometry`, `claude/general_geometry_report.md` rounds 1-4; declared in
+`wall_boundary.glsl` / `shift_correction.glsl`; the host appends 143-153 only for a case with
+`numerics.wall_crossing.geometry`, so a box slab's specialization table is the one it always had):
+
+| id | name | meaning |
+|---|---|---|
+| 143 | `WALL_CROSSING_GEOMETRY` | **0 the axis-aligned box (the default: the box path, bit-identical to tag `crossing-3d-benchmark`)**; 1 the general geometry: the fluid region is the intersection of the fluid sides of analytic primitives (half-space, cylinder / circle, sphere; fluid inside or outside), the plane table holds the primitive table (`[2k]` = direction, word; `[2k+1]` = point, radius), per pair k* = argmin of phi^/(phi^ + d) over the record's primitives, depth ratio d/max(phi, floor), v_w at x_c, a_w at x_j |
+| 144 | `WALL_CROSSING_CONDITION_LIMIT` | the gradient guard: above this ‖A_f‖_F ‖A_f⁻¹‖_F the one-sided gradients are 0; 0 = off; general geometry default 29.5 (`condition_limit`) |
+| 145 | `WALL_CROSSING_PAIR_COUNTERS` | diagnostic, **0 off (the default)**: 1 counts per step the wall pairs with phi_k* < 0, those with phi below the floor, the largest coefficient and the pairs (set 3 binding 13, atomics in `wall_crossing_general_pair_geometry`; the fused pass and force both run it, so every pair counts twice per step). On with `V7_WALL_CROSSING_PAIR_COUNTERS=1` or whenever `SPH_NONFINITE_CHECK_STEPS` > 0. Off costs no registers; on, the 3-D near-wall force goes 56 → 64 (2-D unchanged) |
+| 146 / 147 | `WALL_CROSSING_PRIMITIVE_KINDS` / `_PRIMITIVES_PER_WALL` | the kinds present (bit 0 half-space, 1 cylinder, 2 sphere) and the most primitives of a wall record (1-3), from the case (`V7_WALL_CROSSING_PRUNE=0`: 7 and 3) |
+| 148 | `WALL_CROSSING_VELOCITY_BODY` | v_w of **0 the record's body (`junction_rule: stationary`, the default: a lid corner wall is the fixed wall's)** or 1 the crossed primitive's body (`junction_rule: crossed`) |
+| 149 | `WALL_CROSSING_PRIMITIVE_ROWS` | 2 x the primitive table's rows: the table copied to shared memory (the default); 0 = read from the storage buffer (`V7_WALL_CROSSING_PRIMITIVE_CACHE=0`) |
+| 150 | `SHIFT_CORRECTION_MODE` | `numerics.shift_correction` (only in the `*_shift_correction` modules): 1 directional (A), 2 gradient (B); **off (the default) runs the modules without the code** |
+| 151 | `SHIFT_CORRECTION_PRESCRIBED_SHIFT` | unit tests: the displacement given by the host (`V7_SHIFT_CORRECTION_PRESCRIBED=1`) |
+| 152 | (predict) | `predict_shift_correction`'s apply-only build (the defrag command adds the pending correction) |
+| 153 | `WALL_CROSSING_VELOCITY_PROFILE` | round 4, **0 off (the default: the code is left out)**; 1 a body's `velocity_profile`: v_b(x) = V_b 16 s²(1 − s)² on [0, 1] (0 outside), s = (x − p0)·t/L, t = V_b/\|V_b\|, at x_c (the smooth lid; translating bodies only). The host keeps 1/(L\|V_b\|) and −(p0·t)/L in the w of body rows 0 and 2 |
+
 Free: none in 116-130. `_test_seam_layout.py` (`check_packed_shader_layout`) fails when one id names two constants.
 
 ---

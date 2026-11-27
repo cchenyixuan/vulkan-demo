@@ -400,8 +400,10 @@ void wall_crossing_primitive_distances(vec4 direction_word, vec4 point_radius, v
     depth = -side * (length(wall_relative) - radius);           // -sigma_k(r_j)
 }
 
-// Round 2, section 2: the pair counters of the general geometry (spec const 145 = 1; diagnostic). The fused pass adds
-// per step: [0] the wall pairs whose crossed primitive k* has phi < 0 (r_i on its solid side), [1] those with
+// Round 2, section 2: the pair counters of the general geometry (spec const 145 = 1; diagnostic). Every call of
+// wall_crossing_general_pair_geometry adds, and both the fused pass and force call it, so a step counts each wall pair
+// twice (since 7f00442; be8ab10 flushed the fused pass's counts only; round 4): [0] the wall pairs whose crossed
+// primitive k* has phi < 0 (r_i on its solid side), [1] those with
 // phi < the distance floor (the coefficient 1 + d / floor: the floor binds), [2] the largest coefficient 1 + d / max(phi,
 // floor) (floatBitsToUint, atomicMax: positive floats order as their bits), [3] the pairs counted. The host reads and
 // zeroes them (simulator_v7.readback_wall_crossing_pair_counters). Atomics per pair (a diagnostic): module-scope counters
