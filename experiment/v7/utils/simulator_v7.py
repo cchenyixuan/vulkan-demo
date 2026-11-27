@@ -203,6 +203,12 @@ _WALL_CROSSING_PAIR_COUNTERS = (os.environ.get("V7_WALL_CROSSING_PAIR_COUNTERS")
 # round 2 section 6: V7_WALL_CROSSING_PRUNE=0 compiles every primitive kind and three primitives per wall (spec consts
 # 146 / 147 at their defaults) instead of what the slab uses
 _WALL_CROSSING_PRUNE = os.environ.get("V7_WALL_CROSSING_PRUNE", "1") != "0"
+# general geometry round 3 (numerics.shift_correction, shaders/shift_correction.glsl): the values in the order of spec
+# const 150, and the modules' suffix (compile_shaders_v7.SHIFT_CORRECTION_SUFFIX). V7_SHIFT_CORRECTION_PRESCRIBED=1
+# (unit tests, spec const 151): the correction takes the displacement the host wrote to the shift buffer.
+SHIFT_CORRECTION_MODES = ("off", "directional", "gradient")
+_SHIFT_CORRECTION_SUFFIX = "_shift_correction"
+_SHIFT_CORRECTION_PRESCRIBED = os.environ.get("V7_SHIFT_CORRECTION_PRESCRIBED", "0") == "1"
 _WALL_CROSSING_NEAR_WALL_LANES_SETTING = os.environ.get("V7_WALL_CROSSING_NEAR_WALL_LANES", "auto")
 if _WALL_CROSSING_NEAR_WALL_LANES_SETTING == "auto":
     _WALL_CROSSING_NEAR_WALL_LANES_EXPLICIT = None
@@ -983,6 +989,10 @@ class SphSimulatorV7:
                  *, sync_scheme: str = "aggregated") -> None:
         self.ctx = ctx
         self.case = case
+        if self._shift_correction_mode:
+            # round 3 (numerics.shift_correction): the pending (g_v, g_rho) of the last force belongs to a step-boundary
+            # state (the next predict adds it); an older checkpoint without it restarts with 0 (restart_init)
+            self.RESTART_FIELD_LAYOUT = {**type(self).RESTART_FIELD_LAYOUT, "shift_correction": (4, np.float32)}
         # E37 wall boundary option (case.yaml numerics.wall_boundary, shaders/wall_boundary.glsl): simple = the v6
         # walls (default), adami = Adami et al. 2012 wall pressure + no-slip with the walls storing rho0 (E36's
         # adami_rho0, v7-wall-bc WALL_BC = 3). adami runs one slab only: wall_extrapolate.comp reads local
@@ -1173,6 +1183,13 @@ class SphSimulatorV7:
         """case.yaml numerics.wall_boundary == crossing (the crossing-fraction walls, shaders/wall_boundary.glsl).
         Read from the case, as _wall_adami."""
         return self.case.numerics.wall_boundary == "crossing"
+
+    @property
+    def _shift_correction_mode(self) -> int:
+        """General geometry round 3: numerics.shift_correction (shaders/shift_correction.glsl) as spec const 150, 0 off
+        (the modules without the SHIFT_CORRECTION macro), 1 directional (A), 2 gradient (B). The case loader refuses it
+        off crossing's general geometry. Read from the case, as _wall_adami."""
+        return SHIFT_CORRECTION_MODES.index(getattr(self.case.numerics, "shift_correction", "off"))
 
     @property
     def _wall_crossing_split(self) -> bool:
@@ -1805,6 +1822,18 @@ class SphSimulatorV7:
                  for binding, name in ((9, "wall_store_near_wall_voxel_flag"), (10, "wall_store_voxel_offset"),
                                        (11, "wall_store_particles"), (12, "wall_store_planes"),
                                        (13, "wall_store_bodies"), (14, "wall_store_rules"))]
+            if self._shift_correction_mode:
+                # round 3 (numerics.shift_correction, shaders/shift_correction.glsl), only then: set 0 binding 16 =
+                # per particle (g_v, g_rho), written by force, added by the next predict (zeroed by the defrag's apply;
+                # not permuted, not transported; in the restart state); binding 17 = the generic gradient store, field
+                # 0 = (grad v, grad rho), DIMENSION vec4 per particle (B; A: a stub its modules never read)
+                dimension = int(case.physics.dimension)
+                wall_crossing_specs += [
+                    _BufferSpec("shift_correction", 0, 16, 16 * pool_capacity, BSU | TRANSFER),
+                    _BufferSpec("field_gradient", 0, 17,
+                                16 * dimension * pool_capacity if self._shift_correction_mode == 2 else 16 * dimension,
+                                BSU | TRANSFER),
+                ]
         # numerics.volume_constraint.gpu_mean_volume (report section 22; only then): set 3 binding 11 = one (sum of
         # delta_i, fluid count) pair per workgroup of the per-own-particle dispatch (volume_constraint_reduction.comp)
         volume_constraint_specs = [
@@ -2362,6 +2391,10 @@ class SphSimulatorV7:
         lean_files = ({name: name + _LEAN_SUFFIX
                        for name in ("correction_density", "correction_density_deep_wall_skip", "force")}
                       if _LEAN_SUFFIX and not self._wall_crossing else {})
+        if self._shift_correction_mode:
+            # round 3 (numerics.shift_correction): predict's SHIFT_CORRECTION build under the name "predict" (the step's
+            # predict and, with spec const 152 = 1, the defrag command's apply)
+            lean_files["predict"] = "predict" + _SHIFT_CORRECTION_SUFFIX
         modules: dict[str, object] = {}
         for shader_name in (
             "bootstrap_half_kick", "initialize_voxelization",
@@ -2490,6 +2523,11 @@ class SphSimulatorV7:
                 # 148: v_w of the crossed primitive's body only with junction_rule crossed (round 2 section 4)
                 wall_crossing_entries += [(148, 'I', 1 if getattr(settings.geometry, "junction_rule", "stationary")
                                           == "crossed" else 0)]
+                # round 3: 150 numerics.shift_correction (1 directional, 2 gradient; only then: off keeps the entries),
+                # 151 the unit tests' prescribed displacement (V7_SHIFT_CORRECTION_PRESCRIBED=1)
+                if self._shift_correction_mode:
+                    wall_crossing_entries += [(150, 'I', self._shift_correction_mode),
+                                              (151, 'I', 1 if _SHIFT_CORRECTION_PRESCRIBED else 0)]
         return [
             (0,  'f', p.smoothing_length),
             (1,  'f', p.speed_of_sound),
@@ -2670,6 +2708,7 @@ class SphSimulatorV7:
         the defaults (2-D: item (a), the copies' *_lean_zero_z builds; 3-D: the plain builds), the experimental items
         on top, or the debug build that takes one register item back (WALL_CROSSING_REVERT_SWITCHES), or the
         diagnostic summed density diffusion (fused only)."""
+        self._check_shift_correction_builds()
         if _WALL_CROSSING_DIFFUSION_SUMMED:
             return "correction_density_wall_crossing_diffusion_summed", "force_wall_crossing"
         if _WALL_CROSSING_REVERTED:
@@ -2677,8 +2716,21 @@ class SphSimulatorV7:
             return f"correction_density_wall_crossing{suffix}", f"force_wall_crossing{suffix}"
         items = self._wall_crossing_items()
         timeline = "_timeline" if _DISPATCH_TIMELINE else ""   # DIAGNOSTIC V7_DISPATCH_TIMELINE
+        # round 3: the SHIFT_CORRECTION builds with numerics.shift_correction on
+        timeline += _SHIFT_CORRECTION_SUFFIX if self._shift_correction_mode else ""
         return (_wall_crossing_lean_name("correction_density", items) + timeline,
                 _wall_crossing_lean_name("force", items) + timeline)
+
+    def _check_shift_correction_builds(self) -> None:
+        """Round 3: the SHIFT_CORRECTION builds exist for the default items only (none, (a); (d); the lanes); the
+        debug / diagnostic builds and the experimental items have none."""
+        if not self._shift_correction_mode:
+            return
+        unsupported = [item for item in self._wall_crossing_items() if item != "zero_z"]
+        if _WALL_CROSSING_OLD_BUILD or _DISPATCH_TIMELINE or unsupported:
+            raise ValueError("numerics.shift_correction: no SHIFT_CORRECTION build for the debug / diagnostic builds "
+                             f"(V7_WALL_CROSSING_DIFFUSION_SUMMED / _REVERT / V7_DISPATCH_TIMELINE) or the items "
+                             f"{unsupported} (compile_shaders_v7.SHIFT_CORRECTION_VARIANTS)")
 
     def _wall_crossing_near_wall_module_names(self, lanes_allowed: bool = True) -> tuple:
         """(fused, force) modules of organisation (B)'s near-wall pipelines: the items of _wall_crossing_module_names
@@ -2691,6 +2743,7 @@ class SphSimulatorV7:
             items = tuple(item for item in items if item == "zero_z")
         lanes = self._near_wall_lanes() > 1 and lanes_allowed
         timeline = "_timeline" if _DISPATCH_TIMELINE else ""   # DIAGNOSTIC V7_DISPATCH_TIMELINE
+        timeline += _SHIFT_CORRECTION_SUFFIX if self._shift_correction_mode else ""   # round 3
         force = (_wall_crossing_lean_name("force", items, factored=_WALL_CROSSING_FORCE_FACTORED, lanes=lanes)
                  + timeline)
         return _wall_crossing_lean_name("correction_density", items, lanes=lanes) + timeline, force
@@ -3168,6 +3221,11 @@ class SphSimulatorV7:
                 shader=self.shader_modules[key],
                 entries=self._global_entries(),
             )
+        if self._shift_correction_mode:
+            # round 3 (numerics.shift_correction): predict's build with spec const 152 = 1, the pending correction only;
+            # the defrag command runs it before it permutes the pool (_record_defrag_cmd)
+            pipelines["shift_correction_apply"] = self._create_pipeline(
+                shader=self.shader_modules["predict"], entries=self._global_entries() + [(152, 'I', 1)])
 
         # ghost_send per direction (E39 B6: ghost_send_lanes_<direction> with V7_GHOST_SEND_LANES > 0 — no
         # ghost_send_<direction> pipeline then, so a recording that binds the old kernel fails loudly)
@@ -3393,6 +3451,11 @@ class SphSimulatorV7:
                              + (f"organisation (B), {len(self._wall_crossing_split_dispatches)} passes split, phase C "
                                 f"band mode {_WALL_CROSSING_SPLIT_BAND_MODE}" if self._wall_crossing_split
                                 else "organisation (A), one pipeline per pass") + ")")
+        if self._shift_correction_mode:
+            cascade_note += (f" (numerics.shift_correction {SHIFT_CORRECTION_MODES[self._shift_correction_mode]}: the "
+                             f"{_SHIFT_CORRECTION_SUFFIX} builds, spec const 150 = {self._shift_correction_mode}"
+                             + (", the displacement prescribed (V7_SHIFT_CORRECTION_PRESCRIBED=1)"
+                                if _SHIFT_CORRECTION_PRESCRIBED else "") + ")")
         print(f"[SimV7] compute pipelines: {len(pipelines)}{cascade_note}")
         return pipelines
 
@@ -4590,6 +4653,12 @@ class SphSimulatorV7:
         self._volume_constraint_restart = volume_constraint
         self._start_volume_constraint()
         layout = self.RESTART_FIELD_LAYOUT
+        if "shift_correction" in layout and "shift_correction" not in state:
+            # round 3: a checkpoint written without numerics.shift_correction: no pending correction
+            print("[SimV7] restart: the state has no shift_correction (pending correction 0 for the first step)",
+                  flush=True)
+            state = {**state, "shift_correction": np.zeros((np.asarray(state["position_voxel_id"]).shape[0], 4),
+                                                           dtype=np.float32)}
         missing = [name for name in layout if name not in state]
         if missing:
             raise ValueError(f"restart state lacks {missing}")
@@ -5762,6 +5831,17 @@ class SphSimulatorV7:
         # frame, and we don't want stale defrag readings).
         self._bench_reset_defrag(cmd, "defrag_start")
         self._record_compute_barrier(cmd)
+
+        # 0. round 3 (numerics.shift_correction): the pending correction of the last force (shift_correction, which is
+        # not permuted) is added to the velocity and the density now, and the buffer zeroed, so the next predict adds
+        # 0: the same arithmetic as without the defrag (v + g in both)
+        if self._shift_correction_mode:
+            self._bind_pipeline_and_sets(cmd, "shift_correction_apply")
+            vkCmdDispatch(cmd, self._per_own_particle_dispatch_count(), 1, 1)
+            self._record_compute_barrier(cmd)
+            self._record_compute_to_transfer_barrier(cmd)
+            correction = self.buffers["shift_correction"]
+            vkCmdFillBuffer(cmd, correction.handle, 0, correction.size, 0)
 
         # 1. Reset scratch counter (atomic order: defrag.comp's atomicAdd base). Prefix order (E9 default): the
         # kernel reads voxel_base_offset instead and never touches the counter; the host put the own-particle

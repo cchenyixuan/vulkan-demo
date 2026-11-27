@@ -1,0 +1,66 @@
+schema_version: 2
+
+# ROUND 3 (claude/general_geometry_report.md, 第三轮): cavity_2d_n1000_box_half_spaces with numerics.shift_correction directional (A).
+# GENERAL GEOMETRY (claude/general_geometry_report.md, round 2 section 6, timing): the 1000^2 cavity
+# (cases/lid_driven_cavity_2d_n1000_xi0p001_eps0p0025_crossing: its particles, numerics, materials) with the box
+# [-0.5005, 0.5005]^2 as four half-spaces (the general path).
+
+time:
+  total: null
+  max_steps: null
+  output_cadence: null
+
+physics:
+  dimension: 2
+  h: 0.005000
+  particle_radius: 0.000500
+  lattice: grid
+  calibrate_volume: true
+  speed_of_sound: 100
+  power: 7
+  cfl: 0.15
+  gravity: [0.0, 0.0, 0.0]
+
+numerics:
+  shift_correction: directional
+  use_density_diffusion: true
+  delta_coefficient: 0.1
+  use_kcg_correction: true
+  regularization:
+    xi: 0.001
+    det_threshold: 1.0e-4
+    frobenius_max: 10.0
+  epsilon_squared_factor: 0.0025
+  use_pst: true
+  pst_main: 0.1
+  pst_anti: 0.0005
+  defrag_enabled: true
+  defrag_cadence: 1000
+  wall_boundary: crossing
+  volume_constraint:
+    enabled: true
+  wall_crossing:
+    geometry:
+      primitives:
+        - {type: half_space, name: left, point: [-0.50049999999999994, 0.0], normal: [1, 0.0]}
+        - {type: half_space, name: right, point: [0.50049999999999994, 0.0], normal: [-1, 0.0]}
+        - {type: half_space, name: bottom, point: [0.0, -0.50049999999999994], normal: [0.0, 1]}
+        - {type: half_space, name: lid, point: [0.0, 0.50049999999999994], normal: [0.0, -1], body: 1}
+      bodies:
+        - {name: fixed, velocity: [0.0, 0.0]}
+        - {name: lid, velocity: [1, 0.0]}
+
+capacities:
+  pool_size: 1203584
+  max_per_voxel: 96
+  max_incoming: 16
+  workgroup: 128
+
+material_library: ../../../materials/standard.yaml
+
+geometry:
+  frame: ../../lid_driven_cavity_2d_n1000/frame.obj
+  particles:
+    - {file: ../../lid_driven_cavity_2d_n1000/domain.obj,   material: stick_water}
+    - {file: ../../lid_driven_cavity_2d_n1000/wall.obj,     material: stick_wall}
+    - {file: ../../lid_driven_cavity_2d_n1000/wall_top.obj, material: stick_lid}

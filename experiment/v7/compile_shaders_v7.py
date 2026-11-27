@@ -135,6 +135,26 @@ TIMELINE_BASES = (
 TIMELINE_VARIANTS = tuple((f"{name}_timeline", source, (*macros, "DISPATCH_TIMELINE"))
                           for name, source, macros in TIMELINE_BASES)
 
+# General geometry round 3 (numerics.shift_correction directional / gradient; shaders/shift_correction.glsl): the
+# SHIFT_CORRECTION builds of crossing's modules (<module>_shift_correction, the copies with the macro; spec const 150
+# picks A or B) and of predict.comp (predict_shift_correction). A slab with the correction off runs the modules
+# without the macro, which keep their bytes. Item sets: none (3-D) and (a) (2-D), with and without item (d) (force)
+# and the near-wall lanes.
+SHIFT_CORRECTION_SUFFIX = "_shift_correction"
+SHIFT_CORRECTION_VARIANTS = (
+    ("predict" + SHIFT_CORRECTION_SUFFIX, "predict.comp", ("SHIFT_CORRECTION",)),
+    *((wall_crossing_module_name("correction_density", items, lanes=lanes) + SHIFT_CORRECTION_SUFFIX,
+       "correction_density_lean.comp",
+       ("WALL_CROSSING", *(LEAN_ITEM_MACROS[item] for item in items),
+        *(("WALL_CROSSING_NEAR_WALL_LANES",) if lanes else ()), "SHIFT_CORRECTION"))
+      for items in ((), ("zero_z",)) for lanes in (False, True)),
+    *((wall_crossing_module_name("force", items, factored=factored, lanes=lanes) + SHIFT_CORRECTION_SUFFIX,
+       "force_lean.comp",
+       ("WALL_CROSSING", *(LEAN_ITEM_MACROS[item] for item in items), *(("LEAN_FORCE_FACTORED",) if factored else ()),
+        *(("WALL_CROSSING_NEAR_WALL_LANES",) if lanes else ()), "SHIFT_CORRECTION"))
+      for items in ((), ("zero_z",)) for factored in (False, True) for lanes in (False, True)),
+)
+
 # E39 B4: (output name, source, preprocessor macros): a source compiled a
 # second time with -D<macro> into spv/<output name>.comp.spv. The variant's code
 # sits in the source behind #ifdef, so the plain build of the source (no macro)
@@ -166,6 +186,8 @@ SHADER_VARIANTS = (
     *LEAN_VARIANTS,
     # DIAGNOSTIC (section 10.4): the dispatch timeline builds (TIMELINE_VARIANTS above)
     *TIMELINE_VARIANTS,
+    # general geometry round 3: numerics.shift_correction (SHIFT_CORRECTION_VARIANTS above)
+    *SHIFT_CORRECTION_VARIANTS,
 )
 
 

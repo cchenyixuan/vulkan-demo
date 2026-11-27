@@ -14,6 +14,13 @@
 #ifdef DEEP_WALL_SKIP
 #include "deep_wall_skip.glsl"
 #endif
+#ifdef SHIFT_CORRECTION
+// general geometry round 3 (numerics.shift_correction, shift_correction.glsl): the crossing copy's builds only
+#if !defined(WALL_CROSSING) || defined(DEEP_WALL_SKIP) || defined(WALL_CROSSING_DIFFUSION_SUMMED)
+#error SHIFT_CORRECTION is an item of the wall_boundary crossing copy (not with DEEP_WALL_SKIP / DIFFUSION_SUMMED)
+#endif
+#include "shift_correction.glsl"
+#endif
 
 // ============================================================================
 // correction_density.comp - E39 B1 (audit H01, V7_FUSED_CORRECTION_DENSITY):
@@ -209,6 +216,9 @@ void wall_crossing_wall_rate_pair(uint wall_index, vec3 neighbor_position, vec3 
 #ifdef WALL_CROSSING_DIFFUSION_SUMMED
                                   , inout vec3 summed_wall_diffusion_vector, inout vec3 summed_wall_reflection_vector
 #endif
+#ifdef SHIFT_CORRECTION
+                                  , inout vec3 wall_density_gradient_sum, inout mat3 velocity_gradient_sum
+#endif
                                   ) {
     vec3 gravity_vector = vec3(GRAVITY_X, GRAVITY_Y, GRAVITY_Z);
     vec3 position_difference_self_to_neighbor = -position_difference_neighbor_to_self; // = r_j - r_i
@@ -235,6 +245,29 @@ void wall_crossing_wall_rate_pair(uint wall_index, vec3 neighbor_position, vec3 
         wall_velocity, self_velocity, crossed_wall_normal);
 
     vec3 rate_vector = (-self_density * neighbor_volume) * pair_velocity_difference;
+#ifdef SHIFT_CORRECTION
+    // round 3: the wall pair of B's velocity gradient (the continuity rule's v_j - v_i) and of the density gradient
+    // (the density rule's rho_j - rho_i, needed with or without the diffusion), then the diffusion as below
+    if (SHIFT_CORRECTION_GRADIENT) {
+        shift_correction_accumulate_outer(velocity_gradient_sum, pair_velocity_difference, kernel_gradient_value,
+                                          neighbor_volume);
+    }
+    {
+        vec3 wall_acceleration = wall_crossing_body_acceleration(
+            wall_crossing_body_id(wall_identity), wall_crossing_acceleration_point(neighbor_position, mirror_displacement));
+        float psi_ij = wall_crossing_rule_scalar_difference(
+            wall_crossing_rule(rule_base, WALL_CROSSING_RULE_DENSITY), extrapolation_factor, self_density,
+            one_sided_density_gradient, position_difference_self_to_neighbor - mirror_displacement,
+            density_over_sound_speed_squared * (gravity_vector - wall_acceleration),
+            mirror_displacement);
+        shift_correction_accumulate(wall_density_gradient_sum, (neighbor_volume * psi_ij) * kernel_gradient_value);
+        if (USE_DENSITY_DIFFUSION) {
+            rate_vector += (diffusion_coefficient * psi_ij * neighbor_volume
+                            / (distance * distance + EPS_H_SQUARED))
+                         * position_difference_self_to_neighbor;
+        }
+    }
+#else
 #ifdef WALL_CROSSING_DIFFUSION_SUMMED
     if (USE_DENSITY_DIFFUSION) {
         summed_wall_diffusion_vector += (neighbor_volume * distance * distance
@@ -259,6 +292,7 @@ void wall_crossing_wall_rate_pair(uint wall_index, vec3 neighbor_position, vec3 
                         / (distance * distance + EPS_H_SQUARED))
                      * position_difference_self_to_neighbor;
     }
+#endif
     // S += q_j ⊗ ∇W_ij, symmetric part
     if (DIMENSION == 2u) {
         density_rate_diagonal.xy    += rate_vector.xy * kernel_gradient_value.xy;
@@ -278,7 +312,19 @@ void wall_crossing_wall_segment(uint self_particle_id, vec3 self_position, ivec3
                                 vec3 self_velocity, float self_density, MaterialParameters self_params,
                                 float diffusion_coefficient, vec3 fluid_density_gradient,
                                 inout mat3 correction_matrix, inout float kernel_sum,
-                                inout vec3 density_rate_diagonal, inout vec3 density_rate_off_diagonal) {
+                                inout vec3 density_rate_diagonal, inout vec3 density_rate_off_diagonal
+#ifdef SHIFT_CORRECTION
+                                , inout vec3 shift_gradient_sum, inout vec3 shift_structure_sum,
+                                inout vec3 shift_anti_sum, inout vec3 wall_density_gradient_sum,
+                                inout mat3 velocity_gradient_sum
+#endif
+                                ) {
+#ifdef SHIFT_CORRECTION
+    // round 3, A: the wall pairs of the shift (force's: the wall's density is the rest density)
+    bool shift_summed_here = SHIFT_CORRECTION_DIRECTIONAL && !SHIFT_CORRECTION_PRESCRIBED && USE_PST;
+    float shift_delta_x = 2.0 * self_params.radius;
+    float shift_kernel_value_at_delta_x = evaluate_kernel(shift_delta_x);
+#endif
     // ---- between the segments: A_f^-1 for force (0 / a count on a fallback)
     mat3 fluid_correction_inverse;
     bool fluid_inverse_valid = wall_crossing_invert_fluid_matrix(correction_matrix, fluid_correction_inverse);
@@ -357,6 +403,14 @@ void wall_crossing_wall_segment(uint self_particle_id, vec3 self_position, ivec3
                     correction_matrix += neighbor_volume
                         * outerProduct(position_difference_self_to_neighbor, kernel_gradient_value);
                     kernel_sum += neighbor_volume * kernel_value;
+#ifdef SHIFT_CORRECTION
+                    if (shift_summed_here) {
+                        shift_correction_shift_pair(distance, kernel_value, kernel_gradient_value,
+                                                    self_params.rest_density, self_density, shift_delta_x,
+                                                    shift_kernel_value_at_delta_x, shift_gradient_sum,
+                                                    shift_structure_sum, shift_anti_sum);
+                    }
+#endif
 #ifndef WALL_CROSSING_DIFFUSION_SUMMED
                     if (!WALL_CROSSING_WALL_RATE_AFTER_STORE) {
                         wall_crossing_wall_rate_pair(wall_index, neighbor_position,
@@ -364,7 +418,11 @@ void wall_crossing_wall_segment(uint self_particle_id, vec3 self_position, ivec3
                                                      kernel_gradient_value, self_position, self_velocity,
                                                      self_density, diffusion_coefficient, one_sided_density_gradient,
                                                      density_over_sound_speed_squared, density_rate_diagonal,
-                                                     density_rate_off_diagonal);
+                                                     density_rate_off_diagonal
+#ifdef SHIFT_CORRECTION
+                                                     , wall_density_gradient_sum, velocity_gradient_sum
+#endif
+                                                     );
                     }
 #endif
                 }
@@ -388,6 +446,9 @@ void wall_crossing_wall_rate_segment(uint self_particle_id, vec3 self_position, 
 #ifdef WALL_CROSSING_DIFFUSION_SUMMED
                                      , inout vec3 summed_one_sided_gradient, inout vec3 summed_gradient_excess,
                                      inout vec3 summed_wall_diffusion_vector, inout vec3 summed_wall_reflection_vector
+#endif
+#ifdef SHIFT_CORRECTION
+                                     , inout vec3 wall_density_gradient_sum, inout mat3 velocity_gradient_sum
 #endif
                                      ) {
     vec4 fluid_inverse_diagonal_and_xy = wall_crossing_fluid_inverse[self_particle_id * 2u];
@@ -445,6 +506,9 @@ void wall_crossing_wall_rate_segment(uint self_particle_id, vec3 self_position, 
                                                  density_rate_diagonal, density_rate_off_diagonal
 #ifdef WALL_CROSSING_DIFFUSION_SUMMED
                                                  , summed_wall_diffusion_vector, summed_wall_reflection_vector
+#endif
+#ifdef SHIFT_CORRECTION
+                                                 , wall_density_gradient_sum, velocity_gradient_sum
 #endif
                                                  );
                 }
@@ -514,6 +578,18 @@ void process_particle(uint self_particle_id) {
     float kernel_sum        = 0.0;
     vec3  density_rate_diagonal     = vec3(0.0);   // (S_xx, S_yy, S_zz)
     vec3  density_rate_off_diagonal = vec3(0.0);   // (S_xy + S_yx, S_xz + S_zx, S_yz + S_zy)
+#ifdef SHIFT_CORRECTION
+    // round 3 (shift_correction.glsl): A's three shift sums; the wall pairs of the density gradient (the fluid's is
+    // density_gradient); B's velocity gradient sum G_i. Summed per lane, added over the lanes after the last loop.
+    vec3 shift_gradient_sum        = vec3(0.0);
+    vec3 shift_structure_sum       = vec3(0.0);
+    vec3 shift_anti_sum            = vec3(0.0);
+    vec3 wall_density_gradient_sum = vec3(0.0);
+    mat3 velocity_gradient_sum     = mat3(0.0);
+    bool  shift_summed_here = SHIFT_CORRECTION_DIRECTIONAL && !SHIFT_CORRECTION_PRESCRIBED && USE_PST;
+    float shift_delta_x = 2.0 * self_params.radius;
+    float shift_kernel_value_at_delta_x = evaluate_kernel(shift_delta_x);
+#endif
 
     int neighbor_z_range = int(NEIGHBOR_Z_RANGE);
 
@@ -591,6 +667,20 @@ void process_particle(uint self_particle_id) {
 
                     // ---- Kernel sum: Σ V_j · W_ij
                     kernel_sum += neighbor_volume * kernel_value;
+#ifdef SHIFT_CORRECTION
+                    // ---- round 3: A's shift pair (force's expressions, this pass's rho_n), B's G_i
+                    if (shift_summed_here) {
+                        shift_correction_shift_pair(distance, kernel_value, kernel_gradient_value,
+                                                    density_from_stored(neighbor_stored_density), self_density,
+                                                    shift_delta_x, shift_kernel_value_at_delta_x, shift_gradient_sum,
+                                                    shift_structure_sum, shift_anti_sum);
+                    }
+                    if (SHIFT_CORRECTION_GRADIENT) {
+                        shift_correction_accumulate_outer(velocity_gradient_sum,
+                                                          neighbor_velocity_mass.xyz - self_velocity,
+                                                          kernel_gradient_value, neighbor_volume);
+                    }
+#endif
 
                     // ---- Density: density.comp's pairs (a wall self skips wall neighbours)
                     if (!density_active) continue;
@@ -640,7 +730,12 @@ void process_particle(uint self_particle_id) {
     if (WALL_CROSSING_WALL_SEGMENT_COMPILED && self_near_wall) {
         wall_crossing_wall_segment(self_particle_id, self_position, self_voxel_coord, self_velocity, self_density,
                                    self_params, diffusion_coefficient, density_gradient, correction_matrix,
-                                   kernel_sum, density_rate_diagonal, density_rate_off_diagonal);
+                                   kernel_sum, density_rate_diagonal, density_rate_off_diagonal
+#ifdef SHIFT_CORRECTION
+                                   , shift_gradient_sum, shift_structure_sum, shift_anti_sum,
+                                   wall_density_gradient_sum, velocity_gradient_sum
+#endif
+                                   );
     }
 #endif
     ;   // (an empty statement: ends the preprocessor block for _test_seam_layout's comparison of the epilogue as text)
@@ -727,6 +822,9 @@ void process_particle(uint self_particle_id) {
                                         , summed_one_sided_gradient, summed_gradient_excess,
                                         summed_wall_diffusion_vector, summed_wall_reflection_vector
 #endif
+#ifdef SHIFT_CORRECTION
+                                        , wall_density_gradient_sum, velocity_gradient_sum
+#endif
                                         );
         vec4 stored_inverse_diagonal_and_xy = correction_inverse[self_particle_id * 2u];
         vec4 stored_inverse_xz_and_yz       = correction_inverse[self_particle_id * 2u + 1u];
@@ -746,6 +844,43 @@ void process_particle(uint self_particle_id) {
         inverse_xx = 1.0; inverse_yy = 1.0; inverse_zz = 1.0;
         inverse_xy = 0.0; inverse_xz = 0.0; inverse_yz = 0.0;
     }
+#ifdef SHIFT_CORRECTION
+    // ---- round 3 (shift_correction.glsl), after every loop: L_i, the kernel sum and the sums are complete
+#ifdef WALL_CROSSING_NEAR_WALL_LANES
+    shift_gradient_sum        = lanes_sum(shift_gradient_sum);
+    shift_structure_sum       = lanes_sum(shift_structure_sum);
+    shift_anti_sum            = lanes_sum(shift_anti_sum);
+    wall_density_gradient_sum = lanes_sum(wall_density_gradient_sum);
+    velocity_gradient_sum     = mat3(lanes_sum(velocity_gradient_sum[0]), lanes_sum(velocity_gradient_sum[1]),
+                                     lanes_sum(velocity_gradient_sum[2]));
+#endif
+    {
+        mat3 shift_inverse = shift_correction_symmetric(inverse_xx, inverse_yy, inverse_zz, inverse_xy, inverse_xz,
+                                                        inverse_yz);
+        // the raw density gradient of the fluid (rho_n, the stored differences) and the walls (the density rule)
+        vec3 full_density_gradient = density_gradient + wall_density_gradient_sum;
+#ifdef WALL_CROSSING_NEAR_WALL_LANES
+        bool shift_store_lane = (wall_crossing_lane == 0u);
+#else
+        bool shift_store_lane = true;
+#endif
+        if (SHIFT_CORRECTION_DIRECTIONAL) {
+            // A: delta_r (or the host's), and g_rho = (L g) . delta_r = g . (L delta_r) with it
+            vec3 shift_displacement = SHIFT_CORRECTION_PRESCRIBED
+                ? shift[self_particle_id].xyz
+                : shift_correction_assemble_shift(shift_inverse, kernel_sum, shift_gradient_sum, shift_structure_sum,
+                                                  shift_anti_sum, self_params.volume);
+            float density_correction = dot(full_density_gradient, shift_inverse * shift_displacement);
+            if (shift_store_lane) {
+                shift[self_particle_id] = vec4(shift_displacement, density_correction);
+            }
+        } else if (shift_store_lane) {
+            // B: grad v = G_i L_i (column c = d v / d x_c), grad rho = L_i g
+            field_gradient_store(self_particle_id, FIELD_GRADIENT_VELOCITY_DENSITY,
+                                 velocity_gradient_sum * shift_inverse, shift_inverse * full_density_gradient);
+        }
+    }
+#endif
     float density_rate = inverse_xx * density_rate_diagonal.x
                        + inverse_yy * density_rate_diagonal.y
                        + inverse_xy * density_rate_off_diagonal.x;

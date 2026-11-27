@@ -69,6 +69,9 @@ class PhysicsConstants:
 # case.yaml numerics.wall_boundary (E37: simple, adami; crossing: the crossing-fraction walls of an axis-aligned
 # box, experiment/v7/utils/wall_crossing_v7.py). The tuple index is the value of spec const 100 WALL_BOUNDARY.
 WALL_BOUNDARY_CHOICES = ("simple", "adami", "crossing")
+# numerics.shift_correction (general geometry round 3), in the order of spec const 150 (simulator_v7
+# SHIFT_CORRECTION_MODES)
+SHIFT_CORRECTION_CHOICES = ("off", "directional", "gradient")
 
 
 @dataclass
@@ -105,6 +108,10 @@ class NumericsConstants:
     # an axis whose initial particles come closer than this to a voxel boundary gets its grid origin moved
     # (case_loader_v7._place_grid_origin); the loader reads it, nothing on the GPU does.
     grid_boundary_clearance_minimum: float = 0.05
+    # case.yaml numerics.shift_correction (general geometry round 3, shaders/shift_correction.glsl): off (default),
+    # directional (A) or gradient (B): the velocity and density of a shifted particle corrected by (grad f) . delta_r.
+    # wall_boundary crossing's general geometry only (the loader refuses it elsewhere). Spec const 150.
+    shift_correction: str = "off"
 
 
 @dataclass

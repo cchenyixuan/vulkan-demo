@@ -1,0 +1,66 @@
+schema_version: 2
+
+# ROUND 3 (claude/general_geometry_report.md, 第三轮): cavity_2d_n250_box_half_spaces with the diagnostic: no correction, the PST main coefficient halved (pst_main 0.05).
+# GENERAL GEOMETRY (claude/general_geometry_report.md 4.1.3): the main-series 2-D 250^2 cavity
+# (cases/lid_driven_cavity_2d_n250_xi0p001_eps0p0025_crossing: its particles, numerics, materials) with the box
+# [-0.502, 0.502]^2 written as four half-spaces: the general path (spec const 143 = 1) on the box. The lid
+# half-space is body 1 (U = 1 in +x).
+
+time:
+  total: null
+  max_steps: null
+  output_cadence: null
+
+physics:
+  dimension: 2
+  h: 0.020000
+  particle_radius: 0.002000
+  lattice: grid
+  calibrate_volume: true
+  speed_of_sound: 100
+  power: 7
+  cfl: 0.15
+  gravity: [0.0, 0.0, 0.0]
+
+numerics:
+  use_density_diffusion: true
+  delta_coefficient: 0.1
+  use_kcg_correction: true
+  regularization:
+    xi: 0.001
+    det_threshold: 1.0e-4
+    frobenius_max: 10.0
+  epsilon_squared_factor: 0.0025
+  use_pst: true
+  pst_main: 0.05
+  pst_anti: 0.0005
+  defrag_enabled: true
+  defrag_cadence: 1000
+  wall_boundary: crossing
+  volume_constraint:
+    enabled: true
+  wall_crossing:
+    geometry:
+      primitives:
+        - {type: half_space, name: left, point: [-0.502, 0.0], normal: [1, 0.0]}
+        - {type: half_space, name: right, point: [0.502, 0.0], normal: [-1, 0.0]}
+        - {type: half_space, name: bottom, point: [0.0, -0.502], normal: [0.0, 1]}
+        - {type: half_space, name: lid, point: [0.0, 0.502], normal: [0.0, -1], body: 1}
+      bodies:
+        - {name: fixed, velocity: [0.0, 0.0]}
+        - {name: lid, velocity: [1, 0.0]}
+
+capacities:
+  pool_size: 85760
+  max_per_voxel: 96
+  max_incoming: 16
+  workgroup: 128
+
+material_library: ../../../materials/standard.yaml
+
+geometry:
+  frame: ../../lid_driven_cavity_2d_n250/frame.obj
+  particles:
+    - {file: ../../lid_driven_cavity_2d_n250/domain.obj,   material: stick_water}
+    - {file: ../../lid_driven_cavity_2d_n250/wall.obj,     material: stick_wall}
+    - {file: ../../lid_driven_cavity_2d_n250/wall_top.obj, material: stick_lid}

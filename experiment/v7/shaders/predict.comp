@@ -2,6 +2,15 @@
 #extension GL_GOOGLE_include_directive : enable
 #include "common.glsl"
 #include "helpers.glsl"
+#ifdef SHIFT_CORRECTION
+// general geometry round 3 (numerics.shift_correction, shift_correction.glsl; the predict_shift_correction build of a
+// crossing slab with the correction on): before the kick, v_{n-1/2} += g_v and the stored density += g_rho of the
+// particle (force's shift_correction of the previous step), i.e. the particle's velocity and density are moved to
+// where the shift puts it, at the moment the drift applies the shift. Spec const 152 = 1 (the defrag command's
+// pipeline, before the pool is permuted): that addition only, no kick, drift or voxel work, no frame stamp.
+#include "shift_correction.glsl"
+layout(constant_id = 152) const uint SHIFT_CORRECTION_APPLY_ONLY = 0u;
+#endif
 
 // ============================================================================
 // predict.comp - leapfrog kick + drift + voxel-crossing detection (stage 1).
@@ -61,7 +70,11 @@ void kill_particle(uint particle_id) {
 void main() {
     // Frame-stamp instrumentation: exactly one thread bumps the per-frame
     // counter (predict is dispatched once per frame, first in phase A).
+#ifdef SHIFT_CORRECTION
+    if (gl_GlobalInvocationID.x == 0u && SHIFT_CORRECTION_APPLY_ONLY == 0u) {
+#else
     if (gl_GlobalInvocationID.x == 0u) {
+#endif
         atomicAdd(frame_stamp, 1u);
     }
     uint self_particle_id = gl_GlobalInvocationID.x + own_first_pid();
@@ -84,6 +97,16 @@ void main() {
     vec4  self_velocity_mass = velocity_mass[self_particle_id];
     vec3  self_velocity_half = self_velocity_mass.xyz;          // v_{n-1/2}
     float self_mass          = self_velocity_mass.w;
+#ifdef SHIFT_CORRECTION
+    // round 3: the pending correction of the shift this drift applies (zero after a defrag's apply)
+    vec4 pending_correction = shift_correction[self_particle_id];
+    self_velocity_half += pending_correction.xyz;
+    density_pressure[self_particle_id].x = density_pressure[self_particle_id].x + pending_correction.w;
+    if (SHIFT_CORRECTION_APPLY_ONLY != 0u) {
+        velocity_mass[self_particle_id] = vec4(self_velocity_half, self_mass);
+        return;
+    }
+#endif
 
     vec3  self_acceleration  = acceleration[self_particle_id].xyz;  // a_n
     vec3  self_shift         = shift[self_particle_id].xyz;          // shift_n (M_i-corrected)

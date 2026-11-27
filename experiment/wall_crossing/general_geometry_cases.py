@@ -454,6 +454,56 @@ def write_round2(force: bool) -> None:
         print(f"[general_geometry_cases] wrote {(directory / 'case.yaml').relative_to(REPOSITORY_ROOT)}")
 
 
+def derive(source: str, name: str, comment: str, numerics_lines: dict, force: bool) -> None:
+    """cases/general_geometry/<name>: cases/general_geometry/<source> with numerics keys set (an existing key's line
+    replaced, a new one added at the top of numerics:), a comment line, and a case-local material library pointed at the
+    source's directory (the same depth, so every other relative path stays valid)."""
+    source_path = CASE_ROOT / source / "case.yaml"
+    directory = CASE_ROOT / name
+    if (directory / "case.yaml").exists() and not force:
+        return
+    text = source_path.read_text(encoding="utf-8")
+    for key, value in numerics_lines.items():
+        lines = [line for line in text.split("\n") if line.startswith(f"  {key}:")]
+        if len(lines) > 1:
+            raise ValueError(f"{source_path}: {len(lines)} lines '  {key}:'")
+        if lines:
+            text = text.replace(lines[0] + "\n", f"  {key}: {value}\n", 1)
+        else:
+            if text.count("\nnumerics:\n") != 1:
+                raise ValueError(f"{source_path}: expected one 'numerics:' block")
+            text = text.replace("\nnumerics:\n", f"\nnumerics:\n  {key}: {value}\n", 1)
+    text = text.replace("material_library: materials.yaml", f"material_library: ../{source}/materials.yaml")
+    if text.count("schema_version: 2\n\n") != 1:
+        raise ValueError(f"{source_path}: expected 'schema_version: 2' and a blank line")
+    text = text.replace("schema_version: 2\n\n", f"schema_version: 2\n\n# ROUND 3 (claude/general_geometry_report.md, "
+                                                 f"第三轮): {source} with {comment}.\n", 1)
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / "case.yaml").write_text(text, encoding="utf-8", newline="\n")
+    print(f"[general_geometry_cases] wrote {(directory / 'case.yaml').relative_to(REPOSITORY_ROOT)}")
+
+
+def write_round3(force: bool) -> None:
+    """Round 3 of claude/general_geometry_report.md (numerics.shift_correction): <source>_shift_directional (A),
+    <source>_shift_gradient (B), <source>_pst_half (the diagnostic: no correction, pst_main 0.05), and the R1/h = 10 case
+    at c0 = 40 (taylor_couette_2d_r10_c40, the source of its A run)."""
+    write_couette_sound_speed(10, 40.0, force)
+    directional = {"shift_correction": "directional"}
+    gradient = {"shift_correction": "gradient"}
+    for source in ("cavity_2d_n250_rot30_walls", "cavity_2d_n250_box_half_spaces", "cavity_2d_n500_rot30_walls",
+                   "cavity_2d_n500_box_half_spaces", "cavity_2d_n1000_box_half_spaces", "cavity3d_n50_rot30",
+                   "cavity3d_n100_box_half_spaces", "taylor_couette_2d_r10", "taylor_couette_2d_r10_c40",
+                   "taylor_couette_2d_r20", "taylor_couette_2d_r20_c40", "hydrostatic_2d_hexagon",
+                   "hydrostatic_2d_triangle"):
+        derive(source, f"{source}_shift_directional", "numerics.shift_correction directional (A)", directional, force)
+    for source in ("cavity_2d_n250_rot30_walls", "cavity_2d_n250_box_half_spaces", "cavity_2d_n1000_box_half_spaces",
+                   "cavity3d_n50_rot30", "cavity3d_n100_box_half_spaces", "taylor_couette_2d_r20"):
+        derive(source, f"{source}_shift_gradient", "numerics.shift_correction gradient (B)", gradient, force)
+    for source in ("cavity_2d_n250_rot30_walls", "cavity_2d_n250_box_half_spaces"):
+        derive(source, f"{source}_pst_half", "the diagnostic: no correction, the PST main coefficient halved "
+                                             "(pst_main 0.05)", {"pst_main": "0.05"}, force)
+
+
 def write_couette_sound_speed(ratio: int, speed_of_sound: float, force: bool) -> None:
     """cases/general_geometry/taylor_couette_2d_r<ratio>_c<c0>: taylor_couette_2d_r<ratio> with another speed of sound
     (the Mach number of claude/general_geometry_report.md 4.5; the time step follows c0, the defrag cadence stays)."""

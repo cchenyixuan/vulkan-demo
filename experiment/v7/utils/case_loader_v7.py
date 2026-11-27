@@ -40,6 +40,7 @@ from experiment.v7.utils.case_v7 import (
     MaterialParameter,
     NumericsConstants,
     PhysicsConstants,
+    SHIFT_CORRECTION_CHOICES,
     TransportConfig,
     WALL_BOUNDARY_CHOICES,
 )
@@ -560,6 +561,16 @@ def load_case_v7(case_yaml_path: str | pathlib.Path) -> CaseV7:
         print(f"[case_loader_v7] volume constraint: relaxation time "
               f"{numerics.volume_constraint.relaxation_time:g}, update interval "
               f"{numerics.volume_constraint.update_interval_value():g} (simulated time)", flush=True)
+    # numerics.shift_correction (general geometry round 3): off | directional | gradient. Only crossing's general
+    # geometry takes it (checked again below, once the geometry is known): simple, adami and the axis-aligned box
+    # written the old way refuse a case that writes it.
+    numerics.shift_correction = str(nm.get("shift_correction", "off"))
+    if numerics.shift_correction not in SHIFT_CORRECTION_CHOICES:
+        raise ValueError(f"numerics.shift_correction: {numerics.shift_correction!r}, expected one of "
+                         f"{', '.join(SHIFT_CORRECTION_CHOICES)}")
+    if "shift_correction" in nm and numerics.wall_boundary != "crossing":
+        raise ValueError(f"numerics.shift_correction: wall_boundary crossing's general geometry only (this case has "
+                         f"wall_boundary {numerics.wall_boundary}); remove the key")
 
     # --- Capacities -------------------------------------------------------
     caps = case_data["capacities"]
@@ -684,6 +695,9 @@ def load_case_v7(case_yaml_path: str | pathlib.Path) -> CaseV7:
         material_kinds = np.asarray([material.kind for material in materials], dtype=np.int64)
         is_wall = material_kinds[material_group] == KIND_BOUNDARY
         if wall_geometry is None:
+            if "shift_correction" in nm:
+                raise ValueError("numerics.shift_correction: crossing's general geometry only (numerics.wall_crossing."
+                                 "geometry); the axis-aligned box written the old way does not take it; remove the key")
             numerics.wall_crossing = resolve_wall_crossing_box(
                 numerics.wall_crossing, positions, is_wall, particle_radius, dimension)
         else:

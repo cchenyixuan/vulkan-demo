@@ -541,6 +541,7 @@ layout(std430, set = 0, binding = 9) buffer ExtensionFieldsBuffer {
 // binding 12: WallCrossingFluidInverseBuffer (wall_boundary.glsl, wall_boundary crossing, WALL_CROSSING variants)
 // binding 13: DensityBudgetBuffer (density_budget.glsl, DENSITY_BUDGET variants, diagnostic)
 // binding 14: WallCrossingVelocityGradientBuffer (wall_boundary.glsl, WALL_CROSSING variants)
+// binding 16: ShiftCorrectionBuffer, binding 17: FieldGradientBuffer (shift_correction.glsl, SHIFT_CORRECTION builds)
 
 // ============================================================================
 // Descriptor set 1 — Voxel cell structures (own + ghost merged in V1)

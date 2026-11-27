@@ -11,6 +11,17 @@
 #include "common.glsl"
 #include "helpers.glsl"
 #include "wall_boundary.glsl"
+#ifdef SHIFT_CORRECTION
+// general geometry round 3 (numerics.shift_correction, shift_correction.glsl): the crossing copy's builds only. With
+// A the fused pass sums the shift, so force's shift code is out (FORCE_USE_PST).
+#if !defined(WALL_CROSSING) || defined(DISPATCH_TIMELINE) || defined(FORCE_SEGMENT)
+#error SHIFT_CORRECTION is an item of the wall_boundary crossing copy (not with DISPATCH_TIMELINE / FORCE_SEGMENT)
+#endif
+#include "shift_correction.glsl"
+#define FORCE_USE_PST (USE_PST && !SHIFT_CORRECTION_DIRECTIONAL)
+#else
+#define FORCE_USE_PST USE_PST
+#endif
 
 // ============================================================================
 // force.comp - δ-plus WCSPH acceleration + particle shifting (stage 5).
@@ -308,6 +319,18 @@ void process_particle(uint self_particle_id) {
     // wall_boundary crossing, a particle near a wall: g_f of this step's pressure over the fluid segment
     vec3 fluid_pressure_gradient_sum = vec3(0.0);
 #endif
+#ifdef SHIFT_CORRECTION
+    // round 3, A (shift_correction.glsl): delta_r and g_rho from the fused pass (shift), a_i = L_i delta_r_i before
+    // the loops, g_v = sum_j (v_j - v_i) (grad W_ij . a_i) V_j over both segments
+    vec4 fused_shift = vec4(0.0);
+    vec3 shift_direction = vec3(0.0);
+    vec3 velocity_directional_sum = vec3(0.0);
+    if (SHIFT_CORRECTION_DIRECTIONAL) {
+        fused_shift = shift[self_particle_id];
+        mat3 shift_inverse = USE_KCG_CORRECTION ? unpack_correction_inverse(self_particle_id) : mat3(1.0);
+        shift_direction = shift_inverse * fused_shift.xyz;
+    }
+#endif
 
     int neighbor_z_range = int(NEIGHBOR_Z_RANGE);
 
@@ -417,13 +440,21 @@ void process_particle(uint self_particle_id) {
                         / (distance * distance + EPS_H_SQUARED)
                         * kernel_gradient_corrected;
 #endif
+#ifdef SHIFT_CORRECTION
+                    if (SHIFT_CORRECTION_DIRECTIONAL) {
+                        shift_correction_accumulate(velocity_directional_sum,
+                                                    (neighbor_volume_dynamic
+                                                     * dot(kernel_gradient_raw, shift_direction))
+                                                    * (neighbor_velocity - self_velocity));
+                    }
+#endif
 
                     // ==== Particle shifting (PST) ===========================
                     // Gated by USE_PST spec const: glslc -O DCE-removes the entire
                     // block (including the kernel_value / kernel_value_at_delta_x
                     // computations and pst_base_factor / volume_ij_uniform pre-loop
                     // constants once their consumers are gone) when USE_PST = false.
-                    if (USE_PST) {
+                    if (FORCE_USE_PST) {
                         // disorder ∈ [-1, 0]: negative if particles overlap (r < Δx).
                         float distance_ratio = (distance - delta_x_uniform) / delta_x_uniform;
                         float disorder =
@@ -586,9 +617,18 @@ void process_particle(uint self_particle_id) {
                             / (distance * distance + EPS_H_SQUARED)
                             * kernel_gradient_corrected;
 #endif
+#ifdef SHIFT_CORRECTION
+                        // round 3, A: the wall's v_j - v_i is the viscous rule's (the negative of the difference
+                        // above)
+                        if (SHIFT_CORRECTION_DIRECTIONAL) {
+                            shift_correction_accumulate(velocity_directional_sum,
+                                                        (neighbor_volume * dot(kernel_gradient_raw, shift_direction))
+                                                        * (-viscous_velocity_difference));
+                        }
+#endif
 
                         // ==== Particle shifting (PST): the fluid pair's expressions
-                        if (USE_PST) {
+                        if (FORCE_USE_PST) {
                             float distance_ratio = (distance - delta_x_uniform) / delta_x_uniform;
                             float disorder =
                                 (distance_ratio > 0.0)
@@ -636,6 +676,9 @@ void process_particle(uint self_particle_id) {
     particle_shift_main = lanes_sum(particle_shift_main);
     particle_shift_anti = lanes_sum(particle_shift_anti);
 #endif
+#ifdef SHIFT_CORRECTION
+    velocity_directional_sum = lanes_sum(velocity_directional_sum);
+#endif
     if (wall_crossing_lane != 0u) return;
 #endif
     vec3 gravity_vector = vec3(GRAVITY_X, GRAVITY_Y, GRAVITY_Z);
@@ -660,10 +703,10 @@ void process_particle(uint self_particle_id) {
     // ========================================================================
     vec3 particle_shift;
 #ifdef LEAN_FORCE_FACTORED
-    particle_shift = USE_PST ? self_correction_matrix * shift_raw_sum : vec3(0.0);
+    particle_shift = FORCE_USE_PST ? self_correction_matrix * shift_raw_sum : vec3(0.0);
     if (false) {
 #else
-    if (USE_PST) {
+    if (FORCE_USE_PST) {
 #endif
         float kernel_sum_clamped = clamp(self_kernel_sum, 0.0, 1.0);
         float blend_weight = kernel_sum_clamped * kernel_sum_clamped;
@@ -681,7 +724,22 @@ void process_particle(uint self_particle_id) {
     // Write outputs (shift.w and acceleration.w reserved, leave as 0)
     // ========================================================================
     acceleration[self_particle_id] = vec4(total_acceleration, 0.0);
+#ifdef SHIFT_CORRECTION
+    // round 3: (g_v, g_rho) for the next predict. A: the fused pass wrote shift (delta_r, g_rho). B: the stored
+    // gradients along this pass's delta_r (or the host's, spec const 151)
+    if (SHIFT_CORRECTION_DIRECTIONAL) {
+        shift_correction[self_particle_id] = vec4(velocity_directional_sum, fused_shift.w);
+    } else {
+        vec3 shift_displacement = SHIFT_CORRECTION_PRESCRIBED ? shift[self_particle_id].xyz : particle_shift;
+        shift_correction[self_particle_id] =
+            field_gradient_directional(self_particle_id, FIELD_GRADIENT_VELOCITY_DENSITY, shift_displacement);
+        if (!SHIFT_CORRECTION_PRESCRIBED) {
+            shift[self_particle_id] = vec4(particle_shift, 0.0);
+        }
+    }
+#else
     shift[self_particle_id]        = vec4(particle_shift, 0.0);
+#endif
 }
 
 
