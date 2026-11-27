@@ -36,7 +36,10 @@ REPOSITORY_ROOT = pathlib.Path(__file__).resolve().parents[2]
 if str(REPOSITORY_ROOT) not in sys.path:
     sys.path.insert(0, str(REPOSITORY_ROOT))
 
-OUT = REPOSITORY_ROOT / "logs" / "general_geometry" / "regression"
+# the saved states live under STATE_ROOT; the evaluations and summaries go to OUT (round 3: GENERAL_GEOMETRY_REGRESSION_OUT,
+# so that a later round does not overwrite an earlier round's dumps)
+STATE_ROOT = REPOSITORY_ROOT / "logs" / "general_geometry" / "regression"
+OUT = REPOSITORY_ROOT / os.environ.get("GENERAL_GEOMETRY_REGRESSION_OUT", "logs/general_geometry/regression")
 TABLES = REPOSITORY_ROOT / "claude" / "general_geometry" / os.environ.get("GENERAL_GEOMETRY_OUTPUT", "") / "tables"   # round2: round 2
 FIELDS = ("density_rate", "acceleration", "shift", "correction_inverse", "density_gradient_kernel_sum")
 STATES = {
@@ -147,7 +150,7 @@ def frozen(arguments) -> int:
     lines = ["| 冻结状态 | 比较 | " + " | ".join(FIELDS) + " |", "|---|---|" + "---|" * len(FIELDS)]
     for label in arguments.labels.split(","):
         case, state = STATES[label]
-        state_path = OUT / state
+        state_path = STATE_ROOT / state
         paths = {}
         for build, repo in (("base", base), ("base_again", base), ("this", REPOSITORY_ROOT),
                             ("this_again", REPOSITORY_ROOT)):
@@ -192,7 +195,7 @@ def general(arguments) -> int:
     lines = ["| 冻结状态（一般路径） | 比较 | " + " | ".join(FIELDS) + " |", "|---|---|" + "---|" * len(FIELDS)]
     for label in arguments.labels.split(","):
         case, state = GENERAL_STATES[label]
-        state_path = (REPOSITORY_ROOT / state) if state.startswith("logs/") else (OUT / state)
+        state_path = (REPOSITORY_ROOT / state) if state.startswith("logs/") else (STATE_ROOT / state)
         paths = {}
         for build, repo in (("base", base), ("base_again", base), ("this", REPOSITORY_ROOT),
                             ("this_again", REPOSITORY_ROOT)):
@@ -232,7 +235,7 @@ def half_spaces(arguments) -> int:
     case, state = STATES[label]
     general_case, half_width, support = HALF_SPACE_CASES[label]
     dimension = 3 if label.endswith("_3d") else 2
-    state_path = OUT / state
+    state_path = STATE_ROOT / state
     box_path, general_path = out / f"{label}_this_box.npz", out / f"{label}_this_half_spaces.npz"
     evaluate(REPOSITORY_ROOT, case, state_path, arguments.device, box_path)
     evaluate(REPOSITORY_ROOT, general_case, state_path, arguments.device, general_path, fluid_inverse=True)
@@ -265,7 +268,7 @@ def coverage(arguments) -> int:
     out = OUT / "coverage"
     out.mkdir(parents=True, exist_ok=True)
     general_case, state = COVERAGE_STATES[arguments.label]
-    state_path = OUT / state
+    state_path = STATE_ROOT / state
     reference_path = out / f"{arguments.label}_reference.npz"
     evaluate(REPOSITORY_ROOT, general_case, state_path, arguments.device, reference_path, fluid_inverse=True,
              split=False, fused_only=True)

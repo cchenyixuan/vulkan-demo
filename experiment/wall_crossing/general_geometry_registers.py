@@ -36,24 +36,48 @@ CASES = (
 )
 PIPELINES = (("correction_density_all_split_near_wall", "融合遍 近壁"), ("force_all_split_near_wall", "受力 近壁"),
              ("correction_density_all_split_interior", "融合遍 内部"), ("force_all_split_interior", "受力 内部"))
+# round 3 (--round3; numerics.shift_correction off / A / B; GENERAL_GEOMETRY_OUTPUT=round3): the cases of the timing
+# and of the unit tests, each with its _shift_directional / _shift_gradient copy, and predict as well
+ROUND3_BASES = (
+    ("2-D 250² 盒子写成半空间", "r3_box_2d", "cases/general_geometry/cavity_2d_n250_box_half_spaces"),
+    ("2-D 250² 只转墙", "r3_walls_2d", "cases/general_geometry/cavity_2d_n250_rot30_walls"),
+    ("2-D Taylor–Couette R1/h = 20", "r3_couette_2d", "cases/general_geometry/taylor_couette_2d_r20"),
+    ("3-D N = 50 转 30°", "r3_rot30_3d", "cases/general_geometry/cavity3d_n50_rot30"),
+    ("3-D N = 100 盒子写成半空间", "r3_box_3d", "cases/general_geometry/cavity3d_n100_box_half_spaces"),
+)
+ROUND3_PIPELINES = PIPELINES + (("predict", "predict"),)
+
+
+def round3_cases() -> tuple:
+    rows = []
+    for label, key, base in ROUND3_BASES:
+        for mode, suffix in (("off", ""), ("A", "_shift_directional"), ("B", "_shift_gradient")):
+            rows.append((f"{label}，{mode}", f"{key}_{mode}", f"{base}{suffix}/case.yaml"))
+    return tuple(rows)
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--device", type=int, default=1)
+    parser.add_argument("--round3", action="store_true")
     arguments = parser.parse_args()
     from experiment.wall_crossing.wall_store_check import theoretical_occupancy
     OUT.mkdir(parents=True, exist_ok=True)
     environment = {**os.environ, "OPENBLAS_NUM_THREADS": "1", "PYTHONIOENCODING": "utf-8",
                    "V7_WALL_CROSSING_SPLIT_DISPATCH": "1"}
-    lines = ["| 算例 | " + " | ".join(f"{label}：寄存器 / 理论占用率" for _, label in PIPELINES) + " | 近壁 k |",
-             "|---|" + "---|" * (len(PIPELINES) + 1)]
+    cases = round3_cases() if arguments.round3 else CASES
+    pipelines = ROUND3_PIPELINES if arguments.round3 else PIPELINES
+    lines = ["| 算例 | " + " | ".join(f"{label}：寄存器 / 理论占用率" for _, label in pipelines) + " | 近壁 k |",
+             "|---|" + "---|" * (len(pipelines) + 1)]
     summary = {}
-    for label, key, case in CASES:
+    for label, key, case in cases:
+        if not (REPOSITORY_ROOT / case).exists():
+            continue
         out = OUT / f"{key}.json"
         result = subprocess.run([sys.executable, str(REPOSITORY_ROOT / "experiment" / "wall_crossing" /
                                                      "pipeline_statistics.py"), "--case", case, "--device",
-                                 str(arguments.device), "--filter", "correction_density,force", "--out", str(out)],
+                                 str(arguments.device), "--filter",
+                                 "correction_density,force" + (",predict" if arguments.round3 else ""), "--out", str(out)],
                                 env=environment, capture_output=True, text=True, encoding="utf-8", errors="replace")
         if result.returncode != 0:
             raise RuntimeError(result.stdout[-2000:] + result.stderr[-2000:])
@@ -61,7 +85,7 @@ def main() -> int:
         report = json.loads(out.read_text(encoding="utf-8"))
         cells = []
         summary[key] = {}
-        for pipeline, _ in PIPELINES:
+        for pipeline, _ in pipelines:
             entry = report["pipelines"].get(pipeline)
             if not entry:
                 cells.append("—")
@@ -75,7 +99,8 @@ def main() -> int:
         print(lines[-1], flush=True)
     (OUT / "summary.json").write_text(json.dumps(summary, indent=1), encoding="utf-8")
     TABLES.mkdir(parents=True, exist_ok=True)
-    (TABLES / "registers.md").write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+    (TABLES / ("registers_round3.md" if arguments.round3 else "registers.md")).write_text(
+        "\n".join(lines) + "\n", encoding="utf-8", newline="\n")
     print("\n".join(lines))
     return 0
 
