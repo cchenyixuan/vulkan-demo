@@ -46,6 +46,14 @@ ROUND3_BASES = (
     ("3-D N = 100 盒子写成半空间", "r3_box_3d", "cases/general_geometry/cavity3d_n100_box_half_spaces"),
 )
 ROUND3_PIPELINES = PIPELINES + (("predict", "predict"),)
+# round 4 (--round4; GENERAL_GEOMETRY_OUTPUT=round4, logs/general_geometry/round4/registers): the round-3 cases with
+# the correction off (the new spec const 153 left at 0: must be round 3's off rows) and the smooth-lid cases (153 = 1)
+ROUND4_CASES = tuple((f"{label}，off", f"r4_{key[3:]}_off", f"{base}/case.yaml") for label, key, base in ROUND3_BASES) + (
+    ("2-D 250² 盒子写成半空间，光滑盖速", "r4_box_2d_smooth_lid",
+     "cases/general_geometry/cavity_2d_n250_box_half_spaces_smooth_lid/case.yaml"),
+    ("2-D 250² 只转墙，光滑盖速", "r4_walls_2d_smooth_lid",
+     "cases/general_geometry/cavity_2d_n250_rot30_walls_smooth_lid/case.yaml"),
+)
 
 
 def round3_cases() -> tuple:
@@ -60,13 +68,17 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--device", type=int, default=1)
     parser.add_argument("--round3", action="store_true")
+    parser.add_argument("--round4", action="store_true")
     arguments = parser.parse_args()
     from experiment.wall_crossing.wall_store_check import theoretical_occupancy
+    global OUT
+    if arguments.round4:
+        OUT = REPOSITORY_ROOT / "logs" / "general_geometry" / "round4" / "registers"
     OUT.mkdir(parents=True, exist_ok=True)
     environment = {**os.environ, "OPENBLAS_NUM_THREADS": "1", "PYTHONIOENCODING": "utf-8",
                    "V7_WALL_CROSSING_SPLIT_DISPATCH": "1"}
-    cases = round3_cases() if arguments.round3 else CASES
-    pipelines = ROUND3_PIPELINES if arguments.round3 else PIPELINES
+    cases = round3_cases() if arguments.round3 else (ROUND4_CASES if arguments.round4 else CASES)
+    pipelines = ROUND3_PIPELINES if (arguments.round3 or arguments.round4) else PIPELINES
     lines = ["| 算例 | " + " | ".join(f"{label}：寄存器 / 理论占用率" for _, label in pipelines) + " | 近壁 k |",
              "|---|" + "---|" * (len(pipelines) + 1)]
     summary = {}
@@ -77,7 +89,7 @@ def main() -> int:
         result = subprocess.run([sys.executable, str(REPOSITORY_ROOT / "experiment" / "wall_crossing" /
                                                      "pipeline_statistics.py"), "--case", case, "--device",
                                  str(arguments.device), "--filter",
-                                 "correction_density,force" + (",predict" if arguments.round3 else ""), "--out", str(out)],
+                                 "correction_density,force" + (",predict" if (arguments.round3 or arguments.round4) else ""), "--out", str(out)],
                                 env=environment, capture_output=True, text=True, encoding="utf-8", errors="replace")
         if result.returncode != 0:
             raise RuntimeError(result.stdout[-2000:] + result.stderr[-2000:])
@@ -99,7 +111,8 @@ def main() -> int:
         print(lines[-1], flush=True)
     (OUT / "summary.json").write_text(json.dumps(summary, indent=1), encoding="utf-8")
     TABLES.mkdir(parents=True, exist_ok=True)
-    (TABLES / ("registers_round3.md" if arguments.round3 else "registers.md")).write_text(
+    table = "registers_round3.md" if arguments.round3 else ("registers_round4.md" if arguments.round4 else "registers.md")
+    (TABLES / table).write_text(
         "\n".join(lines) + "\n", encoding="utf-8", newline="\n")
     print("\n".join(lines))
     return 0

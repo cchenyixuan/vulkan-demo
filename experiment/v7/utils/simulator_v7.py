@@ -2528,6 +2528,10 @@ class SphSimulatorV7:
                 if self._shift_correction_mode:
                     wall_crossing_entries += [(150, 'I', self._shift_correction_mode),
                                               (151, 'I', 1 if _SHIFT_CORRECTION_PRESCRIBED else 0)]
+                # round 4: 153 = 1 a body's velocity profile (the smooth lid; only then: without one the entries
+                # stay the ones they were)
+                if self._wall_crossing_velocity_profile():
+                    wall_crossing_entries += [(153, 'I', 1)]
         return [
             (0,  'f', p.smoothing_length),
             (1,  'f', p.speed_of_sound),
@@ -4798,6 +4802,12 @@ class SphSimulatorV7:
             ids = unpack_plane_ids(source.plane_ids)
             per_wall = max(1, int((ids != WALL_STORE_PLANE_ID_NONE).sum(axis=1).max()))
         return kinds, per_wall
+
+    def _wall_crossing_velocity_profile(self) -> bool:
+        """Round 4 (spec const 153): a body of the slab's general geometry has a velocity profile (the smooth lid)."""
+        from experiment.v7.utils.wall_geometry_v7 import profiled_bodies
+        geometry = getattr(self.case.numerics.wall_crossing, "geometry", None)
+        return geometry is not None and not isinstance(geometry, str) and profiled_bodies(geometry)
 
     def readback_wall_crossing_pair_counters(self, reset: bool = True) -> dict:
         """Round 2 (general geometry, spec const 145): the fused pass's pair counters since the last reset - the wall

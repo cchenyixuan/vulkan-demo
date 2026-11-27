@@ -565,8 +565,42 @@ void wall_crossing_pair_geometry(vec3 fluid_position, vec3 wall_position, uint w
     }
 }
 
+// Round 4 of claude/general_geometry_report.md (the smooth lid): spec const 153 = 1 shapes a body's velocity along its
+// own motion, v_b(x) = V_b f(s) (+ omega_b x (x - c_b), 0 for a profiled body: the host refuses a turning one),
+// f(s) = 16 s^2 (1 - s)^2 on [0, 1] and 0 outside, s = (x - p0) . t / L, t = V_b / |V_b|. The host keeps the profile in
+// two w of the body's rows that are 0 otherwise: [5 b].w = 1 / (L |V_b|) (> 0: the body is profiled), [5 b + 2].w =
+// -(p0 . t) / L, so s = (x . V_b) [5 b].w + [5 b + 2].w (wall_geometry_v7.body_table). The general geometry takes v_w at
+// x_c; f and f' vanish at both ends, so a lid's corners have no velocity jump. 0 (the default) leaves the code out:
+// the function below runs as before.
+layout(constant_id = 153) const uint WALL_CROSSING_VELOCITY_PROFILE = 0u;
+const bool WALL_CROSSING_PROFILED_BODIES = WALL_CROSSING_GENERAL_GEOMETRY && (WALL_CROSSING_VELOCITY_PROFILE != 0u);
+
+vec3 wall_crossing_profiled_body_velocity(uint body_id, vec3 position) {
+    vec4 linear_velocity_scale = wall_bodies[5u * body_id];            // V_b, 1 / (L |V_b|)
+    vec3 velocity = linear_velocity_scale.xyz;
+    if (linear_velocity_scale.w > 0.0) {
+        float along = clamp(dot(position, linear_velocity_scale.xyz) * linear_velocity_scale.w
+                            + wall_bodies[5u * body_id + 2u].w, 0.0, 1.0);    // s, clamped: f = 0 outside [0, 1]
+        float bump = along * (1.0 - along);
+        velocity *= 16.0 * bump * bump;
+    }
+    if (WALL_CROSSING_BODY_MOTION != WALL_CROSSING_BODY_MOTION_TRANSLATION) {
+        vec3 arm = position - wall_bodies[5u * body_id + 2u].xyz;
+        vec3 angular_velocity = wall_bodies[5u * body_id + 1u].xyz;
+        if (DIMENSION == 2u) {
+            angular_velocity.xy = vec2(0.0);
+            arm.z = 0.0;
+        }
+        velocity += cross(angular_velocity, arm);
+    }
+    return velocity;
+}
+
 // v_w and a_w of a wall body at a point
 vec3 wall_crossing_body_velocity(uint body_id, vec3 position) {
+    if (WALL_CROSSING_PROFILED_BODIES) {
+        return wall_crossing_profiled_body_velocity(body_id, position);
+    }
 #ifndef WALL_CROSSING_REVERT_BODY_MOTION
     if (WALL_CROSSING_BODY_MOTION == WALL_CROSSING_BODY_MOTION_TRANSLATION) {
         return wall_bodies[5u * body_id].xyz;

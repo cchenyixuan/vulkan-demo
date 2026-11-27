@@ -123,6 +123,10 @@ def geometry_text(primitives: list, bodies: list, dimension: int, lattice: dict 
         if body.get("angular_velocity"):
             parts.append(f"angular_velocity: {_vector(body['angular_velocity'], 3)}")
             parts.append(f"centre: {_vector(body.get('centre', (0, 0, 0)), dimension)}")
+        if body.get("velocity_profile"):
+            profile = body["velocity_profile"]
+            parts.append(f"velocity_profile: {{kind: {profile.get('kind', 'quartic')}, start: "
+                         f"{_vector(profile['start'], dimension)}, length: {_number(profile['length'])}}}")
         lines.append("        - {" + ", ".join(parts) + "}")
     if analysis_rotation:
         lines.append(f"      analysis_rotation: {{degrees: {_number(analysis_rotation['degrees'])}, centre: "
@@ -334,6 +338,8 @@ def main() -> int:
     # ---- 4.5, the Mach test: R1/h = 20 with c0 = 40 (dt halves)
     write_couette_sound_speed(20, 40.0, force)
     write_round2(force)
+    write_round3(force)
+    write_round4(force)
     return 0
 
 
@@ -502,6 +508,97 @@ def write_round3(force: bool) -> None:
     for source in ("cavity_2d_n250_rot30_walls", "cavity_2d_n250_box_half_spaces"):
         derive(source, f"{source}_pst_half", "the diagnostic: no correction, the PST main coefficient halved "
                                              "(pst_main 0.05)", {"pst_main": "0.05"}, force)
+
+
+ROUND4_TRANSLATIONS = {"x1of3": (1.0 / 3.0, 0.0), "x2of3": (2.0 / 3.0, 0.0), "y1of2": (0.0, 0.5)}
+
+
+def write_round4(force: bool) -> None:
+    """Round 4 of claude/general_geometry_report.md (第四轮): the oblique-wall deficit's two diagnostics.
+      (a) the cavity translated against the lattice by (tx, ty) dx: the lattice origin moved by -(tx, ty) dx (the same
+          relative position, so the cavity and the analysis frame stay where they were):
+            cavity_2d_n250_rot30_walls_translated_{x1of3, x2of3, y1of2}   walls-only, (dx/3, 0), (2dx/3, 0), (0, dx/2)
+            cavity_2d_n250_box_lattice_translated_x1of3                    axis-aligned (the lattice fill of the
+                                                                           box), (dx/3, 0): walls still parallel to
+                                                                           the lattice, the first layer no longer at
+                                                                           dx/2
+      (b) the smooth lid: the lid body's velocity_profile (quartic: v_w = U 16 s^2 (1 - s)^2 t, s from the corner the
+          lid moves away from, over the side length):
+            cavity_2d_n{250,500}_box_half_spaces_smooth_lid, cavity_2d_n{250,500}_rot30_walls_smooth_lid,
+            cavity_2d_n250_rot30_walls_translated_x1of3_smooth_lid"""
+    library_2d = "../../../materials/standard.yaml"
+    spacing_250 = 0.004
+    extent_2d = {"lower": (-0.75, -0.75), "upper": (0.75, 0.75)}
+    turn = rotation(30.0)
+    identity = np.eye(3)
+
+    def lid_bodies(turn_matrix: np.ndarray, half_width: float, smooth: bool) -> list:
+        lid = {"name": "lid", "velocity": turn_matrix @ np.array([1.0, 0.0, 0.0])}
+        if smooth:
+            lid["velocity_profile"] = {"kind": "quartic", "start": turn_matrix @ np.array([-half_width, half_width, 0.0]),
+                                       "length": 2.0 * half_width}
+        return [{"name": "fixed"}, lid]
+
+    smooth_note = ("The lid's velocity_profile (round 4, (b)): v_w(x_c) = U f(s) t, f(s) = 16 s^2 (1 - s)^2 (0 outside\n"
+                   "[0, 1]), s = (x_c - p0) . t / L, p0 = the upper-left corner (in the lid's frame), L = the side; Re 1000\n"
+                   "with U = the largest lid speed.")
+
+    # ---- (a) the translated cavity, and (b) on the walls-only one translated by (dx/3, 0)
+    for label, (along_x, along_y) in ROUND4_TRANSLATIONS.items():
+        origin = (-along_x * spacing_250, -along_y * spacing_250)
+        for smooth in ((False, True) if label == "x1of3" else (False,)):
+            write(f"cavity_2d_n250_rot30_walls_translated_{label}" + ("_smooth_lid" if smooth else ""), case_text(
+                "GENERAL GEOMETRY round 4 (claude/general_geometry_report.md 第四轮, diagnostic (a)): "
+                "cavity_2d_n250_rot30_walls\n"
+                f"(only the walls and the lid velocity turned 30 degrees) with the cavity translated by ({along_x:g} dx, "
+                f"{along_y:g} dx)\nagainst the lattice: the lattice origin at {_vector(origin, 2)} (the cavity and the "
+                "analysis frame unchanged).\n" + (smooth_note if smooth else ""),
+                2, 0.02, 0.002, 100.0, (0, 0, 0),
+                geometry_text(box_primitives(HALF_WIDTH_2D, 2, turn), lid_bodies(turn, HALF_WIDTH_2D, smooth), 2,
+                              lattice={"fluid_material": "stick_water", "wall_material": "stick_wall",
+                                       "origin": origin, "rotation_degrees": 0.0, **extent_2d},
+                              analysis_rotation={"degrees": 30.0, "centre": (0.0, 0.0)}),
+                library_2d), force)
+    along_x = ROUND4_TRANSLATIONS["x1of3"][0]
+    write("cavity_2d_n250_box_lattice_translated_x1of3", case_text(
+        "GENERAL GEOMETRY round 4 (claude/general_geometry_report.md 第四轮, diagnostic (a)): the axis-aligned 250^2\n"
+        "cavity (the box [-0.502, 0.502]^2 as four half-spaces, the lattice fill) translated by (dx/3, 0) against the\n"
+        f"lattice: the lattice origin at ({-along_x * spacing_250:.17g}, 0). The walls stay parallel to the lattice; the "
+        "first layer\nis no longer dx/2 from the side walls.",
+        2, 0.02, 0.002, 100.0, (0, 0, 0),
+        geometry_text(box_primitives(HALF_WIDTH_2D, 2, identity), lid_bodies(identity, HALF_WIDTH_2D, False), 2,
+                      lattice={"fluid_material": "stick_water", "wall_material": "stick_wall",
+                               "origin": (-along_x * spacing_250, 0.0), **extent_2d}),
+        library_2d), force)
+
+    # ---- (b) the smooth lid on the axis-aligned box (the OBJ particles) and the walls-only cavity, 250^2 and 500^2
+    for resolution, half_width, h, radius, pool in ((250, HALF_WIDTH_2D, 0.02, 0.002, "85760"),
+                                                   (500, 0.501, 0.01, 0.001, "314624")):
+        particles = ("  particles:\n"
+                     f"    - {{file: ../../lid_driven_cavity_2d_n{resolution}/domain.obj,   material: stick_water}}\n"
+                     f"    - {{file: ../../lid_driven_cavity_2d_n{resolution}/wall.obj,     material: stick_wall}}\n"
+                     f"    - {{file: ../../lid_driven_cavity_2d_n{resolution}/wall_top.obj, material: stick_lid}}\n")
+        write(f"cavity_2d_n{resolution}_box_half_spaces_smooth_lid", case_text(
+            f"GENERAL GEOMETRY round 4 (claude/general_geometry_report.md 第四轮, diagnostic (b)): the {resolution}^2 "
+            f"cavity\n(the particles of cases/lid_driven_cavity_2d_n{resolution}) with the box [-{half_width:g}, "
+            f"{half_width:g}]^2 as four half-spaces\n(cavity_2d_n{resolution}_box_half_spaces) and a smooth lid.\n"
+            + smooth_note,
+            2, h, radius, 100.0, (0, 0, 0),
+            geometry_text(box_primitives(half_width, 2, identity, lid_material=None),
+                          lid_bodies(identity, half_width, True), 2),
+            library_2d, particles=particles, frame=f"../../lid_driven_cavity_2d_n{resolution}/frame.obj",
+            pool_size=pool), force)
+        write(f"cavity_2d_n{resolution}_rot30_walls_smooth_lid", case_text(
+            f"GENERAL GEOMETRY round 4 (claude/general_geometry_report.md 第四轮, diagnostic (b)): "
+            f"cavity_2d_n{resolution}_rot30_walls\n(only the walls and the lid velocity turned 30 degrees, the lattice "
+            f"dx {2 * radius:g} axis-aligned) with a smooth lid.\n" + smooth_note + "\n"
+            "analysis_rotation: the tools turn positions and velocities back by -30 degrees before the analysis.",
+            2, h, radius, 100.0, (0, 0, 0),
+            geometry_text(box_primitives(half_width, 2, turn), lid_bodies(turn, half_width, True), 2,
+                          lattice={"fluid_material": "stick_water", "wall_material": "stick_wall",
+                                   "rotation_degrees": 0.0, **extent_2d},
+                          analysis_rotation={"degrees": 30.0, "centre": (0.0, 0.0)}),
+            library_2d), force)
 
 
 def write_couette_sound_speed(ratio: int, speed_of_sound: float, force: bool) -> None:

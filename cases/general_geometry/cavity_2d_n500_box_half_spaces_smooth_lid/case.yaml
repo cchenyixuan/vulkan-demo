@@ -1,0 +1,67 @@
+schema_version: 2
+
+# GENERAL GEOMETRY round 4 (claude/general_geometry_report.md 第四轮, diagnostic (b)): the 500^2 cavity
+# (the particles of cases/lid_driven_cavity_2d_n500) with the box [-0.501, 0.501]^2 as four half-spaces
+# (cavity_2d_n500_box_half_spaces) and a smooth lid.
+# The lid's velocity_profile (round 4, (b)): v_w(x_c) = U f(s) t, f(s) = 16 s^2 (1 - s)^2 (0 outside
+# [0, 1]), s = (x_c - p0) . t / L, p0 = the upper-left corner (in the lid's frame), L = the side; Re 1000
+# with U = the largest lid speed.
+
+time:
+  total: null
+  max_steps: null
+  output_cadence: null
+
+physics:
+  dimension: 2
+  h: 0.010000
+  particle_radius: 0.001000
+  lattice: grid
+  calibrate_volume: true
+  speed_of_sound: 100
+  power: 7
+  cfl: 0.15
+  gravity: [0.0, 0.0, 0.0]
+
+numerics:
+  use_density_diffusion: true
+  delta_coefficient: 0.1
+  use_kcg_correction: true
+  regularization:
+    xi: 0.001
+    det_threshold: 1.0e-4
+    frobenius_max: 10.0
+  epsilon_squared_factor: 0.0025
+  use_pst: true
+  pst_main: 0.1
+  pst_anti: 0.0005
+  defrag_enabled: true
+  defrag_cadence: 1000
+  wall_boundary: crossing
+  volume_constraint:
+    enabled: true
+  wall_crossing:
+    geometry:
+      primitives:
+        - {type: half_space, name: left, point: [-0.501, 0.0], normal: [1, 0.0]}
+        - {type: half_space, name: right, point: [0.501, 0.0], normal: [-1, 0.0]}
+        - {type: half_space, name: bottom, point: [0.0, -0.501], normal: [0.0, 1]}
+        - {type: half_space, name: lid, point: [0.0, 0.501], normal: [0.0, -1], body: 1}
+      bodies:
+        - {name: fixed, velocity: [0.0, 0.0]}
+        - {name: lid, velocity: [1, 0.0], velocity_profile: {kind: quartic, start: [-0.501, 0.501], length: 1.002}}
+
+capacities:
+  pool_size: 314624
+  max_per_voxel: 96
+  max_incoming: 16
+  workgroup: 128
+
+material_library: ../../../materials/standard.yaml
+
+geometry:
+  frame: ../../lid_driven_cavity_2d_n500/frame.obj
+  particles:
+    - {file: ../../lid_driven_cavity_2d_n500/domain.obj,   material: stick_water}
+    - {file: ../../lid_driven_cavity_2d_n500/wall.obj,     material: stick_wall}
+    - {file: ../../lid_driven_cavity_2d_n500/wall_top.obj, material: stick_lid}

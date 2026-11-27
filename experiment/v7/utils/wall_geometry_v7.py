@@ -97,10 +97,29 @@ class Primitive:
 
 @dataclass(frozen=True)
 class Body:
-    """A row of the body table: v_w(x) = velocity + angular_velocity x (x - centre)."""
+    """A row of the body table: v_w(x) = velocity f(s) + angular_velocity x (x - centre), f = 1 without a velocity
+    profile. velocity_profile (round 4 of claude/general_geometry_report.md, the smooth lid; a translating body only):
+    f(s) = 16 s^2 (1 - s)^2 for 0 <= s <= 1, 0 elsewhere, s = (x - profile_start) . t / profile_length with t the unit
+    vector of velocity (f and f' vanish at both ends, f(1/2) = 1: the largest speed is |velocity|)."""
     velocity: tuple = (0.0, 0.0, 0.0)
     angular_velocity: tuple = (0.0, 0.0, 0.0)
     centre: tuple = (0.0, 0.0, 0.0)
+    profile_start: Optional[tuple] = None
+    profile_length: float = 0.0
+
+    @property
+    def profiled(self) -> bool:
+        return self.profile_start is not None and self.profile_length > 0.0
+
+    def profile_factor(self, points: np.ndarray) -> np.ndarray:
+        """f(s) at the points (N, 3), float64 (1 without a profile)."""
+        points = np.asarray(points, dtype=np.float64)
+        if not self.profiled:
+            return np.ones(points.shape[0])
+        direction = np.asarray(self.velocity, dtype=np.float64)
+        direction = direction / np.linalg.norm(direction)
+        along = np.clip((points - np.asarray(self.profile_start)) @ direction / self.profile_length, 0.0, 1.0)
+        return 16.0 * (along * (1.0 - along)) ** 2
 
     @property
     def rotates(self) -> bool:
@@ -196,7 +215,8 @@ def parse_wall_geometry(mapping: dict, dimension: int) -> WallGeometry:
              fluid: inside | outside (, body, material, name)}
           - {type: sphere, centre: [..], radius: R, fluid: inside | outside (, body, material, name)}
         bodies:                       (list; default one fixed body; body 0 should be the fixed wall)
-          - {velocity: [..], angular_velocity: [..] (2-D: a number = about z, or [0, 0, w]), centre: [..]}
+          - {velocity: [..], angular_velocity: [..] (2-D: a number = about z, or [0, 0, w]), centre: [..]
+             (, velocity_profile: {kind: quartic, start: [..], length: L})}       (round 4: Body; translation only)
         analysis_rotation: {degrees: a, centre: [..](, axis: [..])}   (tools only: back to the benchmark's frame)
         allow_unresolved: true | false                                (default false; see geometry_check)
         condition_limit: <float >= 0>                                 (the gradient guard; 0 = off; default the
@@ -264,7 +284,7 @@ def parse_wall_geometry(mapping: dict, dimension: int) -> WallGeometry:
         what = f"numerics.wall_crossing.geometry.bodies[{index}]"
         if not isinstance(entry, dict):
             raise ValueError(f"{what}: expected a mapping, got {entry!r}")
-        extra = sorted(set(entry) - {"velocity", "angular_velocity", "centre", "center", "name"})
+        extra = sorted(set(entry) - {"velocity", "angular_velocity", "centre", "center", "name", "velocity_profile"})
         if extra:
             raise ValueError(f"{what}: unknown keys {extra}")
         angular = entry.get("angular_velocity", (0.0, 0.0, 0.0))
@@ -273,10 +293,31 @@ def parse_wall_geometry(mapping: dict, dimension: int) -> WallGeometry:
         angular = tuple(float(component) for component in angular) + (0.0,) * (3 - len(tuple(angular)))
         if dimension == 2 and (angular[0] != 0.0 or angular[1] != 0.0):
             raise ValueError(f"{what}.angular_velocity: a 2-D body rotates about z only")
-        bodies.append(Body(velocity=_vector(entry.get("velocity", (0.0, 0.0, 0.0)), f"{what}.velocity", dimension),
-                           angular_velocity=angular,
+        velocity = _vector(entry.get("velocity", (0.0, 0.0, 0.0)), f"{what}.velocity", dimension)
+        profile_start, profile_length = None, 0.0
+        if entry.get("velocity_profile") is not None:
+            profile = entry["velocity_profile"]
+            if not isinstance(profile, dict):
+                raise ValueError(f"{what}.velocity_profile: expected a mapping, got {profile!r}")
+            unknown_profile = sorted(set(profile) - {"kind", "start", "length"})
+            if unknown_profile:
+                raise ValueError(f"{what}.velocity_profile: unknown keys {unknown_profile} (kind, start, length)")
+            if str(profile.get("kind", "quartic")) != "quartic":
+                raise ValueError(f"{what}.velocity_profile.kind: {profile.get('kind')!r}, expected quartic")
+            if any(component != 0.0 for component in angular):
+                raise ValueError(f"{what}.velocity_profile: a profiled body only translates (no angular_velocity)")
+            if not any(component != 0.0 for component in velocity):
+                raise ValueError(f"{what}.velocity_profile: the profile runs along the body's velocity, which is 0")
+            if "start" not in profile or "length" not in profile:
+                raise ValueError(f"{what}.velocity_profile: give start (the corner s = 0) and length (s = 1)")
+            profile_start = _vector(profile["start"], f"{what}.velocity_profile.start", dimension)
+            profile_length = float(profile["length"])
+            if not profile_length > 0.0:
+                raise ValueError(f"{what}.velocity_profile.length: {profile_length!r}, expected > 0")
+        bodies.append(Body(velocity=velocity, angular_velocity=angular,
                            centre=_vector(entry.get("centre", entry.get("center", (0.0, 0.0, 0.0))),
-                                          f"{what}.centre", dimension)))
+                                          f"{what}.centre", dimension),
+                           profile_start=profile_start, profile_length=profile_length))
     for index, primitive in enumerate(primitives):
         if primitive.body >= len(bodies):
             raise ValueError(f"numerics.wall_crossing.geometry.primitives[{index}].body: {primitive.body}, the body "
@@ -938,24 +979,38 @@ def primitive_table(geometry: WallGeometry, copies: Optional[list] = None) -> np
 
 
 def body_table(geometry: WallGeometry) -> np.ndarray:
-    """(B, 20) float32 in the wall store's layout: V, omega, c, A = 0, alpha = 0 (each xyz, 0)."""
+    """(B, 20) float32 in the wall store's layout: V, omega, c, A = 0, alpha = 0 (each xyz, 0). A body with a velocity
+    profile (round 4) holds it in two w that are 0 otherwise (and that spec const 140's test does not look at):
+    [3] = 1 / (L |V|) > 0, [11] = -(p0 . t) / L, so that s = (x . V) [3] + [11] (wall_boundary.glsl,
+    wall_crossing_profiled_body_velocity, spec const 153)."""
     rows = np.zeros((len(geometry.bodies), 20), dtype=np.float32)
     for index, body in enumerate(geometry.bodies):
         rows[index, 0:3] = body.velocity
         rows[index, 4:7] = body.angular_velocity
         rows[index, 8:11] = body.centre
+        if body.profiled:
+            velocity = np.asarray(body.velocity, dtype=np.float64)
+            speed = float(np.linalg.norm(velocity))
+            rows[index, 3] = 1.0 / (body.profile_length * speed)
+            rows[index, 11] = -float(np.asarray(body.profile_start) @ (velocity / speed)) / body.profile_length
     return rows
 
 
+def profiled_bodies(geometry: WallGeometry) -> bool:
+    """Round 4: any body with a velocity profile (spec const 153 = 1)."""
+    return any(body.profiled for body in geometry.bodies)
+
+
 def body_velocity(geometry: WallGeometry, body_ids: np.ndarray, points: np.ndarray) -> np.ndarray:
-    """v_w = V_b + omega_b x (x - c_b) (N, 3), float64."""
+    """v_w = V_b f_b(x) + omega_b x (x - c_b) (N, 3), float64 (f_b = 1 without a velocity profile; round 4)."""
     points = np.asarray(points, dtype=np.float64)
     out = np.zeros_like(points)
     for index, body in enumerate(geometry.bodies):
         rows = np.asarray(body_ids) == index
         if rows.any():
             arm = points[rows] - np.asarray(body.centre)
-            out[rows] = np.asarray(body.velocity) + np.cross(np.asarray(body.angular_velocity), arm)
+            out[rows] = (body.profile_factor(points[rows])[:, None] * np.asarray(body.velocity)
+                         + np.cross(np.asarray(body.angular_velocity), arm))
     return out
 
 

@@ -1,0 +1,28 @@
+#version 460
+#extension GL_GOOGLE_include_directive : enable
+// TEST shader of round 4 of claude/general_geometry_report.md (the smooth lid; experiment/wall_crossing/
+// general_geometry_round4.py profile_unit; not compiled by compile_shaders_v7.py: its name starts with "_"). Runs the
+// solver's own wall_crossing_body_velocity of wall_boundary.glsl on points from the host:
+//   test_points[n]  = (x, uintBitsToFloat(body id))
+//   test_results[n] = (v_w(x) of that body, 0)
+// The body table is the solver's (set 1 binding 13, wall_bodies); spec consts 30, 140, 143, 153 from the host.
+#define WALL_CROSSING
+#include "common.glsl"
+#include "helpers.glsl"
+#include "wall_boundary.glsl"
+
+layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
+
+layout(std430, set = 1, binding = 30) readonly buffer TestPointBuffer {
+    vec4 test_points[];
+};
+layout(std430, set = 1, binding = 31) writeonly buffer TestResultBuffer {
+    vec4 test_results[];
+};
+
+void main() {
+    uint test_index = gl_GlobalInvocationID.x;
+    if (test_index >= uint(test_points.length())) return;
+    vec4 point = test_points[test_index];
+    test_results[test_index] = vec4(wall_crossing_body_velocity(floatBitsToUint(point.w), point.xyz), 0.0);
+}

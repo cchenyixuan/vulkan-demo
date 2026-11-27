@@ -54,6 +54,9 @@ COVERAGE_STATES = {
     # a rotating body (spec const 140 = 1): box_run.py to t = 2 with a checkpoint every time unit
     "couette_r10": ("cases/general_geometry/taylor_couette_2d_r10/case.yaml",
                     "box_run/state_couette_r10/checkpoints/c0000002500.npz"),
+    # round 4: the smooth lid's build (spec const 153 = 1) on the 250^2 state
+    "n250_smooth_lid": ("cases/general_geometry/cavity_2d_n250_box_half_spaces_smooth_lid/case.yaml",
+                        STATES["n250"][1]),
 }
 HALF_SPACE_CASES = {
     # label: (the general-path case, the box half-width, the kernel support h)
