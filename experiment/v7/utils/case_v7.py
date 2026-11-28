@@ -266,6 +266,12 @@ class MaterialParameter:
     scaled by f and it starts at rest_density x f; the volume constraint's
     target is then sum m / rest_density (SphSimulatorV7._init_volume_constraint)."""
 
+    mass_factor: float = 1.0
+    """Not part of the GPU struct: the particle mass is rest_density x volume x
+    mass_factor (the uploaded masses and particle_mass of the material table).
+    1 except with the round-7 DIAGNOSTIC V7_FLUID_FILL_MASS_ONLY=1 (the scaled
+    fluid's mass without its volume, which particle shifting also reads)."""
+
 
 @dataclass
 class InitialParticles:

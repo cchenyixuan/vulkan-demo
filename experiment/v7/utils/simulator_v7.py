@@ -4363,7 +4363,7 @@ class SphSimulatorV7:
         for i in range(n_initial):
             group = int(case.initial.material_group[i])
             mat = case.materials[group]
-            velocity_mass[own_first + i, 3] = mat.rest_density * mat.volume
+            velocity_mass[own_first + i, 3] = mat.rest_density * mat.volume * mat.mass_factor
         data["velocity_mass"] = velocity_mass.tobytes()
 
         # density_pressure (vec2: ρ₀, 0); V7_DELTA_DENSITY stores ρ₀ - ρ_ref
@@ -4402,7 +4402,7 @@ class SphSimulatorV7:
                 mat.smoothing_length, mat.radius, mat.volume,
                 mat.rotor_angular_velocity,
                 mat.viscosity_transfer, mat.viscosity_rotation,
-                mat.rest_density * mat.volume, mat.reserved_material_1,
+                mat.rest_density * mat.volume * mat.mass_factor, mat.reserved_material_1,
             )
             assert len(row) == 48
             mp_blob.extend(row)

@@ -84,6 +84,38 @@ for _label, _case, _step in (("n250_fitted", "cavity_2d_n250_rot30_walls_smooth_
                              ("couette_3d_fitted", "taylor_couette_3d_fitted", 1500)):
     COVERAGE_STATES[_label] = (f"cases/general_geometry/{_case}/case.yaml",
                                f"{ROUND6_STATE_ROOT}/state_{_label}/checkpoints/c{_step:010d}.npz")
+# round 7: every new case (lattice_fill.fluid_fill standoff_scaled / flush, the N = 70 cube), box_run.py to t ~ 1
+# (logs/general_geometry/round7/regression/states.sh); the round-6 labels hexagon_fitted, triangle_fitted and
+# couette_3d_fitted run again on round 6's states with this round's walls (the hole fill changed them)
+ROUND7_STATE_ROOT = "logs/general_geometry/round7/regression/box_run/box_run"
+ROUND7_STATES = (("hexagon_scaled", "hydrostatic_2d_hexagon_fitted_scaled", 33000),
+                 ("triangle_scaled", "hydrostatic_2d_triangle_fitted_scaled", 33000),
+                 ("box_cylinder_scaled", "hydrostatic_2d_box_cylinder_fitted_scaled", 33000),
+                 ("circle_scaled", "hydrostatic_2d_circle_fitted_scaled", 33000),
+                 ("hexagon_flush", "hydrostatic_2d_hexagon_fitted_flush", 33000),
+                 ("triangle_flush", "hydrostatic_2d_triangle_fitted_flush", 33000),
+                 ("box_cylinder_flush", "hydrostatic_2d_box_cylinder_fitted_flush", 33000),
+                 ("circle_flush", "hydrostatic_2d_circle_fitted_flush", 33000),
+                 ("n250_scaled", "cavity_2d_n250_rot30_walls_smooth_lid_fitted_scaled", 33000),
+                 ("n250_flush", "cavity_2d_n250_rot30_walls_smooth_lid_fitted_flush", 33000),
+                 ("n500_scaled", "cavity_2d_n500_rot30_walls_smooth_lid_fitted_scaled", 66000),
+                 ("n500_flush", "cavity_2d_n500_rot30_walls_smooth_lid_fitted_flush", 66000),
+                 ("couette_r10_scaled", "taylor_couette_2d_r10_fitted_scaled", 2500),
+                 ("couette_r20_scaled", "taylor_couette_2d_r20_fitted_scaled", 5000),
+                 ("couette_r10_flush", "taylor_couette_2d_r10_fitted_flush", 2500),
+                 ("couette_r20_flush", "taylor_couette_2d_r20_fitted_flush", 5000),
+                 ("n50_3d_scaled", "cavity3d_n50_rot30_walls_fitted_scaled", 8000),
+                 ("n50_3d_flush", "cavity3d_n50_rot30_walls_fitted_flush", 8000),
+                 ("n70_3d_lattice", "cavity3d_n70_rot30_walls", 11000),
+                 ("n70_3d_fitted", "cavity3d_n70_rot30_walls_fitted", 11000),
+                 ("n70_3d_scaled", "cavity3d_n70_rot30_walls_fitted_scaled", 11000),
+                 ("n70_3d_flush", "cavity3d_n70_rot30_walls_fitted_flush", 11000),
+                 ("n70_3d_box", "cavity3d_n70_box_half_spaces", 11000),
+                 ("couette_3d_scaled", "taylor_couette_3d_fitted_scaled", 1500),
+                 ("couette_3d_flush", "taylor_couette_3d_fitted_flush", 1500))
+for _label, _case, _step in ROUND7_STATES:
+    COVERAGE_STATES[_label] = (f"cases/general_geometry/{_case}/case.yaml",
+                               f"{ROUND7_STATE_ROOT}/state_{_label}/checkpoints/c{_step:010d}.npz")
 HALF_SPACE_CASES = {
     # label: (the general-path case, the box half-width, the kernel support h)
     "n250": ("cases/general_geometry/cavity_2d_n250_box_half_spaces/case.yaml", 0.502, 0.02),

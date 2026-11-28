@@ -291,6 +291,16 @@ General geometry (branch `v7-crossing-general-geometry`, `claude/general_geometr
 | 152 | (predict) | `predict_shift_correction`'s apply-only build (the defrag command adds the pending correction) |
 | 153 | `WALL_CROSSING_VELOCITY_PROFILE` | round 4, **0 off (the default: the code is left out)**; 1 a body's `velocity_profile`: v_b(x) = V_b 16 s²(1 − s)² on [0, 1] (0 outside), s = (x − p0)·t/L, t = V_b/\|V_b\|, at x_c (the smooth lid; translating bodies only). The host keeps 1/(L\|V_b\|) and −(p0·t)/L in the w of body rows 0 and 2 |
 
+The particle generation of the general geometry's lattice fill has switches of its own that change **no** shader and
+**no** specialization constant (host only, `wall_geometry_v7.py` / `case_loader_v7.py`; rounds 5-7 of the report):
+`lattice_fill.wall_layout: lattice | fitted` (default lattice; fitted = walls in layers parallel to every surface),
+`lattice_fill.hole_fill: true | false` (fitted only, default true: dropped candidates at least 0.7 dx from every wall are
+put back), `lattice_fill.fluid_fill: standoff | standoff_scaled | flush` (default standoff; the other two scale the fluid
+material's mass by f = |Omega| / (N_f dx^d), start it at rho0 f and make the volume constraint's target sum m / rho0, so
+`MaterialParameter.volume` - and with it `particle_mass` and PST's `volume_ij_uniform` - carries the factor f), and the
+DIAGNOSTIC `lattice_fill.wall_lattice`. The material table's `particle_mass` is rest_density x volume x the host-only
+`MaterialParameter.mass_factor` (1 except with the round-7 diagnostic `V7_FLUID_FILL_MASS_ONLY=1`).
+
 Free: none in 116-130. `_test_seam_layout.py` (`check_packed_shader_layout`) fails when one id names two constants.
 
 ---

@@ -168,7 +168,7 @@ class LatticeFill:
     # round 7: how the fluid takes the lattice points and what its particles weigh (fluid_fill_factor):
     #   "standoff" (the default): sigma >= dx / 2, mass rho0 V (V the calibrated particle volume, ~ dx^d), as before;
     #   "standoff_scaled": sigma >= dx / 2, mass rho0 V f, f = |Omega| / (N_f dx^d);
-    #   "flush": sigma >= 0, mass rho0 V f, f = |Omega| / (N_f dx^d).
+    #   "flush": sigma > 0 (a lattice point on the boundary is no fluid particle), mass rho0 V f, f = |Omega| / (N_f dx^d).
     # With the last two the fluid starts at the density rho0 f (its mass over the lattice's volume: it expands into
     # the strip it leaves empty at the walls) and the volume constraint's target is sum m / rho0 = |Omega| V / dx^d
     # (case_loader_v7). Only for a closed region the lattice fill fills completely (no free surface).
@@ -862,10 +862,8 @@ def lattice_fill(geometry: WallGeometry, spacing: float, support: float, lower, 
     and every fluid-lattice point that is not fluid and not inside the solid counts as empty.
     Round 6: with fill.wall_layout fitted the walls are fitted_walls'; the fluid lattice gives only the fluid, the rest
     of it outside the solid counts as empty (as with wall_lattice).
-    Round 7: with fill.fluid_fill flush the fluid is every point with sigma >= 0 (within the tolerance), except the
-    points on the boundary that are walls (the lattice's walls with boundary_points wall); empty then counts the
-    points with 0 <= sigma < dx / 2 the standoff rule would have left empty minus those now fluid (none with fitted
-    walls)."""
+    Round 7: with fill.fluid_fill flush the fluid is every point with sigma > 0 (beyond the tolerance; a point on the
+    boundary is a wall or empty as above)."""
     fill = geometry.lattice_fill
     rotation = rotation_matrix(fill.rotation_degrees, fill.rotation_axis)
     points = lattice_points(spacing, fill.origin, rotation, lower, upper, geometry.dimension)
@@ -873,9 +871,10 @@ def lattice_fill(geometry: WallGeometry, spacing: float, support: float, lower, 
     tolerance = GEOMETRY_TOLERANCE * scale
     sigma = signed_distance(geometry, points, reach=support, scale=scale)
     if fill.fluid_fill == "flush":
-        fluid = sigma >= -tolerance
-        if fill.wall_layout != "fitted" and fill.boundary_points == "wall":
-            fluid &= np.abs(sigma) > tolerance
+        # sigma > 0: a point on the boundary (|sigma| <= tolerance) is no fluid particle (the wall store refuses a fluid
+        # particle on the surface: float32 puts it on either side); it is a wall with the lattice's walls and
+        # boundary_points wall, else it stays empty
+        fluid = sigma > tolerance
     else:
         fluid = sigma >= fill.fluid_threshold * spacing - tolerance
     if fill.wall_layout == "fitted":
@@ -1394,6 +1393,8 @@ def region_volume_exact(geometry: WallGeometry, lower, upper) -> tuple:
                 method = None
                 break
     if method is not None:
+        if solids:
+            method += f" - {len(solids)} whole solid" + ("s" if len(solids) > 1 else "")
         return float(value), method, 1e-15
     # the chords, refined until three samplings agree: the midpoints of `lines` cells, of lines / 2 cells, and the
     # points a third of a cell in (a face parallel to the lines makes a jump in the chord length, and the midpoint

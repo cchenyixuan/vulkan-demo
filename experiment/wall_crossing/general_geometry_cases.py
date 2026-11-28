@@ -903,7 +903,12 @@ ROUND7_SCALED_SOURCES = (
     "taylor_couette_2d_r10_fitted", "taylor_couette_2d_r20_fitted",                                            # 3.5
     "taylor_couette_3d_fitted")                                                                                # 3.6
 ROUND7_FLUSH_SOURCES = ("cavity3d_n50_rot30_walls_fitted", "cavity3d_n70_rot30_walls_fitted",                  # 3.3
-                        "cavity_2d_n250_rot30_walls_smooth_lid_fitted")                                         # 3.4
+                        "cavity_2d_n250_rot30_walls_smooth_lid_fitted",                                         # 3.4
+                        # extra (not in the brief): flush on the hydrostatic and Taylor-Couette checks as well
+                        "hydrostatic_2d_hexagon_fitted", "hydrostatic_2d_triangle_fitted",
+                        "hydrostatic_2d_box_cylinder_fitted", "hydrostatic_2d_circle_fitted",
+                        "taylor_couette_2d_r10_fitted", "taylor_couette_2d_r20_fitted",
+                        "cavity_2d_n500_rot30_walls_smooth_lid_fitted", "taylor_couette_3d_fitted")
 
 
 def write_round7(force: bool) -> None:

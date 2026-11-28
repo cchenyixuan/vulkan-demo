@@ -1,0 +1,70 @@
+schema_version: 2
+
+# ROUND 7 (claude/general_geometry_report.md, 第七轮): hydrostatic_2d_triangle_fitted with lattice_fill.fluid_fill flush
+# (the fluid on every lattice point with sigma >= 0, its mass x |Omega| / (N_f dx^d); it starts at rho0 x that factor; the volume constraint's target sum m / rho0 = |Omega|).
+# ROUND 6 (claude/general_geometry_report.md, 第六轮): hydrostatic_2d_triangle with lattice_fill.wall_layout fitted
+# (the walls in layers (k + 1/2) dx behind every surface; the fluid from the lattice as before).
+# GENERAL GEOMETRY (claude/general_geometry_report.md 4.4): hydrostatic container, an equilateral triangle of side 1 (60 degree corners: the nearest-point fallback), flat bottom;
+# full of fluid at rest, gravity -y (|g| = 10: |g| H / c0^2 = 1e-3 for H = 1), the dx, h and c0 of the 250^2
+# hydrostatic box (cases/wall_crossing/hydrostatic_2d_n250_gy_crossing), volume constraint on.
+
+time:
+  total: null
+  max_steps: null
+  output_cadence: null
+
+physics:
+  dimension: 2
+  h: 0.020000
+  particle_radius: 0.002000
+  lattice: grid
+  calibrate_volume: true
+  speed_of_sound: 100
+  power: 7
+  cfl: 0.15
+  gravity: [0.0, -10, 0.0]
+
+numerics:
+  use_density_diffusion: true
+  delta_coefficient: 0.1
+  use_kcg_correction: true
+  regularization:
+    xi: 0.001
+    det_threshold: 1.0e-4
+    frobenius_max: 10.0
+  epsilon_squared_factor: 0.0025
+  use_pst: true
+  pst_main: 0.1
+  pst_anti: 0.0005
+  defrag_enabled: true
+  defrag_cadence: 1000
+  wall_boundary: crossing
+  volume_constraint:
+    enabled: true
+  wall_crossing:
+    geometry:
+      primitives:
+        - {type: half_space, name: side0, point: [-0.5, -0.28867513459481287], normal: [0.0, 1]}
+        - {type: half_space, name: side1, point: [0.5, -0.28867513459481287], normal: [-0.86602540378443871, -0.50000000000000011]}
+        - {type: half_space, name: side2, point: [0.0, 0.57735026918962573], normal: [0.86602540378443871, -0.50000000000000011]}
+      bodies:
+        - {name: fixed, velocity: [0.0, 0.0]}
+      lattice_fill:
+        fluid_material: stick_water
+        wall_material: stick_wall
+        origin: [0.0, 0.0]
+        rotation_degrees: 0.0
+        extent: {lower: [-0.75, -0.75], upper: [0.75, 0.75]}
+        wall_layout: fitted
+        fluid_fill: flush
+
+capacities:
+  pool_size: auto
+  max_per_voxel: 96
+  max_incoming: 16
+  workgroup: 128
+
+material_library: ../../../materials/standard.yaml
+
+geometry:
+  particles: []

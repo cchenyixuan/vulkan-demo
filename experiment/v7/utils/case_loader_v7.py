@@ -654,9 +654,23 @@ def load_case_v7(case_yaml_path: str | pathlib.Path) -> CaseV7:
             fill_record = fluid_fill_factor(wall_geometry, filled.fluid_positions, fill_spacing, h,
                                             lattice_fill.extent_lower, lattice_fill.extent_upper)
             fluid_material = materials[fluid_group]
+            # DIAGNOSTIC (round 7, R7.5): V7_FLUID_FILL_START_AT_REST=1 starts the scaled fluid at rho0 instead of
+            # rho0 f (the same mass and target; nothing drives the expansion but the particle shifting)
+            at_rest = os.environ.get("V7_FLUID_FILL_START_AT_REST", "0") == "1"
+            # DIAGNOSTIC (round 7, R7.6): V7_FLUID_FILL_MASS_ONLY=1 scales the particle mass only (mass_factor), not the
+            # material's volume, which the particle shifting also reads (volume_ij_uniform)
+            mass_only = os.environ.get("V7_FLUID_FILL_MASS_ONLY", "0") == "1"
             materials[fluid_group] = dataclasses.replace(
-                fluid_material, volume=fluid_material.volume * fill_record.factor,
-                initial_density=fluid_material.rest_density * fill_record.factor)
+                fluid_material,
+                volume=fluid_material.volume if mass_only else fluid_material.volume * fill_record.factor,
+                mass_factor=fill_record.factor if mass_only else 1.0,
+                initial_density=(fluid_material.rest_density if at_rest
+                                 else fluid_material.rest_density * fill_record.factor))
+            if at_rest:
+                print("  - DIAGNOSTIC V7_FLUID_FILL_START_AT_REST=1: the scaled fluid starts at rho0", flush=True)
+            if mass_only:
+                print("  - DIAGNOSTIC V7_FLUID_FILL_MASS_ONLY=1: the mass scaled, the material volume (PST) not",
+                      flush=True)
             LAST_LATTICE_FILL["fluid_fill"] = fill_record
             print(f"  - lattice_fill.fluid_fill {fill_record.mode}: |Omega| = {fill_record.region_volume:.12g} "
                   f"({fill_record.method}, relative error {fill_record.relative_error:.1e}), N_f dx^{dimension} / "
