@@ -1,0 +1,71 @@
+schema_version: 2
+
+# GENERAL GEOMETRY round 8 (claude/general_geometry_report.md 第八轮): the 3-D N = 100 cavity at Re 1000
+# (cases/cavity3d_re1000_n100_hdx4_crossing: box [-a, a]^3, a = 0.5 + dx / 2, dx = 0.01, h = 4 dx, its materials)
+# with the walls and the lid velocity turned 30 degrees about (1, 1, 1) / sqrt(3), the lattice not turned; for
+# the timing of lattice_fill.fluid_relax.
+
+time:
+  total: null
+  max_steps: null
+  output_cadence: null
+
+physics:
+  dimension: 3
+  h: 0.040000
+  particle_radius: 0.005000
+  lattice: grid
+  calibrate_volume: true
+  speed_of_sound: 100
+  power: 7
+  cfl: 0.15
+  gravity: [0.0, 0.0, 0.0]
+
+numerics:
+  use_density_diffusion: true
+  delta_coefficient: 0.1
+  use_kcg_correction: true
+  regularization:
+    xi: 0.001
+    det_threshold: 1.0e-4
+    frobenius_max: 10.0
+  epsilon_squared_factor: 0.0025
+  use_pst: true
+  pst_main: 0.1
+  pst_anti: 0.0005
+  defrag_enabled: true
+  defrag_cadence: 1000
+  defrag_order: prefix
+  wall_boundary: crossing
+  volume_constraint:
+    enabled: true
+  wall_crossing:
+    geometry:
+      primitives:
+        - {type: half_space, name: left, point: [-0.45989521927409432, -0.16833333333333333, 0.12322855260742767], normal: [0.9106836025229591, 0.33333333333333331, -0.24401693585629242]}
+        - {type: half_space, name: right, point: [0.45989521927409432, 0.16833333333333333, -0.12322855260742767], normal: [-0.9106836025229591, -0.33333333333333331, 0.24401693585629242]}
+        - {type: half_space, name: bottom, point: [0.12322855260742767, -0.45989521927409432, -0.16833333333333333], normal: [-0.24401693585629242, 0.9106836025229591, 0.33333333333333331]}
+        - {type: half_space, name: lid, point: [-0.12322855260742767, 0.45989521927409432, 0.16833333333333333], normal: [0.24401693585629242, -0.9106836025229591, -0.33333333333333331], body: 1, material: stick_lid}
+        - {type: half_space, name: back, point: [-0.16833333333333333, 0.12322855260742767, -0.45989521927409432], normal: [0.33333333333333331, -0.24401693585629242, 0.9106836025229591]}
+        - {type: half_space, name: front, point: [0.16833333333333333, -0.12322855260742767, 0.45989521927409432], normal: [-0.33333333333333331, 0.24401693585629242, -0.9106836025229591]}
+      bodies:
+        - {name: fixed, velocity: [0.0, 0.0, 0.0]}
+        - {name: lid, velocity: [0.9106836025229591, 0.33333333333333331, -0.24401693585629242]}
+      analysis_rotation: {degrees: 30, centre: [0.0, 0.0, 0.0], axis: [0.57735026918962584, 0.57735026918962584, 0.57735026918962584]}
+      lattice_fill:
+        fluid_material: stick_water
+        wall_material: stick_wall
+        origin: [0.0, 0.0, 0.0]
+        rotation_degrees: 0.0
+        extent: {lower: [-0.94999999999999996, -0.94999999999999996, -0.94999999999999996], upper: [0.94999999999999996, 0.94999999999999996, 0.94999999999999996]}
+
+capacities:
+  pool_size: auto
+  max_per_voxel: 128
+  max_incoming: 32
+  workgroup: 128
+
+material_library: ../../cavity3d_re1000_n100/materials.yaml
+
+geometry:
+  particles: []

@@ -678,6 +678,22 @@ def load_case_v7(case_yaml_path: str | pathlib.Path) -> CaseV7:
                   f"(volume {fluid_material.volume:.9g} -> {materials[fluid_group].volume:.9g}), start density "
                   f"{materials[fluid_group].initial_density:.6f}, the volume constraint's target sum m / rho0",
                   flush=True)
+            if lattice_fill.fluid_relax == "on":
+                # round 8 (claude/general_geometry_report.md 第八轮): relax the flush fluid (positions only, the walls
+                # fixed, the solver's PST on the GPU), then start it at rho0 with the case's velocities; the target
+                # stays sum m / rho0. Before any partition, so a chain of slabs gets the relaxed particles.
+                from experiment.v7.utils.fluid_relax_v7 import relax
+                wall_volume = materials[material_name_to_group[lattice_fill.wall_material]].volume
+                relaxed = relax(wall_geometry, filled.fluid_positions, filled.wall_positions,
+                                materials[fluid_group].volume, wall_volume, h, fill_spacing, dimension, cfl,
+                                numerics.pst_main_shift_coefficient, numerics.pst_anti_shift_coefficient,
+                                numerics.regularization_xi, numerics.regularization_determinant_threshold,
+                                numerics.regularization_max_frobenius_norm,
+                                log=lambda line: print("  - " + line, flush=True))
+                filled.fluid_positions = relaxed.positions
+                materials[fluid_group] = dataclasses.replace(materials[fluid_group],
+                                                             initial_density=materials[fluid_group].rest_density)
+                LAST_LATTICE_FILL["fluid_relax"] = relaxed
         for positions_part, name in ((filled.fluid_positions, lattice_fill.fluid_material),
                                      (filled.wall_positions, lattice_fill.wall_material)):
             group = material_name_to_group[name]

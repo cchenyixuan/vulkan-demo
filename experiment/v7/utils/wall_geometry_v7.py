@@ -173,6 +173,13 @@ class LatticeFill:
     # the strip it leaves empty at the walls) and the volume constraint's target is sum m / rho0 = |Omega| V / dx^d
     # (case_loader_v7). Only for a closed region the lattice fill fills completely (no free surface).
     fluid_fill: str = "standoff"
+    # round 8 (claude/general_geometry_report.md 第八轮): the fitted walls' ownership keeps a candidate whose depth behind
+    # its own primitive is within tie_tolerance dx of the deepest (both sides of a near tie stay, the dedupe keeps
+    # one); the tolerance is max(this x dx, GEOMETRY_TOLERANCE x L). 0: rounds 6-7 (GEOMETRY_TOLERANCE x L only).
+    tie_tolerance: float = 1.0e-6
+    # round 8: "on" relaxes the flush fluid before the run (experiment/v7/utils/fluid_relax_v7.py: the solver's PST,
+    # positions only, walls fixed), then starts it at rho0; needs fluid_fill flush and a closed region. "off" (default).
+    fluid_relax: str = "off"
 
     @property
     def separate_wall_lattice(self) -> bool:
@@ -231,6 +238,7 @@ GEOMETRY_KEYS = {"primitives", "bodies", "analysis_rotation", "allow_unresolved"
 JUNCTION_RULES = ("stationary", "crossed")
 WALL_LAYOUTS = ("lattice", "fitted")
 FLUID_FILLS = ("standoff", "standoff_scaled", "flush")
+FLUID_RELAXES = ("off", "on")
 
 
 def parse_wall_geometry(mapping: dict, dimension: int) -> WallGeometry:
@@ -359,7 +367,7 @@ def parse_wall_geometry(mapping: dict, dimension: int) -> WallGeometry:
         fill = mapping["lattice_fill"]
         extra = sorted(set(fill) - {"fluid_material", "wall_material", "spacing", "origin", "rotation_degrees",
                                     "rotation_axis", "extent", "fluid_threshold", "boundary_points", "wall_lattice",
-                                    "wall_layout", "hole_fill", "fluid_fill"})
+                                    "wall_layout", "hole_fill", "fluid_fill", "tie_tolerance", "fluid_relax"})
         if extra:
             raise ValueError(f"numerics.wall_crossing.geometry.lattice_fill: unknown keys {extra}")
         extent = fill.get("extent") or {}
@@ -385,7 +393,20 @@ def parse_wall_geometry(mapping: dict, dimension: int) -> WallGeometry:
                                    else float(wall_lattice["rotation_degrees"])),
             wall_layout=str(fill.get("wall_layout", "lattice")),
             hole_fill=fill.get("hole_fill", True),
-            fluid_fill=str(fill.get("fluid_fill", "standoff")))
+            fluid_fill=str(fill.get("fluid_fill", "standoff")),
+            tie_tolerance=float(fill.get("tie_tolerance", 1.0e-6)),
+            # YAML 1.1 reads a bare on / off as a boolean
+            fluid_relax=({True: "on", False: "off"}[fill["fluid_relax"]] if isinstance(fill.get("fluid_relax"), bool)
+                         else str(fill.get("fluid_relax", "off"))))
+        if not lattice.tie_tolerance >= 0.0:
+            raise ValueError(f"lattice_fill.tie_tolerance: {lattice.tie_tolerance!r}, expected >= 0 (in dx; 0 = rounds 6-7)")
+        if "tie_tolerance" in fill and lattice.wall_layout != "fitted":
+            raise ValueError("lattice_fill.tie_tolerance: only with wall_layout fitted (the ownership of the fitted walls)")
+        if lattice.fluid_relax not in FLUID_RELAXES:
+            raise ValueError(f"lattice_fill.fluid_relax: {lattice.fluid_relax!r}, expected one of {', '.join(FLUID_RELAXES)}")
+        if lattice.fluid_relax == "on" and lattice.fluid_fill != "flush":
+            raise ValueError("lattice_fill.fluid_relax on: needs fluid_fill flush (the relaxation starts from the flush "
+                             "fluid)")
         if not isinstance(lattice.hole_fill, bool):
             raise ValueError(f"lattice_fill.hole_fill: {lattice.hole_fill!r}, expected true or false")
         if "hole_fill" in fill and lattice.wall_layout != "fitted":
@@ -878,7 +899,8 @@ def lattice_fill(geometry: WallGeometry, spacing: float, support: float, lower, 
     else:
         fluid = sigma >= fill.fluid_threshold * spacing - tolerance
     if fill.wall_layout == "fitted":
-        walls = fitted_walls(geometry, spacing, support, lower, upper, hole_fill=fill.hole_fill)
+        walls = fitted_walls(geometry, spacing, support, lower, upper, hole_fill=fill.hole_fill,
+                             tie_tolerance=fill.tie_tolerance)
         empty = ~fluid & (sigma >= -tolerance)
         return FilledLattice(fluid_positions=points[fluid], wall_positions=walls.positions,
                              empty_count=int(empty.sum()), empty_positions=points[empty], spacing=float(spacing),
@@ -926,7 +948,9 @@ def lattice_fill(geometry: WallGeometry, spacing: float, support: float, lower, 
 # least HOLE_FILL_DISTANCE dx from every accepted wall (those put back before it included). A square lattice has no
 # point farther than dx / sqrt(2) = 0.707 dx from its nodes, so a regular part of the walls gets nothing; where the
 # layers of two primitives make one lattice (a box) every dropped candidate is a node of it, and nothing changes.
-# The same rule on the edges and corners in 3-D.
+# The same rule on the edges and corners in 3-D. Round 8 (第八轮): (2) keeps a candidate within tie_tolerance dx
+# (default 1e-6) of the deepest depth as well, so both sides of a near tie stay and (3) keeps one; the hole fill is a
+# fixed part of fitted (hole_fill stays as a switch to compare with round 6).
 # The tangential offset (free in the brief) is fixed so that the rows of a plane sit at half-integer distances from
 # the first other half-space perpendicular to them (and a cylinder's rings from an end plane): the rows of two
 # perpendicular walls are then one lattice, and the corners of a box get no seam. Without such a plane the rows start
@@ -1135,10 +1159,11 @@ def _restore_holes(candidates: np.ndarray, sigma: np.ndarray, band: np.ndarray, 
 
 
 def fitted_walls(geometry: WallGeometry, spacing: float, support: float, lower, upper,
-                 hole_fill: bool = True) -> FittedWalls:
+                 hole_fill: bool = True, tie_tolerance: float = 0.0) -> FittedWalls:
     """wall_layout fitted: the walls of every primitive's layers, merged (see the comment above FITTED_LAYER_EPSILON).
     Only inside the box [lower, upper] (the lattice fill's extent), as the lattice's walls. hole_fill: step (4)
-    (False: round 6's walls, bit for bit)."""
+    (False: round 6's walls, bit for bit). tie_tolerance (round 8, in dx): the ownership keeps a candidate within
+    max(tie_tolerance dx, GEOMETRY_TOLERANCE L) of the deepest depth (0: rounds 6-7)."""
     dimension = geometry.dimension
     layers = fitted_layer_count(spacing, support)
     scale = length_scale(geometry, lower, upper)
@@ -1161,7 +1186,8 @@ def fitted_walls(geometry: WallGeometry, spacing: float, support: float, lower, 
     count = candidates.shape[0]
     # (2) ownership: its own primitive is the one it lies deepest behind (sigma_k smallest; ties keep it)
     sigma_all = membership(geometry, candidates)
-    owned = sigma_all[np.arange(count), generator] <= sigma_all.min(axis=1) + tolerance
+    tie = max(tolerance, float(tie_tolerance) * spacing)
+    owned = sigma_all[np.arange(count), generator] <= sigma_all.min(axis=1) + tie
     # (1) the depth rule of the lattice: -h < sigma < 0
     sigma = np.full(count, np.nan)
     owned_rows = np.flatnonzero(owned)

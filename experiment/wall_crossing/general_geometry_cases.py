@@ -353,6 +353,7 @@ def main() -> int:
     write_round5(force)
     write_round6(force)
     write_round7(force)
+    write_round8(force)
     return 0
 
 
@@ -957,6 +958,65 @@ def write_round7(force: bool) -> None:
         fluid_fill_variant(source, "standoff_scaled", force)
     for source in ROUND7_FLUSH_SOURCES:
         fluid_fill_variant(source, "flush", force)
+
+
+def relax_variant(source: str, force: bool) -> str:
+    """cases/general_geometry/<source>_relax: <source> (a round-7 *_flush case) with lattice_fill.fluid_relax on (round
+    8) and a comment line. The same depth, so every relative path stays valid."""
+    name = f"{source}_relax"
+    source_path = CASE_ROOT / source / "case.yaml"
+    directory = CASE_ROOT / name
+    if (directory / "case.yaml").exists() and not force:
+        return name
+    text = source_path.read_text(encoding="utf-8")
+    if "        fluid_relax:" in text or text.count("        fluid_fill: flush\n") != 1:
+        raise ValueError(f"{source_path}: expected one 'fluid_fill: flush' line and no fluid_relax")
+    text = text.replace("        fluid_fill: flush\n", "        fluid_fill: flush\n        fluid_relax: on\n")
+    text = text.replace("schema_version: 2\n\n", "schema_version: 2\n\n# ROUND 8 (claude/general_geometry_report.md, "
+                        f"第八轮): {source} with lattice_fill.fluid_relax on\n# (the flush fluid relaxed by the solver's "
+                        "particle shifting before the run, walls fixed; then rho0 and the case's velocities).\n", 1)
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / "case.yaml").write_text(text, encoding="utf-8", newline="\n")
+    print(f"[general_geometry_cases] wrote {(directory / 'case.yaml').relative_to(REPOSITORY_ROOT)}")
+    return name
+
+
+ROUND8_RELAX_SOURCES = (
+    "hydrostatic_2d_hexagon_fitted_flush", "hydrostatic_2d_triangle_fitted_flush",                    # 3.2
+    "hydrostatic_2d_box_cylinder_fitted_flush", "hydrostatic_2d_circle_fitted_flush",
+    "cavity3d_n50_rot30_walls_fitted_flush", "cavity3d_n70_rot30_walls_fitted_flush",                 # 3.3
+    "cavity_2d_n250_rot30_walls_smooth_lid_fitted_flush", "cavity_2d_n500_rot30_walls_smooth_lid_fitted_flush",  # 3.4
+    "taylor_couette_2d_r10_fitted_flush", "taylor_couette_2d_r20_fitted_flush",                       # 3.5
+    "taylor_couette_3d_fitted_flush",                                                                 # 3.6
+    "cavity3d_n100_rot30_walls_fitted_flush")                                                         # timing only
+
+
+def write_round8(force: bool) -> None:
+    """Round 8 of claude/general_geometry_report.md (第八轮): lattice_fill.fluid_relax. New geometry (for the timing of
+    the relaxation at N = 100 only): cavity3d_n100_rot30_walls (the 3-D N = 100 cavity of
+    cases/cavity3d_re1000_n100_hdx4_crossing, h = 4 dx, dx = 0.01, box [-0.505, 0.505]^3, walls turned 30 degrees, the
+    lattice not), its _fitted and _fitted_flush twins; and <source>_relax for ROUND8_RELAX_SOURCES."""
+    spacing = 0.01
+    half_width = 0.5 + 0.5 * spacing
+    numerics_3d = NUMERICS_2D.replace("  defrag_cadence: 1000\n", "  defrag_cadence: 1000\n  defrag_order: prefix\n")
+    axis = np.array([1.0, 1.0, 1.0]) / math.sqrt(3.0)
+    turn_3d = rotation(30.0, axis)
+    write("cavity3d_n100_rot30_walls", case_text(
+        "GENERAL GEOMETRY round 8 (claude/general_geometry_report.md 第八轮): the 3-D N = 100 cavity at Re 1000\n"
+        "(cases/cavity3d_re1000_n100_hdx4_crossing: box [-a, a]^3, a = 0.5 + dx / 2, dx = 0.01, h = 4 dx, its materials)\n"
+        "with the walls and the lid velocity turned 30 degrees about (1, 1, 1) / sqrt(3), the lattice not turned; for\n"
+        "the timing of lattice_fill.fluid_relax.",
+        3, 4.0 * spacing, 0.5 * spacing, 100.0, (0, 0, 0),
+        geometry_text(box_primitives(half_width, 3, turn_3d),
+                      [{"name": "fixed"}, {"name": "lid", "velocity": turn_3d @ np.array([1.0, 0.0, 0.0])}], 3,
+                      lattice={"fluid_material": "stick_water", "wall_material": "stick_wall",
+                               "lower": (-0.95, -0.95, -0.95), "upper": (0.95, 0.95, 0.95)},
+                      analysis_rotation={"degrees": 30.0, "centre": (0.0, 0.0, 0.0), "axis": axis}),
+        "../../cavity3d_re1000_n100/materials.yaml", max_per_voxel=128, max_incoming=32, numerics=numerics_3d), force)
+    fitted_variant("cavity3d_n100_rot30_walls", force)
+    fluid_fill_variant("cavity3d_n100_rot30_walls_fitted", "flush", force)
+    for source in ROUND8_RELAX_SOURCES:
+        relax_variant(source, force)
 
 
 if __name__ == "__main__":

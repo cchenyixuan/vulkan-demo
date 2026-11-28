@@ -72,8 +72,11 @@ general geometry round 4 (claude/general_geometry_report.md, 第四轮; the smoo
   (WALL_CROSSING_VELOCITY_PROFILE) and wall_crossing_profiled_body_velocity in wall_boundary.glsl's crossing section;
   every crossing build of correction_density / force changes (65), every non-crossing module keeps its bytes; with 153
   at its default 0 the general path's results are bit for bit f1a2f6a's (round 4, section 4.3).
-check: every SPIR-V file below byte-identical to a fresh build with the compiler above (113 of 113; experiment/wall_crossing/spirv_manifest.py check), every source file's sha256 as listed in the source table
-against f1a2f6a: 48 files byte-identical (48 of them every simple / adami module: all identical), 65 changed (every one a crossing build), 0 new, 0 gone
+note (2026-11-29, general geometry round 8, claude/general_geometry_report.md 第八轮): one NEW module, fluid_relax.comp
+(lattice_fill.fluid_relax, the particle relaxation before a run: the solver's PST, positions only, run by
+experiment/v7/utils/fluid_relax_v7.py, not by the solver); every existing module and source unchanged
+check: every SPIR-V file below byte-identical to a fresh build with the compiler above (114 of 114; experiment/wall_crossing/spirv_manifest.py check), every source file's sha256 as listed in the source table
+against fad3dde: 113 files byte-identical (48 of them every simple / adami module: all identical), 0 changed (every one a crossing build), 1 new, 0 gone
 scope: the tracked compute SPIR-V (spv/render/*.spv from shaders/render are not tracked) and every *.comp / *.glsl source of experiment/v7/shaders; regenerate with any shader change.
 
 sha256                                                             bytes  file  (source)
@@ -129,6 +132,7 @@ acdb31682c7b7bd61b73ba4922c9143c386f08cce820a27a3680d4845127a0c0   211624  corre
 8c99cc51d910658432fcc351b58f480aa4f90e9509d0e6daac5f14a722379695    55972  density_deep_wall_skip.comp.spv  (density.comp)
 50e9e5f6fb22a5996b208b8c53a60bf709c005ace3a804d32382f68cfe7a098b     1888  density_scratch_copy.comp.spv  (density_scratch_copy.comp)
 4087617c2a4a14b5b49548572a4de96161c07af09ed9e5eeeaa042f117364a01     5068  expand_ghost_lists.comp.spv  (expand_ghost_lists.comp)
+c4f3a75df7911edd6261bc1791d17d864ed47d8fe2ab61153a5c2edffcd06399    12312  fluid_relax.comp.spv  (fluid_relax.comp)
 3a635216025f245f7f11a3f5edc9d7120640e6df51c9b63021072cedd580f715    46776  force.comp.spv  (force.comp)
 3a635216025f245f7f11a3f5edc9d7120640e6df51c9b63021072cedd580f715    46776  force_lean.comp.spv  (force_lean.comp)
 b70bec75125182b5e333014385ae072b385fcca644bb08790cdcd82c56c5145f    46888  force_lean_all.comp.spv  (force_lean.comp)
@@ -208,6 +212,7 @@ source 3391205507b2e83e12fbf703f12a11bad4a04643cb3c60dbb8e977b7121648ee    10234
 source cf81a0ef2bed9669460da9a1da72b31134048ca4e234a96bad1012b1fcffb36c    17895 density.comp
 source c62fe74f740071ee3a0f85841ef28afb7519687dd69e81b68dd1d982551b801b     3836 density_scratch_copy.comp
 source ac8320a1833c7c4262d11a7312220e434c5c79aefc5b99a73d276622f1c06faf     4918 expand_ghost_lists.comp
+source 781f68ec9b7d34f20799590e168d6d31828f64078021d68d42178d1057ed6882    11080 fluid_relax.comp
 source 0a4c3f8fc487a2413297c2b84812a91536d1dd409509116c558f322a4590090c    29839 force.comp
 source b695b5eb1b43e4032b94aeeb5b70139154c305648d8b151c2ce72c11c3319132    46691 force_lean.comp
 source edfebd4f5d19625d66372f710d00c53dfda60dfc6aa7eac76c4416349b7de3dc    24820 ghost_send.comp
