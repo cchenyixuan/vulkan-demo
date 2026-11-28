@@ -66,6 +66,24 @@ COVERAGE_STATES = {
         "cases/general_geometry/cavity_2d_n250_rot30_wall_cut_fluid_parallel_smooth_lid/case.yaml",
         "logs/general_geometry/round5/regression/box_run/state_wall_cut_fluid_parallel/checkpoints/c0000033000.npz"),
 }
+# round 6: every lattice_fill.wall_layout fitted case, box_run.py to t ~ 1 (logs/general_geometry/round6/regression/
+# states.sh)
+ROUND6_STATE_ROOT = "logs/general_geometry/round6/regression/box_run/box_run"
+for _label, _case, _step in (("n250_fitted", "cavity_2d_n250_rot30_walls_smooth_lid_fitted", 33000),
+                             ("n250_uniform_fitted", "cavity_2d_n250_rot30_walls_fitted", 33000),
+                             ("n250_uniform_x1of3_fitted", "cavity_2d_n250_rot30_walls_translated_x1of3_fitted", 33000),
+                             ("n500_fitted", "cavity_2d_n500_rot30_walls_smooth_lid_fitted", 66000),
+                             ("couette_r10_fitted", "taylor_couette_2d_r10_fitted", 2500),
+                             ("couette_r20_fitted", "taylor_couette_2d_r20_fitted", 5000),
+                             ("hexagon_fitted", "hydrostatic_2d_hexagon_fitted", 33000),
+                             ("triangle_fitted", "hydrostatic_2d_triangle_fitted", 33000),
+                             ("circle_fitted", "hydrostatic_2d_circle_fitted", 33000),
+                             ("box_cylinder_fitted", "hydrostatic_2d_box_cylinder_fitted", 33000),
+                             ("n50_3d_fitted", "cavity3d_n50_rot30_walls_fitted", 8000),
+                             ("sphere_3d_fitted", "hydrostatic_3d_sphere_fitted", 8000),
+                             ("couette_3d_fitted", "taylor_couette_3d_fitted", 1500)):
+    COVERAGE_STATES[_label] = (f"cases/general_geometry/{_case}/case.yaml",
+                               f"{ROUND6_STATE_ROOT}/state_{_label}/checkpoints/c{_step:010d}.npz")
 HALF_SPACE_CASES = {
     # label: (the general-path case, the box half-width, the kernel support h)
     "n250": ("cases/general_geometry/cavity_2d_n250_box_half_spaces/case.yaml", 0.502, 0.02),
