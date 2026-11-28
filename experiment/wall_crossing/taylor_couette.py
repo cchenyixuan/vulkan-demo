@@ -112,7 +112,17 @@ def run(arguments) -> int:
             radial = (positions[:, 0] * velocities[:, 0] + positions[:, 1] * velocities[:, 1]) / radius
             speed = np.sqrt((velocities ** 2).sum(axis=1))
             statuses = [simulator.readback_global_status() for simulator in simulators]
+            # round 6 (claude/general_geometry_report.md 第六轮): the fluid particles on the solid side of a cylinder,
+            # and with V7_WALL_CROSSING_PAIR_COUNTERS=1 the pair counters since the last sample (each pair counts
+            # twice per step since 7f00442: the fused pass and the force)
+            counters = ([getattr(simulator, "readback_wall_crossing_pair_counters", lambda: {})()
+                         for simulator in simulators] if os.environ.get("V7_WALL_CROSSING_PAIR_COUNTERS") == "1"
+                        else [])
             row = {"step": step, "time": step * timestep,
+                   "inside_solid": int(((radius < INNER) | (radius > OUTER)).sum()),
+                   "solid_side_pairs": int(sum(entry.get("solid_side_pairs", 0) for entry in counters)),
+                   "floor_pairs": int(sum(entry.get("floor_pairs", 0) for entry in counters)),
+                   "counted_pairs": int(sum(entry.get("pairs", 0) for entry in counters)),
                    "kinetic_energy": float(0.5 * (state["masses"] * speed ** 2).sum()),
                    "speed_maximum": float(speed.max()), "alive": int(state["alive"]),
                    "radius_minimum": float(radius.min()), "radius_maximum": float(radius.max()),

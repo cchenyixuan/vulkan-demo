@@ -806,7 +806,7 @@ class FittedWalls:
     depths: np.ndarray                    # (W,) the distance to Omega
     layer_count: int                      # K = ceil(h / dx)
     candidates: int                       # made by every primitive (inside the extent)
-    removed_owner: int                    # dropped: the nearest surface it lies outside of is another primitive's
+    removed_owner: int                    # dropped: it lies deeper behind another primitive's surface than its own
     removed_depth: int                    # dropped: the distance to Omega is h or more
     removed_duplicate: int                # dropped: closer than dx / 2 to a wall accepted before it
     spacing_deviation: dict               # primitive id -> the largest |arc length per ring point / dx - 1| (circle,
@@ -875,10 +875,15 @@ def lattice_fill(geometry: WallGeometry, spacing: float, support: float, lower, 
 #     points at equal angles, in 3-D one ring every dx along the axis;
 #   sphere: shells R_k with round(4 pi R_k^2 / dx^2) Fibonacci points;
 #   (rings and shells with R_k < dx are left out).
-# A candidate is kept when (1) its distance to Omega is below h (the lattice's depth rule) and (2) of the surfaces it
-# lies outside of, its own primitive's is the nearest (|sigma_k| smallest; ties keep it): each primitive covers its own
-# part, and two half-spaces split the region outside both at the bisector. (3) In the order of the distance to Omega
-# (then of generation) a candidate closer than dx / 2 to one accepted before it is dropped.
+# A candidate is kept when (1) its distance to Omega is below h (the lattice's depth rule) and (2) its own primitive is
+# the one it lies deepest behind (sigma_k smallest, = min_k sigma_k; ties keep it). Outside the normal cone of an edge
+# or a corner that is the primitive whose part of the boundary is the nearest (x* lies on it); inside the cone (x* the
+# edge itself) it splits the cone at the bisector of the two surfaces. So each primitive covers the strip behind its
+# own part of the boundary and continues into the corner region up to the bisector. (Comparing the distances |sigma_k|
+# to the whole surfaces instead would give the corner region next to one wall's strip to the other wall: harmless for
+# a box, whose walls make one lattice, but a seam along the extended surfaces at any other angle - the first version,
+# claude/general_geometry_report.md R6.2.) (3) In the order of the distance to Omega (then of generation) a candidate
+# closer than dx / 2 to one accepted before it is dropped.
 # The tangential offset (free in the brief) is fixed so that the rows of a plane sit at half-integer distances from
 # the first other half-space perpendicular to them (and a cylinder's rings from an end plane): the rows of two
 # perpendicular walls are then one lattice, and the corners of a box get no seam. Without such a plane the rows start
@@ -1086,10 +1091,9 @@ def fitted_walls(geometry: WallGeometry, spacing: float, support: float, lower, 
     generator = np.concatenate(generators)
     layer_id = np.concatenate(layer_ids)
     count = candidates.shape[0]
-    # (2) ownership: of the surfaces the candidate lies outside of, its own is the nearest
+    # (2) ownership: its own primitive is the one it lies deepest behind (sigma_k smallest; ties keep it)
     sigma_all = membership(geometry, candidates)
-    outside_distance = np.where(sigma_all < -tolerance, -sigma_all, np.inf)
-    owned = outside_distance[np.arange(count), generator] <= outside_distance.min(axis=1) + tolerance
+    owned = sigma_all[np.arange(count), generator] <= sigma_all.min(axis=1) + tolerance
     # (1) the depth rule of the lattice: -h < sigma < 0
     sigma = np.full(count, np.nan)
     owned_rows = np.flatnonzero(owned)
