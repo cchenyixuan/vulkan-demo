@@ -157,6 +157,11 @@ class LatticeFill:
     # the rotation axis is rotation_axis). None (the default): the walls come from the fluid's lattice, as before.
     wall_origin: Optional[tuple] = None
     wall_rotation_degrees: Optional[float] = None
+    # round 6 (claude/general_geometry_report.md 第六轮): how the wall particles are laid out. "lattice" (the default):
+    # the lattice points with -h < sigma < 0, as before; "fitted": layers (k + 1/2) dx behind every primitive's surface
+    # (rows / square lattices parallel to a plane, rings, Fibonacci shells), see fitted_walls. The fluid comes from the
+    # lattice either way.
+    wall_layout: str = "lattice"
 
     @property
     def separate_wall_lattice(self) -> bool:
@@ -213,6 +218,7 @@ def _unit(values, what: str, dimension: int) -> tuple:
 GEOMETRY_KEYS = {"primitives", "bodies", "analysis_rotation", "allow_unresolved", "lattice_fill", "condition_limit",
                  "junction_rule"}
 JUNCTION_RULES = ("stationary", "crossed")
+WALL_LAYOUTS = ("lattice", "fitted")
 
 
 def parse_wall_geometry(mapping: dict, dimension: int) -> WallGeometry:
@@ -233,6 +239,7 @@ def parse_wall_geometry(mapping: dict, dimension: int) -> WallGeometry:
         junction_rule: stationary | crossed                           (default stationary; WallGeometry)
         lattice_fill: {fluid_material: .., wall_material: .., spacing: .., origin: [..], rotation_degrees: ..,
                        rotation_axis: [..], extent: {lower: [..], upper: [..]},
+                       wall_layout: lattice | fitted,                     (round 6; default lattice; LatticeFill)
                        wall_lattice: {origin: [..], rotation_degrees: ..}}   (DIAGNOSTIC, round 5: the walls' own lattice)"""
     if not isinstance(mapping, dict):
         raise ValueError(f"numerics.wall_crossing.geometry: expected a mapping, got {mapping!r}")
@@ -337,7 +344,8 @@ def parse_wall_geometry(mapping: dict, dimension: int) -> WallGeometry:
     if mapping.get("lattice_fill") is not None:
         fill = mapping["lattice_fill"]
         extra = sorted(set(fill) - {"fluid_material", "wall_material", "spacing", "origin", "rotation_degrees",
-                                    "rotation_axis", "extent", "fluid_threshold", "boundary_points", "wall_lattice"})
+                                    "rotation_axis", "extent", "fluid_threshold", "boundary_points", "wall_lattice",
+                                    "wall_layout"})
         if extra:
             raise ValueError(f"numerics.wall_crossing.geometry.lattice_fill: unknown keys {extra}")
         extent = fill.get("extent") or {}
@@ -360,9 +368,15 @@ def parse_wall_geometry(mapping: dict, dimension: int) -> WallGeometry:
             wall_origin=(None if wall_lattice is None or wall_lattice.get("origin") is None
                          else _vector(wall_lattice["origin"], "lattice_fill.wall_lattice.origin", dimension)),
             wall_rotation_degrees=(None if wall_lattice is None or wall_lattice.get("rotation_degrees") is None
-                                   else float(wall_lattice["rotation_degrees"])))
+                                   else float(wall_lattice["rotation_degrees"])),
+            wall_layout=str(fill.get("wall_layout", "lattice")))
         if lattice.boundary_points not in ("empty", "wall"):
             raise ValueError(f"lattice_fill.boundary_points: {lattice.boundary_points!r}, expected empty or wall")
+        if lattice.wall_layout not in WALL_LAYOUTS:
+            raise ValueError(f"lattice_fill.wall_layout: {lattice.wall_layout!r}, expected one of {', '.join(WALL_LAYOUTS)}")
+        if lattice.wall_layout == "fitted" and lattice.separate_wall_lattice:
+            raise ValueError("lattice_fill: wall_layout fitted and the DIAGNOSTIC wall_lattice both lay out the walls; "
+                             "give one of them")
     junction_rule = str(mapping.get("junction_rule", "stationary"))
     if junction_rule not in JUNCTION_RULES:
         raise ValueError(f"numerics.wall_crossing.geometry.junction_rule: {junction_rule!r}, expected one of "
@@ -784,12 +798,30 @@ def lattice_points(spacing: float, origin, rotation: np.ndarray, lower, upper, d
 
 
 @dataclass
+class FittedWalls:
+    """wall_layout fitted (round 6 of claude/general_geometry_report.md): the walls and how they were made."""
+    positions: np.ndarray                 # (W, 3) the accepted walls, in the order of acceptance (by depth)
+    primitives: np.ndarray                # (W,) the primitive that made each
+    layers: np.ndarray                    # (W,) its layer k: (k + 1/2) dx behind that primitive's surface
+    depths: np.ndarray                    # (W,) the distance to Omega
+    layer_count: int                      # K = ceil(h / dx)
+    candidates: int                       # made by every primitive (inside the extent)
+    removed_owner: int                    # dropped: the nearest surface it lies outside of is another primitive's
+    removed_depth: int                    # dropped: the distance to Omega is h or more
+    removed_duplicate: int                # dropped: closer than dx / 2 to a wall accepted before it
+    spacing_deviation: dict               # primitive id -> the largest |arc length per ring point / dx - 1| (circle,
+                                          # cylinder) or |shell area per point / dx^2 - 1| (sphere) over its layers
+    per_primitive: dict                   # primitive id -> accepted walls
+
+
+@dataclass
 class FilledLattice:
     fluid_positions: np.ndarray           # (F, 3)
     wall_positions: np.ndarray            # (W, 3)
     empty_count: int                      # lattice points with 0 <= sigma < dx / 2 (left empty)
     empty_positions: np.ndarray
     spacing: float
+    fitted: Optional[FittedWalls] = None  # wall_layout fitted: the generation's record
 
 
 def lattice_fill(geometry: WallGeometry, spacing: float, support: float, lower, upper) -> FilledLattice:
@@ -799,7 +831,9 @@ def lattice_fill(geometry: WallGeometry, spacing: float, support: float, lower, 
     wall (the default), empty with boundary_points empty.
     DIAGNOSTIC (round 5): with fill.wall_lattice the walls are the points of that lattice (same spacing, its own origin
     and rotation) with -h < sigma < 0 (and the boundary points as above); the fluid lattice then gives only the fluid,
-    and every fluid-lattice point that is not fluid and not inside the solid counts as empty."""
+    and every fluid-lattice point that is not fluid and not inside the solid counts as empty.
+    Round 6: with fill.wall_layout fitted the walls are fitted_walls'; the fluid lattice gives only the fluid, the rest
+    of it outside the solid counts as empty (as with wall_lattice)."""
     fill = geometry.lattice_fill
     rotation = rotation_matrix(fill.rotation_degrees, fill.rotation_axis)
     points = lattice_points(spacing, fill.origin, rotation, lower, upper, geometry.dimension)
@@ -807,6 +841,12 @@ def lattice_fill(geometry: WallGeometry, spacing: float, support: float, lower, 
     tolerance = GEOMETRY_TOLERANCE * scale
     sigma = signed_distance(geometry, points, reach=support, scale=scale)
     fluid = sigma >= fill.fluid_threshold * spacing - tolerance
+    if fill.wall_layout == "fitted":
+        walls = fitted_walls(geometry, spacing, support, lower, upper)
+        empty = ~fluid & (sigma >= -tolerance)
+        return FilledLattice(fluid_positions=points[fluid], wall_positions=walls.positions,
+                             empty_count=int(empty.sum()), empty_positions=points[empty], spacing=float(spacing),
+                             fitted=walls)
     wall = (sigma < -tolerance) & (sigma > -support + tolerance)
     if fill.boundary_points == "wall":
         wall |= np.abs(sigma) <= tolerance
@@ -825,6 +865,246 @@ def lattice_fill(geometry: WallGeometry, spacing: float, support: float, lower, 
     empty = ~fluid & (sigma >= -tolerance)
     return FilledLattice(fluid_positions=points[fluid], wall_positions=wall_points[own_wall],
                          empty_count=int(empty.sum()), empty_positions=points[empty], spacing=float(spacing))
+
+
+# ------------------------------------------------------------------------------------------------ fitted walls
+# Round 6 of claude/general_geometry_report.md (第六轮): wall_layout fitted. Every primitive lays K = ceil(h / dx)
+# layers behind its own surface, layer k at the depth (k + 1/2) dx:
+#   half-space: a row (2-D) / square lattice (3-D) of spacing dx parallel to the plane, the same in every layer;
+#   circle / cylinder: rings of radius R_k = R -+ (k + 1/2) dx (- with the fluid outside), round(2 pi R_k / dx)
+#     points at equal angles, in 3-D one ring every dx along the axis;
+#   sphere: shells R_k with round(4 pi R_k^2 / dx^2) Fibonacci points;
+#   (rings and shells with R_k < dx are left out).
+# A candidate is kept when (1) its distance to Omega is below h (the lattice's depth rule) and (2) of the surfaces it
+# lies outside of, its own primitive's is the nearest (|sigma_k| smallest; ties keep it): each primitive covers its own
+# part, and two half-spaces split the region outside both at the bisector. (3) In the order of the distance to Omega
+# (then of generation) a candidate closer than dx / 2 to one accepted before it is dropped.
+# The tangential offset (free in the brief) is fixed so that the rows of a plane sit at half-integer distances from
+# the first other half-space perpendicular to them (and a cylinder's rings from an end plane): the rows of two
+# perpendicular walls are then one lattice, and the corners of a box get no seam. Without such a plane the rows start
+# at the primitive's point.
+FITTED_LAYER_EPSILON = 1e-9
+
+
+def fitted_layer_count(spacing: float, support: float) -> int:
+    """K = ceil(h / dx): the layers every primitive lays (depths dx / 2 .. (K - 1/2) dx)."""
+    return int(math.ceil(float(support) / float(spacing) - FITTED_LAYER_EPSILON))
+
+
+def _box_corners(lower, upper) -> np.ndarray:
+    lower = np.asarray(lower, dtype=np.float64)
+    upper = np.asarray(upper, dtype=np.float64)
+    return np.array(list(itertools.product(*[(lower[axis], upper[axis]) for axis in range(3)])))
+
+
+def _inside_box(points: np.ndarray, lower, upper, dimension: int) -> np.ndarray:
+    lower = np.asarray(lower, dtype=np.float64)
+    upper = np.asarray(upper, dtype=np.float64)
+    return ((points[:, :dimension] >= lower[:dimension]) & (points[:, :dimension] <= upper[:dimension])).all(axis=1)
+
+
+def _half_integer_offset(geometry: WallGeometry, direction: np.ndarray, base: np.ndarray, spacing: float,
+                         skip: int) -> float:
+    """s0 in [-dx/2, dx/2] such that base + (s0 + m dx) direction lies at the distances (n + 1/2) dx from the first
+    half-space (other than skip) whose normal is parallel to direction; 0 when there is none."""
+    for index, other in enumerate(geometry.primitives):
+        if index == skip or other.kind != PRIMITIVE_HALF_SPACE:
+            continue
+        alignment = float(np.dot(np.asarray(other.direction, dtype=np.float64), direction))
+        if abs(alignment) >= 1.0 - FITTED_LAYER_EPSILON:
+            value = float(primitive_signed_distance(other, base[None, :])[0])
+            offset = (0.5 * spacing - value) / alignment
+            return offset - round(offset / spacing) * spacing
+    return 0.0
+
+
+def _least_aligned_axis(direction: np.ndarray) -> np.ndarray:
+    """A unit vector perpendicular to direction: the coordinate axis least aligned with it, projected."""
+    axis = np.zeros(3)
+    axis[int(np.argmin(np.abs(direction)))] = 1.0
+    axis = axis - float(axis @ direction) * direction
+    return axis / np.linalg.norm(axis)
+
+
+def _plane_tangents(geometry: WallGeometry, index: int) -> list:
+    """The in-plane directions of a half-space's rows: 2-D the line's direction; 3-D (t1, n x t1) with t1 the normal of
+    the first other half-space perpendicular to this one (a box's edges), else the least aligned coordinate axis."""
+    normal = np.asarray(geometry.primitives[index].direction, dtype=np.float64)
+    if geometry.dimension == 2:
+        return [np.array([-normal[1], normal[0], 0.0])]
+    first = None
+    for other_index, other in enumerate(geometry.primitives):
+        if (other_index != index and other.kind == PRIMITIVE_HALF_SPACE
+                and abs(float(np.dot(np.asarray(other.direction, dtype=np.float64), normal))) <= FITTED_LAYER_EPSILON):
+            first = np.asarray(other.direction, dtype=np.float64)
+            break
+    if first is None:
+        first = _least_aligned_axis(normal)
+    first = first - float(first @ normal) * normal
+    first = first / np.linalg.norm(first)
+    return [first, np.cross(normal, first)]
+
+
+def _half_space_candidates(geometry: WallGeometry, index: int, spacing: float, layers: int, lower,
+                           upper) -> tuple:
+    """(points (N, 3), layer ids (N,)) of a half-space: the rows of every layer, inside the box [lower, upper]."""
+    primitive = geometry.primitives[index]
+    normal = np.asarray(primitive.direction, dtype=np.float64)
+    point = np.asarray(primitive.point, dtype=np.float64)
+    corners = _box_corners(lower, upper)
+    coordinates = []
+    tangents = _plane_tangents(geometry, index)
+    for tangent in tangents:
+        offset = _half_integer_offset(geometry, tangent, point, spacing, skip=index)
+        along = (corners - point) @ tangent
+        first = int(math.floor((along.min() - offset) / spacing)) - 1
+        last = int(math.ceil((along.max() - offset) / spacing)) + 1
+        coordinates.append(offset + spacing * np.arange(first, last + 1, dtype=np.float64))
+    grid = np.stack(np.meshgrid(*coordinates, indexing="ij"), axis=-1).reshape(-1, len(tangents))
+    in_plane = point + grid @ np.asarray(tangents)
+    parts, layer_ids = [], []
+    for layer in range(layers):
+        layer_points = in_plane - (layer + 0.5) * spacing * normal
+        if geometry.dimension == 2:
+            layer_points[:, 2] = 0.0
+        inside = _inside_box(layer_points, lower, upper, geometry.dimension)
+        parts.append(layer_points[inside])
+        layer_ids.append(np.full(int(inside.sum()), layer, dtype=np.int64))
+    return np.concatenate(parts), np.concatenate(layer_ids)
+
+
+def _layer_radii(primitive: Primitive, spacing: float, layers: int) -> list:
+    sign = -1.0 if primitive.fluid_outside else 1.0
+    return [(layer, primitive.radius + sign * (layer + 0.5) * spacing) for layer in range(layers)]
+
+
+def _round_half_up(value: float) -> int:
+    return int(math.floor(value + 0.5))
+
+
+def _cylinder_candidates(geometry: WallGeometry, index: int, spacing: float, layers: int, lower, upper) -> tuple:
+    """(points, layer ids, the largest |arc length per point / dx - 1|) of a circle (2-D) / cylinder (3-D)."""
+    primitive = geometry.primitives[index]
+    centre = np.asarray(primitive.point, dtype=np.float64)
+    if geometry.dimension == 2:
+        first, second = np.array([1.0, 0.0, 0.0]), np.array([0.0, 1.0, 0.0])
+        axial = np.zeros(1)
+        axis = np.zeros(3)
+    else:
+        axis = np.asarray(primitive.direction, dtype=np.float64)
+        first = _least_aligned_axis(axis)
+        second = np.cross(axis, first)
+        offset = _half_integer_offset(geometry, axis, centre, spacing, skip=index)
+        along = (_box_corners(lower, upper) - centre) @ axis
+        start = int(math.floor((along.min() - offset) / spacing)) - 1
+        stop = int(math.ceil((along.max() - offset) / spacing)) + 1
+        axial = offset + spacing * np.arange(start, stop + 1, dtype=np.float64)
+    parts, layer_ids, deviation = [], [], 0.0
+    for layer, radius in _layer_radii(primitive, spacing, layers):
+        if radius < spacing:
+            continue
+        count = _round_half_up(2.0 * math.pi * radius / spacing)
+        deviation = max(deviation, abs(2.0 * math.pi * radius / count / spacing - 1.0))
+        angles = 2.0 * math.pi * np.arange(count, dtype=np.float64) / count
+        ring = radius * (np.outer(np.cos(angles), first) + np.outer(np.sin(angles), second))
+        layer_points = (centre + ring[None, :, :] + axial[:, None, None] * axis).reshape(-1, 3)
+        if geometry.dimension == 2:
+            layer_points[:, 2] = 0.0
+        inside = _inside_box(layer_points, lower, upper, geometry.dimension)
+        parts.append(layer_points[inside])
+        layer_ids.append(np.full(int(inside.sum()), layer, dtype=np.int64))
+    if not parts:
+        return np.zeros((0, 3)), np.zeros(0, dtype=np.int64), deviation
+    return np.concatenate(parts), np.concatenate(layer_ids), deviation
+
+
+def _sphere_candidates(geometry: WallGeometry, index: int, spacing: float, layers: int, lower, upper) -> tuple:
+    """(points, layer ids, the largest |area per point / dx^2 - 1|) of a sphere: Fibonacci shells."""
+    primitive = geometry.primitives[index]
+    centre = np.asarray(primitive.point, dtype=np.float64)
+    golden_angle = math.pi * (3.0 - math.sqrt(5.0))
+    parts, layer_ids, deviation = [], [], 0.0
+    for layer, radius in _layer_radii(primitive, spacing, layers):
+        if radius < spacing:
+            continue
+        area = 4.0 * math.pi * radius * radius
+        count = _round_half_up(area / (spacing * spacing))
+        deviation = max(deviation, abs(area / count / (spacing * spacing) - 1.0))
+        rank = np.arange(count, dtype=np.float64)
+        height = 1.0 - (2.0 * rank + 1.0) / count
+        ring_radius = np.sqrt(np.maximum(1.0 - height * height, 0.0))
+        angle = golden_angle * rank
+        layer_points = centre + radius * np.stack([ring_radius * np.cos(angle), ring_radius * np.sin(angle), height],
+                                                  axis=1)
+        inside = _inside_box(layer_points, lower, upper, geometry.dimension)
+        parts.append(layer_points[inside])
+        layer_ids.append(np.full(int(inside.sum()), layer, dtype=np.int64))
+    if not parts:
+        return np.zeros((0, 3)), np.zeros(0, dtype=np.int64), deviation
+    return np.concatenate(parts), np.concatenate(layer_ids), deviation
+
+
+def _greedy_unique(points: np.ndarray, radius: float, dimension: int) -> np.ndarray:
+    """points in priority order: accepted[i] unless point i lies within radius of an accepted point before it."""
+    accepted = np.ones(points.shape[0], dtype=bool)
+    if points.shape[0] < 2 or radius <= 0.0:
+        return accepted
+    from scipy.spatial import cKDTree
+    pairs = cKDTree(points[:, :dimension]).query_pairs(radius, output_type="ndarray")
+    if pairs.size == 0:
+        return accepted
+    pairs = np.sort(pairs, axis=1)                     # (earlier, later)
+    pairs = pairs[np.lexsort((pairs[:, 0], pairs[:, 1]))]
+    later_values, starts = np.unique(pairs[:, 1], return_index=True)
+    ends = np.append(starts[1:], pairs.shape[0])
+    for later, start, end in zip(later_values, starts, ends):   # increasing: every earlier one is decided
+        if accepted[pairs[start:end, 0]].any():
+            accepted[later] = False
+    return accepted
+
+
+def fitted_walls(geometry: WallGeometry, spacing: float, support: float, lower, upper) -> FittedWalls:
+    """wall_layout fitted: the walls of every primitive's layers, merged (see the comment above FITTED_LAYER_EPSILON).
+    Only inside the box [lower, upper] (the lattice fill's extent), as the lattice's walls."""
+    dimension = geometry.dimension
+    layers = fitted_layer_count(spacing, support)
+    scale = length_scale(geometry, lower, upper)
+    tolerance = GEOMETRY_TOLERANCE * scale
+    parts, generators, layer_ids, deviations = [], [], [], {}
+    for index, primitive in enumerate(geometry.primitives):
+        if primitive.kind == PRIMITIVE_HALF_SPACE:
+            points, layer_part = _half_space_candidates(geometry, index, spacing, layers, lower, upper)
+        elif primitive.kind == PRIMITIVE_CYLINDER:
+            points, layer_part, deviations[index] = _cylinder_candidates(geometry, index, spacing, layers, lower,
+                                                                         upper)
+        else:
+            points, layer_part, deviations[index] = _sphere_candidates(geometry, index, spacing, layers, lower, upper)
+        parts.append(points)
+        generators.append(np.full(points.shape[0], index, dtype=np.int64))
+        layer_ids.append(layer_part)
+    candidates = np.concatenate(parts)
+    generator = np.concatenate(generators)
+    layer_id = np.concatenate(layer_ids)
+    count = candidates.shape[0]
+    # (2) ownership: of the surfaces the candidate lies outside of, its own is the nearest
+    sigma_all = membership(geometry, candidates)
+    outside_distance = np.where(sigma_all < -tolerance, -sigma_all, np.inf)
+    owned = outside_distance[np.arange(count), generator] <= outside_distance.min(axis=1) + tolerance
+    # (1) the depth rule of the lattice: -h < sigma < 0
+    sigma = np.full(count, np.nan)
+    owned_rows = np.flatnonzero(owned)
+    sigma[owned_rows] = signed_distance(geometry, candidates[owned_rows], reach=support, scale=scale)
+    within = owned & (sigma < -tolerance) & (sigma > -support + tolerance)
+    # (3) by the distance to Omega (then the generation order), nothing closer than dx / 2 to an accepted wall
+    kept = np.flatnonzero(within)
+    order = kept[np.lexsort((kept, -sigma[kept]))]
+    accepted = order[_greedy_unique(candidates[order], 0.5 * spacing - tolerance, dimension)]
+    per_primitive = {index: int((generator[accepted] == index).sum()) for index in range(len(geometry.primitives))}
+    return FittedWalls(positions=candidates[accepted], primitives=generator[accepted], layers=layer_id[accepted],
+                       depths=-sigma[accepted], layer_count=layers, candidates=int(count),
+                       removed_owner=int(count - owned.sum()), removed_depth=int(owned.sum() - within.sum()),
+                       removed_duplicate=int(kept.size - accepted.size), spacing_deviation=deviations,
+                       per_primitive=per_primitive)
 
 
 def _chord_intervals(geometry: WallGeometry, origin: np.ndarray, low: float, high: float) -> list:

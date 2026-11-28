@@ -653,6 +653,14 @@ def load_case_v7(case_yaml_path: str | pathlib.Path) -> CaseV7:
             wall_origin = lattice_fill.origin if lattice_fill.wall_origin is None else lattice_fill.wall_origin
             print(f"  - DIAGNOSTIC lattice_fill.wall_lattice: the walls from their own lattice (rotation "
                   f"{wall_degrees:g} deg about {list(wall_origin[:dimension])})", flush=True)
+        if filled.fitted is not None:
+            fitted = filled.fitted
+            deviation = (f", ring / shell spacing within {100.0 * max(fitted.spacing_deviation.values()):.3g} % of dx"
+                         if fitted.spacing_deviation else "")
+            print(f"  - wall_layout fitted: {fitted.layer_count} layers per surface, {fitted.candidates:,} candidates, "
+                  f"{fitted.removed_owner:,} owned by another surface, {fitted.removed_depth:,} at h or deeper, "
+                  f"{fitted.removed_duplicate:,} closer than dx / 2 to an accepted wall{deviation}", flush=True)
+        LAST_LATTICE_FILL["fitted"] = filled.fitted
         print(f"  - lattice fill (spacing {fill_spacing:g}, rotation {lattice_fill.rotation_degrees:g} deg about "
               f"{list(lattice_fill.origin[:dimension])}): {filled.fluid_positions.shape[0]:,} fluid, "
               f"{filled.wall_positions.shape[0]:,} wall candidates, {filled.empty_count:,} lattice points left empty "

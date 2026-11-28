@@ -143,6 +143,8 @@ def geometry_text(primitives: list, bodies: list, dimension: int, lattice: dict 
             lines.append(f"        rotation_axis: {_vector(lattice['rotation_axis'], 3)}")
         lines.append(f"        extent: {{lower: {_vector(lattice['lower'], dimension)}, upper: "
                      f"{_vector(lattice['upper'], dimension)}}}")
+        if "wall_layout" in lattice:
+            lines.append(f"        wall_layout: {lattice['wall_layout']}")
         if "wall_lattice" in lattice:
             wall_lattice = lattice["wall_lattice"]
             parts = []
@@ -349,6 +351,7 @@ def main() -> int:
     write_round3(force)
     write_round4(force)
     write_round5(force)
+    write_round6(force)
     return 0
 
 
@@ -740,6 +743,130 @@ def write_simple_couette(ratio: int, force: bool) -> None:
     (directory / "case.yaml").write_text(text, encoding="utf-8", newline="\n")
     print(f"[general_geometry_cases] wrote {(directory / 'case.yaml').relative_to(REPOSITORY_ROOT)} "
           f"({filled.fluid_positions.shape[0]:,} fluid, {filled.wall_positions.shape[0]:,} walls)")
+
+
+def fitted_variant(source: str, force: bool) -> None:
+    """cases/general_geometry/<source>_fitted: <source> with lattice_fill.wall_layout fitted (round 6), a comment line,
+    and a case-local material library pointed at the source's directory (the same depth, so every other relative path
+    stays valid)."""
+    source_path = CASE_ROOT / source / "case.yaml"
+    directory = CASE_ROOT / f"{source}_fitted"
+    if (directory / "case.yaml").exists() and not force:
+        return
+    text = source_path.read_text(encoding="utf-8")
+    if "wall_layout" in text or "wall_lattice" in text:
+        raise ValueError(f"{source_path}: already lays out its walls (wall_layout / wall_lattice)")
+    lines = text.split("\n")
+    extent = [index for index, line in enumerate(lines) if line.startswith("        extent: ")]
+    if text.count("      lattice_fill:\n") != 1 or len(extent) != 1:
+        raise ValueError(f"{source_path}: expected one lattice_fill with one extent line")
+    lines.insert(extent[0] + 1, "        wall_layout: fitted")
+    text = "\n".join(lines)
+    text = text.replace("material_library: materials.yaml", f"material_library: ../{source}/materials.yaml")
+    if text.count("schema_version: 2\n\n") != 1:
+        raise ValueError(f"{source_path}: expected 'schema_version: 2' and a blank line")
+    text = text.replace("schema_version: 2\n\n", "schema_version: 2\n\n# ROUND 6 (claude/general_geometry_report.md, "
+                        f"第六轮): {source} with lattice_fill.wall_layout fitted\n# (the walls in layers (k + 1/2) dx "
+                        "behind every surface; the fluid from the lattice as before).\n", 1)
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / "case.yaml").write_text(text, encoding="utf-8", newline="\n")
+    print(f"[general_geometry_cases] wrote {(directory / 'case.yaml').relative_to(REPOSITORY_ROOT)}")
+
+
+ROUND6_FITTED_SOURCES = (
+    "cavity_2d_n250_rot30_walls_smooth_lid", "cavity_2d_n500_rot30_walls_smooth_lid",          # 3.2, smooth lid
+    "cavity_2d_n250_rot30_walls", "cavity_2d_n250_rot30_walls_translated_x1of3",               # 3.2, uniform lid
+    "taylor_couette_2d_r10", "taylor_couette_2d_r20",                                          # 3.3
+    "hydrostatic_2d_hexagon", "hydrostatic_2d_triangle", "hydrostatic_2d_circle",              # 3.4
+    "hydrostatic_2d_box_cylinder", "hydrostatic_3d_sphere",                                     # 3.1 only
+    "cavity3d_n50_rot30_walls", "taylor_couette_3d")                                           # 3.4, 3-D smoke
+
+
+def write_round6(force: bool) -> None:
+    """Round 6 of claude/general_geometry_report.md (第六轮): lattice_fill.wall_layout fitted. New lattice-layout
+    geometries (their fitted twins below):
+        hydrostatic_2d_box_cylinder   the 250^2 hydrostatic box with a solid circle (R 0.2, fluid outside) in it
+        hydrostatic_3d_sphere         a sphere of radius 0.5 full of fluid at rest (dx 0.02, h = 4 dx, gravity -y)
+        cavity3d_n50_rot30_walls      cavity3d_n50_rot30 with the lattice NOT turned (the walls cut the lattice)
+        taylor_couette_3d             3-D Taylor-Couette: cylinders R1 0.5 (Omega1 R1 = 1) and R2 1 about z, end plates
+                                      z = +-0.15 at rest; dx 0.02, h = 4 dx, Re 20, c0 20
+    and <source>_fitted for every source of ROUND6_FITTED_SOURCES."""
+    library_2d = "../../../materials/standard.yaml"
+    extent_2d = {"lower": (-0.75, -0.75), "upper": (0.75, 0.75)}
+    identity = np.eye(3)
+    gravity = (0.0, -10.0, 0.0)
+    fixed = [{"name": "fixed"}]
+    write("hydrostatic_2d_box_cylinder", case_text(
+        "GENERAL GEOMETRY round 6 (claude/general_geometry_report.md 第六轮, 3.1): the 250^2 hydrostatic box (the box\n"
+        "[-0.502, 0.502]^2 as four half-spaces, all at rest) with a solid circle of radius 0.2 at the centre (fluid\n"
+        "outside: a convex curved wall); gravity -y, dx 0.004, h = 0.02, c0 = 100, volume constraint on.",
+        2, 0.02, 0.002, 100.0, gravity,
+        geometry_text(box_primitives(HALF_WIDTH_2D, 2, identity, lid_body=0, lid_material=None)
+                      + [{"type": "circle", "name": "cylinder", "centre": (0.0, 0.0), "radius": 0.2,
+                          "fluid": "outside"}], fixed, 2,
+                      lattice={"fluid_material": "stick_water", "wall_material": "stick_wall", **extent_2d}),
+        library_2d), force)
+    numerics_3d = NUMERICS_2D.replace("  defrag_cadence: 1000\n", "  defrag_cadence: 1000\n  defrag_order: prefix\n")
+    write("hydrostatic_3d_sphere", case_text(
+        "GENERAL GEOMETRY round 6 (claude/general_geometry_report.md 第六轮, 3.1): a sphere of radius 0.5 at the origin\n"
+        "full of fluid at rest (a concave curved wall in 3-D), gravity -y (|g| = 10), dx 0.02, h = 0.08 = 4 dx, c0 = "
+        "100,\nvolume constraint on.",
+        3, 0.08, 0.01, 100.0, gravity,
+        geometry_text([{"type": "sphere", "name": "sphere", "centre": (0.0, 0.0, 0.0), "radius": 0.5,
+                        "fluid": "inside"}], fixed, 3,
+                      lattice={"fluid_material": "stick_water", "wall_material": "stick_wall",
+                               "lower": (-0.65, -0.65, -0.65), "upper": (0.65, 0.65, 0.65)}),
+        "../../../materials/standard.yaml", max_per_voxel=128, max_incoming=32, numerics=numerics_3d), force)
+    axis = np.array([1.0, 1.0, 1.0]) / math.sqrt(3.0)
+    turn_3d = rotation(30.0, axis)
+    write("cavity3d_n50_rot30_walls", case_text(
+        "GENERAL GEOMETRY round 6 (claude/general_geometry_report.md 第六轮): cavity3d_n50_rot30 (the 3-D N = 50 cavity\n"
+        "at Re 1000, h / dx = 4, turned 30 degrees about (1, 1, 1) / sqrt(3)) with the lattice NOT turned: the walls\n"
+        "cut the axis-aligned lattice (the 3-D 'walls only').",
+        3, 0.08, 0.01, 100.0, (0, 0, 0),
+        geometry_text(box_primitives(HALF_WIDTH_3D, 3, turn_3d),
+                      [{"name": "fixed"}, {"name": "lid", "velocity": turn_3d @ np.array([1.0, 0.0, 0.0])}], 3,
+                      lattice={"fluid_material": "stick_water", "wall_material": "stick_wall",
+                               "lower": (-0.95, -0.95, -0.95), "upper": (0.95, 0.95, 0.95)},
+                      analysis_rotation={"degrees": 30.0, "centre": (0.0, 0.0, 0.0), "axis": axis}),
+        "../../cavity3d_re1000_n50/materials.yaml", max_per_voxel=128, max_incoming=32, numerics=numerics_3d), force)
+    settings = TAYLOR_COUETTE
+    inner, outer = settings["inner_radius"], settings["outer_radius"]
+    omega = settings["inner_speed"] / inner
+    viscosity = settings["inner_speed"] * (outer - inner) / settings["reynolds"]
+    materials = (f"# Taylor-Couette fluid: nu = Omega1 R1 (R2 - R1) / Re = {viscosity:g}\n"
+                 f"couette_fluid:\n  kind: fluid\n  rest_density: 1000.0\n  viscosity: {viscosity!r}\n\n"
+                 f"couette_wall:\n  kind: boundary\n  rest_density: 1000.0\n  viscosity: {viscosity!r}\n")
+    spacing, h, half_height = 0.02, 0.08, 0.15
+    reach = outer + h + 2.0 * spacing
+    # the volume constraint updates at defrags: cadence x dt = 300 x 6e-4 = 0.18 <= 0.2 (dt = 0.15 h / c0)
+    numerics_couette = numerics_3d.replace("  defrag_cadence: 1000\n", "  defrag_cadence: 300\n")
+    write("taylor_couette_3d", case_text(
+        "GENERAL GEOMETRY round 6 (claude/general_geometry_report.md 第六轮, 3.4): 3-D Taylor-Couette between the\n"
+        f"cylinders R1 = {inner:g} (Omega1 = {omega:g} about z, Omega1 R1 = 1) and R2 = {outer:g} (at rest), closed by "
+        f"plates at z = +-{half_height:g}\n(at rest; height {2 * half_height:g} = 3.75 h); Re = Omega1 R1 (R2 - R1) / "
+        f"nu = {settings['reynolds']:g}, dx {spacing:g}, h = {h:g} = 4 dx (R1 / h = 6.25),\nc0 = "
+        f"{settings['speed_of_sound']:g}, volume constraint on. A smoke test (the end plates make it 3-D; no analytic "
+        "solution).",
+        3, h, 0.5 * spacing, settings["speed_of_sound"], (0, 0, 0),
+        geometry_text([{"type": "cylinder", "name": "inner", "centre": (0.0, 0.0, 0.0), "axis": (0.0, 0.0, 1.0),
+                        "radius": inner, "fluid": "outside", "body": 1},
+                       {"type": "cylinder", "name": "outer", "centre": (0.0, 0.0, 0.0), "axis": (0.0, 0.0, 1.0),
+                        "radius": outer, "fluid": "inside"},
+                       {"type": "half_space", "name": "bottom", "point": (0.0, 0.0, -half_height),
+                        "normal": (0.0, 0.0, 1.0)},
+                       {"type": "half_space", "name": "top", "point": (0.0, 0.0, half_height),
+                        "normal": (0.0, 0.0, -1.0)}],
+                      [{"name": "fixed"}, {"name": "inner cylinder", "angular_velocity": (0.0, 0.0, omega),
+                                           "centre": (0.0, 0.0, 0.0)}], 3,
+                      lattice={"fluid_material": "couette_fluid", "wall_material": "couette_wall",
+                               "origin": (0.5 * spacing, 0.5 * spacing, 0.0),
+                               "lower": (-reach, -reach, -half_height - h - 2.0 * spacing),
+                               "upper": (reach, reach, half_height + h + 2.0 * spacing)}),
+        "materials.yaml", max_per_voxel=128, max_incoming=32, numerics=numerics_couette), force,
+        extra_files={"materials.yaml": materials})
+    for source in ROUND6_FITTED_SOURCES:
+        fitted_variant(source, force)
 
 
 if __name__ == "__main__":
