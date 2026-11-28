@@ -116,6 +116,27 @@ ROUND7_STATES = (("hexagon_scaled", "hydrostatic_2d_hexagon_fitted_scaled", 3300
 for _label, _case, _step in ROUND7_STATES:
     COVERAGE_STATES[_label] = (f"cases/general_geometry/{_case}/case.yaml",
                                f"{ROUND7_STATE_ROOT}/state_{_label}/checkpoints/c{_step:010d}.npz")
+# round 8: every new case (lattice_fill.fluid_relax on, the N = 100 cube), box_run.py to t ~ 1
+# (logs/general_geometry/round8/regression/states.sh)
+ROUND8_STATE_ROOT = "logs/general_geometry/round8/regression/box_run/box_run"
+ROUND8_STATES = (("hexagon_relax", "hydrostatic_2d_hexagon_fitted_flush_relax", 33000),
+                 ("triangle_relax", "hydrostatic_2d_triangle_fitted_flush_relax", 33000),
+                 ("box_cylinder_relax", "hydrostatic_2d_box_cylinder_fitted_flush_relax", 33000),
+                 ("circle_relax", "hydrostatic_2d_circle_fitted_flush_relax", 33000),
+                 ("n250_relax", "cavity_2d_n250_rot30_walls_smooth_lid_fitted_flush_relax", 33000),
+                 ("n500_relax", "cavity_2d_n500_rot30_walls_smooth_lid_fitted_flush_relax", 66000),
+                 ("couette_r10_relax", "taylor_couette_2d_r10_fitted_flush_relax", 2500),
+                 ("couette_r20_relax", "taylor_couette_2d_r20_fitted_flush_relax", 5000),
+                 ("n50_3d_relax", "cavity3d_n50_rot30_walls_fitted_flush_relax", 8000),
+                 ("n70_3d_relax", "cavity3d_n70_rot30_walls_fitted_flush_relax", 11000),
+                 ("couette_3d_relax", "taylor_couette_3d_fitted_flush_relax", 1500),
+                 ("n100_3d_lattice", "cavity3d_n100_rot30_walls", 4000),
+                 ("n100_3d_fitted", "cavity3d_n100_rot30_walls_fitted", 4000),
+                 ("n100_3d_flush", "cavity3d_n100_rot30_walls_fitted_flush", 4000),
+                 ("n100_3d_relax", "cavity3d_n100_rot30_walls_fitted_flush_relax", 4000))
+for _label, _case, _step in ROUND8_STATES:
+    COVERAGE_STATES[_label] = (f"cases/general_geometry/{_case}/case.yaml",
+                               f"{ROUND8_STATE_ROOT}/state_{_label}/checkpoints/c{_step:010d}.npz")
 HALF_SPACE_CASES = {
     # label: (the general-path case, the box half-width, the kernel support h)
     "n250": ("cases/general_geometry/cavity_2d_n250_box_half_spaces/case.yaml", 0.502, 0.02),

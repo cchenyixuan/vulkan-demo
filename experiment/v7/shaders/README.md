@@ -292,14 +292,25 @@ General geometry (branch `v7-crossing-general-geometry`, `claude/general_geometr
 | 153 | `WALL_CROSSING_VELOCITY_PROFILE` | round 4, **0 off (the default: the code is left out)**; 1 a body's `velocity_profile`: v_b(x) = V_b 16 s²(1 − s)² on [0, 1] (0 outside), s = (x − p0)·t/L, t = V_b/\|V_b\|, at x_c (the smooth lid; translating bodies only). The host keeps 1/(L\|V_b\|) and −(p0·t)/L in the w of body rows 0 and 2 |
 
 The particle generation of the general geometry's lattice fill has switches of its own that change **no** shader and
-**no** specialization constant (host only, `wall_geometry_v7.py` / `case_loader_v7.py`; rounds 5-7 of the report):
+**no** specialization constant (host only, `wall_geometry_v7.py` / `case_loader_v7.py`; rounds 5-8 of the report):
 `lattice_fill.wall_layout: lattice | fitted` (default lattice; fitted = walls in layers parallel to every surface),
 `lattice_fill.hole_fill: true | false` (fitted only, default true: dropped candidates at least 0.7 dx from every wall are
-put back), `lattice_fill.fluid_fill: standoff | standoff_scaled | flush` (default standoff; the other two scale the fluid
+put back), `lattice_fill.tie_tolerance` (fitted only, in dx, default 1e-6: the ownership rule keeps every candidate whose
+depth is within this of the deepest; 0 = rounds 6-7), `lattice_fill.fluid_fill: standoff | standoff_scaled | flush` (default standoff; the other two scale the fluid
 material's mass by f = |Omega| / (N_f dx^d), start it at rho0 f and make the volume constraint's target sum m / rho0, so
 `MaterialParameter.volume` - and with it `particle_mass` and PST's `volume_ij_uniform` - carries the factor f), and the
 DIAGNOSTIC `lattice_fill.wall_lattice`. The material table's `particle_mass` is rest_density x volume x the host-only
 `MaterialParameter.mass_factor` (1 except with the round-7 diagnostic `V7_FLUID_FILL_MASS_ONLY=1`).
+
+`lattice_fill.fluid_relax: off | on` (round 8, default off; on needs `fluid_fill: flush` and a closed region) relaxes the
+fluid before t = 0 with the standalone module **`fluid_relax.comp`** (not part of the solver; driven by
+`experiment/v7/utils/fluid_relax_v7.py` from the loader, on Vulkan device `V7_FLUID_RELAX_DEVICE`, default 0). Two passes
+per iteration over a host-sorted cell list (cell = h): the correction matrix and kernel sum with the solver's
+regularization and symmetric packing, then `force.comp`'s PST (main + anti, K^4 blend, R term), walls in every sum and
+fixed. Spec constants 0-17 of its own (dimension, support, kernel and gradient coefficients, dx, PST factor and anti
+coefficient, the three regularization constants, the uniform volume, grid size, cell size, grid origin). The host
+multiplies the shift by 3, clamps it to 0.05 dx, pushes fluid with sigma_k < 0.1 dx back to 0.1 dx and stops at a step
+rms < 1e-3 dx or 500 iterations; the fluid then starts at rho0. Adding it changed none of the 113 existing modules.
 
 Free: none in 116-130. `_test_seam_layout.py` (`check_packed_shader_layout`) fails when one id names two constants.
 
