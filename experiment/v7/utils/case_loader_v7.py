@@ -20,6 +20,7 @@ What is NOT replicated:
 
 from __future__ import annotations
 
+import dataclasses
 import math
 import os
 import pathlib
@@ -637,6 +638,32 @@ def load_case_v7(case_yaml_path: str | pathlib.Path) -> CaseV7:
         LAST_LATTICE_FILL.update({"empty_count": filled.empty_count, "empty_positions": filled.empty_positions,
                                   "fluid_count": int(filled.fluid_positions.shape[0]),
                                   "wall_candidates": int(filled.wall_positions.shape[0])})
+        if lattice_fill.fluid_fill != "standoff":
+            # round 7 (claude/general_geometry_report.md 第七轮): the fluid's mass rho0 V f, f = |Omega| / (N_f dx^d),
+            # and its start density rho0 f (see LatticeFill.fluid_fill)
+            from experiment.v7.utils.wall_geometry_v7 import fluid_fill_factor
+            fluid_group = material_name_to_group[lattice_fill.fluid_material]
+            sharing = [name for name in [lattice_fill.wall_material]
+                       + [primitive.material for primitive in wall_geometry.primitives if primitive.material]
+                       + [entry["material"] for entry in geometry.get("particles") or []]
+                       if name == lattice_fill.fluid_material]
+            if sharing:
+                raise ValueError(f"lattice_fill.fluid_fill {lattice_fill.fluid_fill}: the fluid material "
+                                 f"{lattice_fill.fluid_material!r} is also given to other particles; its mass is scaled, "
+                                 "so it must belong to the lattice fill's fluid only")
+            fill_record = fluid_fill_factor(wall_geometry, filled.fluid_positions, fill_spacing, h,
+                                            lattice_fill.extent_lower, lattice_fill.extent_upper)
+            fluid_material = materials[fluid_group]
+            materials[fluid_group] = dataclasses.replace(
+                fluid_material, volume=fluid_material.volume * fill_record.factor,
+                initial_density=fluid_material.rest_density * fill_record.factor)
+            LAST_LATTICE_FILL["fluid_fill"] = fill_record
+            print(f"  - lattice_fill.fluid_fill {fill_record.mode}: |Omega| = {fill_record.region_volume:.12g} "
+                  f"({fill_record.method}, relative error {fill_record.relative_error:.1e}), N_f dx^{dimension} / "
+                  f"|Omega| = {fill_record.lattice_ratio:.6f}: the fluid's mass x f = {fill_record.factor:.6f} "
+                  f"(volume {fluid_material.volume:.9g} -> {materials[fluid_group].volume:.9g}), start density "
+                  f"{materials[fluid_group].initial_density:.6f}, the volume constraint's target sum m / rho0",
+                  flush=True)
         for positions_part, name in ((filled.fluid_positions, lattice_fill.fluid_material),
                                      (filled.wall_positions, lattice_fill.wall_material)):
             group = material_name_to_group[name]
@@ -659,7 +686,9 @@ def load_case_v7(case_yaml_path: str | pathlib.Path) -> CaseV7:
                          if fitted.spacing_deviation else "")
             print(f"  - wall_layout fitted: {fitted.layer_count} layers per surface, {fitted.candidates:,} candidates, "
                   f"{fitted.removed_owner:,} owned by another surface, {fitted.removed_depth:,} at h or deeper, "
-                  f"{fitted.removed_duplicate:,} closer than dx / 2 to an accepted wall{deviation}", flush=True)
+                  f"{fitted.removed_duplicate:,} closer than dx / 2 to an accepted wall{deviation}"
+                  + (f"; hole fill: {fitted.restored:,} put back" if fitted.hole_fill else "; hole fill off"),
+                  flush=True)
         LAST_LATTICE_FILL["fitted"] = filled.fitted
         print(f"  - lattice fill (spacing {fill_spacing:g}, rotation {lattice_fill.rotation_degrees:g} deg about "
               f"{list(lattice_fill.origin[:dimension])}): {filled.fluid_positions.shape[0]:,} fluid, "

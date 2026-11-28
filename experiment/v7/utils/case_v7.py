@@ -259,6 +259,13 @@ class MaterialParameter:
     """Not part of the GPU struct — used CPU-side at bootstrap to fill
     velocity_mass for fresh particles."""
 
+    initial_density: Optional[float] = None
+    """Not part of the GPU struct: the density the material's particles start
+    at (None: rest_density). Round 7 of claude/general_geometry_report.md
+    (lattice_fill.fluid_fill standoff_scaled / flush): the fluid's mass is
+    scaled by f and it starts at rest_density x f; the volume constraint's
+    target is then sum m / rest_density (SphSimulatorV7._init_volume_constraint)."""
+
 
 @dataclass
 class InitialParticles:

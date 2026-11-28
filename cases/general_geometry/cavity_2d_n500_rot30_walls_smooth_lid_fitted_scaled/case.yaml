@@ -1,0 +1,76 @@
+schema_version: 2
+
+# ROUND 7 (claude/general_geometry_report.md, 第七轮): cavity_2d_n500_rot30_walls_smooth_lid_fitted with lattice_fill.fluid_fill standoff_scaled
+# (the fluid's lattice points as before (sigma >= dx / 2), its mass x |Omega| / (N_f dx^d); it starts at rho0 x that factor; the volume constraint's target sum m / rho0 = |Omega|).
+# ROUND 6 (claude/general_geometry_report.md, 第六轮): cavity_2d_n500_rot30_walls_smooth_lid with lattice_fill.wall_layout fitted
+# (the walls in layers (k + 1/2) dx behind every surface; the fluid from the lattice as before).
+# GENERAL GEOMETRY round 4 (claude/general_geometry_report.md 第四轮, diagnostic (b)): cavity_2d_n500_rot30_walls
+# (only the walls and the lid velocity turned 30 degrees, the lattice dx 0.002 axis-aligned) with a smooth lid.
+# The lid's velocity_profile (round 4, (b)): v_w(x_c) = U f(s) t, f(s) = 16 s^2 (1 - s)^2 (0 outside
+# [0, 1]), s = (x_c - p0) . t / L, p0 = the upper-left corner (in the lid's frame), L = the side; Re 1000
+# with U = the largest lid speed.
+# analysis_rotation: the tools turn positions and velocities back by -30 degrees before the analysis.
+
+time:
+  total: null
+  max_steps: null
+  output_cadence: null
+
+physics:
+  dimension: 2
+  h: 0.010000
+  particle_radius: 0.001000
+  lattice: grid
+  calibrate_volume: true
+  speed_of_sound: 100
+  power: 7
+  cfl: 0.15
+  gravity: [0.0, 0.0, 0.0]
+
+numerics:
+  use_density_diffusion: true
+  delta_coefficient: 0.1
+  use_kcg_correction: true
+  regularization:
+    xi: 0.001
+    det_threshold: 1.0e-4
+    frobenius_max: 10.0
+  epsilon_squared_factor: 0.0025
+  use_pst: true
+  pst_main: 0.1
+  pst_anti: 0.0005
+  defrag_enabled: true
+  defrag_cadence: 1000
+  wall_boundary: crossing
+  volume_constraint:
+    enabled: true
+  wall_crossing:
+    geometry:
+      primitives:
+        - {type: half_space, name: left, point: [-0.4338787272960038, -0.25049999999999994], normal: [0.86602540378443871, 0.49999999999999994]}
+        - {type: half_space, name: right, point: [0.4338787272960038, 0.25049999999999994], normal: [-0.86602540378443871, -0.49999999999999994]}
+        - {type: half_space, name: bottom, point: [0.25049999999999994, -0.4338787272960038], normal: [-0.49999999999999994, 0.86602540378443871]}
+        - {type: half_space, name: lid, point: [-0.25049999999999994, 0.4338787272960038], normal: [0.49999999999999994, -0.86602540378443871], body: 1, material: stick_lid}
+      bodies:
+        - {name: fixed, velocity: [0.0, 0.0]}
+        - {name: lid, velocity: [0.86602540378443871, 0.49999999999999994], velocity_profile: {kind: quartic, start: [-0.68437872729600369, 0.18337872729600382], length: 1.002}}
+      analysis_rotation: {degrees: 30, centre: [0.0, 0.0]}
+      lattice_fill:
+        fluid_material: stick_water
+        wall_material: stick_wall
+        origin: [0.0, 0.0]
+        rotation_degrees: 0.0
+        extent: {lower: [-0.75, -0.75], upper: [0.75, 0.75]}
+        wall_layout: fitted
+        fluid_fill: standoff_scaled
+
+capacities:
+  pool_size: auto
+  max_per_voxel: 96
+  max_incoming: 16
+  workgroup: 128
+
+material_library: ../../../materials/standard.yaml
+
+geometry:
+  particles: []

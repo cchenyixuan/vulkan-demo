@@ -1528,6 +1528,11 @@ class SphSimulatorV7:
         density = np.frombuffer(initial["density_pressure"], dtype=np.float32).reshape(pool_capacity, 2)[rows, 0] \
             .astype(np.float64) + float(self.stored_density_offset())
         material = np.frombuffer(initial["material"], dtype=np.uint32)[rows]
+        if any(entry.initial_density is not None for entry in case.materials):
+            # round 7 (lattice_fill.fluid_fill standoff_scaled / flush): the fluid starts above its rest density; the
+            # target is the volume it has at rest density, sum m / rho0 (= |Omega| V / dx^d)
+            rest = np.asarray([entry.rest_density for entry in case.materials], dtype=np.float64)
+            density = rest[np.minimum(material, rest.size - 1)]
         target, fluid_count = self._fluid_volume_of_payload(velocity_mass, density, material,
                                                             np.ones(count, dtype=bool))
         self._volume_constraint_update_steps = self.case.numerics.volume_constraint.update_steps(
@@ -4367,7 +4372,9 @@ class SphSimulatorV7:
         for i in range(n_initial):
             group = int(case.initial.material_group[i])
             mat = case.materials[group]
-            density_pressure[own_first + i, 0] = mat.rest_density - stored_offset
+            # round 7 (lattice_fill.fluid_fill): a material may start away from its rest density
+            start_density = mat.rest_density if mat.initial_density is None else mat.initial_density
+            density_pressure[own_first + i, 0] = start_density - stored_offset
         data["density_pressure"] = density_pressure.tobytes()
 
         # material (uint group_id, 0 for empty slots)

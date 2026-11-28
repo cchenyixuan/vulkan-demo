@@ -352,6 +352,7 @@ def main() -> int:
     write_round4(force)
     write_round5(force)
     write_round6(force)
+    write_round7(force)
     return 0
 
 
@@ -867,6 +868,90 @@ def write_round6(force: bool) -> None:
         extra_files={"materials.yaml": materials})
     for source in ROUND6_FITTED_SOURCES:
         fitted_variant(source, force)
+
+
+def fluid_fill_variant(source: str, mode: str, force: bool) -> str:
+    """cases/general_geometry/<source>_<suffix>: <source> (a round-6 *_fitted case) with lattice_fill.fluid_fill <mode>
+    (round 7) and a comment line; suffix scaled (standoff_scaled) or flush. The same depth, so every relative path
+    stays valid. Returns the new case's name."""
+    suffix = {"standoff_scaled": "scaled", "flush": "flush"}[mode]
+    name = f"{source}_{suffix}"
+    source_path = CASE_ROOT / source / "case.yaml"
+    directory = CASE_ROOT / name
+    if (directory / "case.yaml").exists() and not force:
+        return name
+    text = source_path.read_text(encoding="utf-8")
+    if "fluid_fill" in text or text.count("        wall_layout: fitted\n") != 1:
+        raise ValueError(f"{source_path}: expected one 'wall_layout: fitted' line and no fluid_fill")
+    text = text.replace("        wall_layout: fitted\n", f"        wall_layout: fitted\n        fluid_fill: {mode}\n")
+    what = {"standoff_scaled": "the fluid's lattice points as before (sigma >= dx / 2), its mass x |Omega| / (N_f dx^d)",
+            "flush": "the fluid on every lattice point with sigma >= 0, its mass x |Omega| / (N_f dx^d)"}[mode]
+    text = text.replace("schema_version: 2\n\n", "schema_version: 2\n\n# ROUND 7 (claude/general_geometry_report.md, "
+                        f"第七轮): {source} with lattice_fill.fluid_fill {mode}\n# ({what}; it starts at rho0 x that "
+                        "factor; the volume constraint's target sum m / rho0 = |Omega|).\n", 1)
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / "case.yaml").write_text(text, encoding="utf-8", newline="\n")
+    print(f"[general_geometry_cases] wrote {(directory / 'case.yaml').relative_to(REPOSITORY_ROOT)}")
+    return name
+
+
+ROUND7_SCALED_SOURCES = (
+    "hydrostatic_2d_hexagon_fitted", "hydrostatic_2d_triangle_fitted", "hydrostatic_2d_box_cylinder_fitted",   # 3.2
+    "hydrostatic_2d_circle_fitted",
+    "cavity3d_n50_rot30_walls_fitted", "cavity3d_n70_rot30_walls_fitted",                                      # 3.3
+    "cavity_2d_n250_rot30_walls_smooth_lid_fitted", "cavity_2d_n500_rot30_walls_smooth_lid_fitted",            # 3.4
+    "taylor_couette_2d_r10_fitted", "taylor_couette_2d_r20_fitted",                                            # 3.5
+    "taylor_couette_3d_fitted")                                                                                # 3.6
+ROUND7_FLUSH_SOURCES = ("cavity3d_n50_rot30_walls_fitted", "cavity3d_n70_rot30_walls_fitted",                  # 3.3
+                        "cavity_2d_n250_rot30_walls_smooth_lid_fitted")                                         # 3.4
+
+
+def write_round7(force: bool) -> None:
+    """Round 7 of claude/general_geometry_report.md (第七轮): the hole fill of the fitted walls (on by default, nothing to
+    write) and lattice_fill.fluid_fill. New geometries:
+        cavity3d_n70_rot30_walls        the 3-D N = 70 cavity (cases/cavity3d_re1000_n70_hdx4_crossing: box
+                                        [-a, a]^3, a = 0.5 + dx / 2, dx = 1 / 70, h = 4 dx, Re 1000 on 1 + dx) with the
+                                        walls turned 30 degrees about (1, 1, 1) / sqrt(3), the lattice not (and its
+                                        _fitted twin)
+        cavity3d_n70_box_half_spaces    the axis-aligned N = 70 cavity's OBJ particles with the box as six half-spaces
+                                        (the control, as cavity3d_n50_box_half_spaces)
+    and <source>_scaled / <source>_flush for ROUND7_SCALED_SOURCES / ROUND7_FLUSH_SOURCES."""
+    spacing = 1.0 / 70.0
+    half_width = 0.5 + 0.5 * spacing
+    numerics_3d = NUMERICS_2D.replace("  defrag_cadence: 1000\n", "  defrag_cadence: 1000\n  defrag_order: prefix\n")
+    axis = np.array([1.0, 1.0, 1.0]) / math.sqrt(3.0)
+    turn_3d = rotation(30.0, axis)
+    write("cavity3d_n70_rot30_walls", case_text(
+        "GENERAL GEOMETRY round 7 (claude/general_geometry_report.md 第七轮, 3.3): the 3-D N = 70 cavity at Re 1000\n"
+        "(cases/cavity3d_re1000_n70_hdx4_crossing: box [-a, a]^3, a = 0.5 + dx / 2, dx = 1 / 70, h = 4 dx, its\n"
+        "materials) with the walls and the lid velocity turned 30 degrees about (1, 1, 1) / sqrt(3), the lattice NOT\n"
+        "turned (the walls cut the axis-aligned lattice), as cavity3d_n50_rot30_walls.",
+        3, 4.0 * spacing, 0.5 * spacing, 100.0, (0, 0, 0),
+        geometry_text(box_primitives(half_width, 3, turn_3d),
+                      [{"name": "fixed"}, {"name": "lid", "velocity": turn_3d @ np.array([1.0, 0.0, 0.0])}], 3,
+                      lattice={"fluid_material": "stick_water", "wall_material": "stick_wall",
+                               "lower": (-0.95, -0.95, -0.95), "upper": (0.95, 0.95, 0.95)},
+                      analysis_rotation={"degrees": 30.0, "centre": (0.0, 0.0, 0.0), "axis": axis}),
+        "../../cavity3d_re1000_n70/materials.yaml", max_per_voxel=128, max_incoming=32, numerics=numerics_3d), force)
+    fitted_variant("cavity3d_n70_rot30_walls", force)
+    write("cavity3d_n70_box_half_spaces", case_text(
+        "GENERAL GEOMETRY round 7 (claude/general_geometry_report.md 第七轮, 3.3, control): the axis-aligned 3-D N = 70\n"
+        "cavity of cases/cavity3d_re1000_n70_hdx4_crossing (its particles, numerics, materials) with the box\n"
+        "[-a, a]^3 (a = 0.5 + dx / 2, dx = 1 / 70) written as six half-spaces: the general path on the box.",
+        3, 4.0 * spacing, 0.5 * spacing, 100.0, (0, 0, 0),
+        geometry_text(box_primitives(half_width, 3, np.eye(3), lid_material=None),
+                      [{"name": "fixed"}, {"name": "lid", "velocity": (1.0, 0.0, 0.0)}], 3),
+        "../../cavity3d_re1000_n70/materials.yaml",
+        particles=("  particles:\n"
+                   "    - {file: ../../cavity3d_re1000_n70/domain.obj,   material: stick_water}\n"
+                   "    - {file: ../../cavity3d_re1000_n70/wall.obj,     material: stick_wall}\n"
+                   "    - {file: ../../cavity3d_re1000_n70/wall_top.obj, material: stick_lid}\n"),
+        frame="../../cavity3d_re1000_n70/frame.obj", max_per_voxel=128, max_incoming=32, pool_size="810752",
+        numerics=numerics_3d), force)
+    for source in ROUND7_SCALED_SOURCES:
+        fluid_fill_variant(source, "standoff_scaled", force)
+    for source in ROUND7_FLUSH_SOURCES:
+        fluid_fill_variant(source, "flush", force)
 
 
 if __name__ == "__main__":

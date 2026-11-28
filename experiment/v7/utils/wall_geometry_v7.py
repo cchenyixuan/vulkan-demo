@@ -162,6 +162,17 @@ class LatticeFill:
     # (rows / square lattices parallel to a plane, rings, Fibonacci shells), see fitted_walls. The fluid comes from the
     # lattice either way.
     wall_layout: str = "lattice"
+    # round 7 (claude/general_geometry_report.md 第七轮): wall_layout fitted fills the holes its merge leaves at the
+    # corners (fitted_walls, step 4). False (DIAGNOSTIC): round 6's fitted walls, bit for bit.
+    hole_fill: bool = True
+    # round 7: how the fluid takes the lattice points and what its particles weigh (fluid_fill_factor):
+    #   "standoff" (the default): sigma >= dx / 2, mass rho0 V (V the calibrated particle volume, ~ dx^d), as before;
+    #   "standoff_scaled": sigma >= dx / 2, mass rho0 V f, f = |Omega| / (N_f dx^d);
+    #   "flush": sigma >= 0, mass rho0 V f, f = |Omega| / (N_f dx^d).
+    # With the last two the fluid starts at the density rho0 f (its mass over the lattice's volume: it expands into
+    # the strip it leaves empty at the walls) and the volume constraint's target is sum m / rho0 = |Omega| V / dx^d
+    # (case_loader_v7). Only for a closed region the lattice fill fills completely (no free surface).
+    fluid_fill: str = "standoff"
 
     @property
     def separate_wall_lattice(self) -> bool:
@@ -219,6 +230,7 @@ GEOMETRY_KEYS = {"primitives", "bodies", "analysis_rotation", "allow_unresolved"
                  "junction_rule"}
 JUNCTION_RULES = ("stationary", "crossed")
 WALL_LAYOUTS = ("lattice", "fitted")
+FLUID_FILLS = ("standoff", "standoff_scaled", "flush")
 
 
 def parse_wall_geometry(mapping: dict, dimension: int) -> WallGeometry:
@@ -240,6 +252,8 @@ def parse_wall_geometry(mapping: dict, dimension: int) -> WallGeometry:
         lattice_fill: {fluid_material: .., wall_material: .., spacing: .., origin: [..], rotation_degrees: ..,
                        rotation_axis: [..], extent: {lower: [..], upper: [..]},
                        wall_layout: lattice | fitted,                     (round 6; default lattice; LatticeFill)
+                       hole_fill: true | false,                           (round 7, fitted only; default true)
+                       fluid_fill: standoff | standoff_scaled | flush,    (round 7; default standoff; LatticeFill)
                        wall_lattice: {origin: [..], rotation_degrees: ..}}   (DIAGNOSTIC, round 5: the walls' own lattice)"""
     if not isinstance(mapping, dict):
         raise ValueError(f"numerics.wall_crossing.geometry: expected a mapping, got {mapping!r}")
@@ -345,7 +359,7 @@ def parse_wall_geometry(mapping: dict, dimension: int) -> WallGeometry:
         fill = mapping["lattice_fill"]
         extra = sorted(set(fill) - {"fluid_material", "wall_material", "spacing", "origin", "rotation_degrees",
                                     "rotation_axis", "extent", "fluid_threshold", "boundary_points", "wall_lattice",
-                                    "wall_layout"})
+                                    "wall_layout", "hole_fill", "fluid_fill"})
         if extra:
             raise ValueError(f"numerics.wall_crossing.geometry.lattice_fill: unknown keys {extra}")
         extent = fill.get("extent") or {}
@@ -369,7 +383,18 @@ def parse_wall_geometry(mapping: dict, dimension: int) -> WallGeometry:
                          else _vector(wall_lattice["origin"], "lattice_fill.wall_lattice.origin", dimension)),
             wall_rotation_degrees=(None if wall_lattice is None or wall_lattice.get("rotation_degrees") is None
                                    else float(wall_lattice["rotation_degrees"])),
-            wall_layout=str(fill.get("wall_layout", "lattice")))
+            wall_layout=str(fill.get("wall_layout", "lattice")),
+            hole_fill=fill.get("hole_fill", True),
+            fluid_fill=str(fill.get("fluid_fill", "standoff")))
+        if not isinstance(lattice.hole_fill, bool):
+            raise ValueError(f"lattice_fill.hole_fill: {lattice.hole_fill!r}, expected true or false")
+        if "hole_fill" in fill and lattice.wall_layout != "fitted":
+            raise ValueError("lattice_fill.hole_fill: only with wall_layout fitted (the lattice's walls have no merge)")
+        if lattice.fluid_fill not in FLUID_FILLS:
+            raise ValueError(f"lattice_fill.fluid_fill: {lattice.fluid_fill!r}, expected one of {', '.join(FLUID_FILLS)}")
+        if lattice.fluid_fill != "standoff" and "fluid_threshold" in fill:
+            raise ValueError("lattice_fill: fluid_fill and the DIAGNOSTIC fluid_threshold both choose the fluid's lattice "
+                             "points; give one of them")
         if lattice.boundary_points not in ("empty", "wall"):
             raise ValueError(f"lattice_fill.boundary_points: {lattice.boundary_points!r}, expected empty or wall")
         if lattice.wall_layout not in WALL_LAYOUTS:
@@ -812,6 +837,9 @@ class FittedWalls:
     spacing_deviation: dict               # primitive id -> the largest |arc length per ring point / dx - 1| (circle,
                                           # cylinder) or |shell area per point / dx^2 - 1| (sphere) over its layers
     per_primitive: dict                   # primitive id -> accepted walls
+    restored: int = 0                     # round 7, the hole fill: dropped candidates put back (the last rows of
+                                          # positions; counted in removed_owner / removed_duplicate as well)
+    hole_fill: bool = False               # was the hole fill on
 
 
 @dataclass
@@ -833,16 +861,25 @@ def lattice_fill(geometry: WallGeometry, spacing: float, support: float, lower, 
     and rotation) with -h < sigma < 0 (and the boundary points as above); the fluid lattice then gives only the fluid,
     and every fluid-lattice point that is not fluid and not inside the solid counts as empty.
     Round 6: with fill.wall_layout fitted the walls are fitted_walls'; the fluid lattice gives only the fluid, the rest
-    of it outside the solid counts as empty (as with wall_lattice)."""
+    of it outside the solid counts as empty (as with wall_lattice).
+    Round 7: with fill.fluid_fill flush the fluid is every point with sigma >= 0 (within the tolerance), except the
+    points on the boundary that are walls (the lattice's walls with boundary_points wall); empty then counts the
+    points with 0 <= sigma < dx / 2 the standoff rule would have left empty minus those now fluid (none with fitted
+    walls)."""
     fill = geometry.lattice_fill
     rotation = rotation_matrix(fill.rotation_degrees, fill.rotation_axis)
     points = lattice_points(spacing, fill.origin, rotation, lower, upper, geometry.dimension)
     scale = length_scale(geometry, lower, upper)
     tolerance = GEOMETRY_TOLERANCE * scale
     sigma = signed_distance(geometry, points, reach=support, scale=scale)
-    fluid = sigma >= fill.fluid_threshold * spacing - tolerance
+    if fill.fluid_fill == "flush":
+        fluid = sigma >= -tolerance
+        if fill.wall_layout != "fitted" and fill.boundary_points == "wall":
+            fluid &= np.abs(sigma) > tolerance
+    else:
+        fluid = sigma >= fill.fluid_threshold * spacing - tolerance
     if fill.wall_layout == "fitted":
-        walls = fitted_walls(geometry, spacing, support, lower, upper)
+        walls = fitted_walls(geometry, spacing, support, lower, upper, hole_fill=fill.hole_fill)
         empty = ~fluid & (sigma >= -tolerance)
         return FilledLattice(fluid_positions=points[fluid], wall_positions=walls.positions,
                              empty_count=int(empty.sum()), empty_positions=points[empty], spacing=float(spacing),
@@ -883,12 +920,20 @@ def lattice_fill(geometry: WallGeometry, spacing: float, support: float, lower, 
 # to the whole surfaces instead would give the corner region next to one wall's strip to the other wall: harmless for
 # a box, whose walls make one lattice, but a seam along the extended surfaces at any other angle - the first version,
 # claude/general_geometry_report.md R6.2.) (3) In the order of the distance to Omega (then of generation) a candidate
-# closer than dx / 2 to one accepted before it is dropped.
+# closer than dx / 2 to one accepted before it is dropped. (4) Round 7 (第七轮, hole_fill, on by default): (2) and (3)
+# leave a hole under a corner that is not a right angle (the regular hexagon's 120 degree corner: two first-row
+# candidates, each owned by the other wall, ~0.9 dx of nothing, R6.5). Every candidate dropped by (2) or (3) that
+# keeps the depth rule (1), in the order of its distance to Omega (then of generation), is put back when it lies at
+# least HOLE_FILL_DISTANCE dx from every accepted wall (those put back before it included). A square lattice has no
+# point farther than dx / sqrt(2) = 0.707 dx from its nodes, so a regular part of the walls gets nothing; where the
+# layers of two primitives make one lattice (a box) every dropped candidate is a node of it, and nothing changes.
+# The same rule on the edges and corners in 3-D.
 # The tangential offset (free in the brief) is fixed so that the rows of a plane sit at half-integer distances from
 # the first other half-space perpendicular to them (and a cylinder's rings from an end plane): the rows of two
 # perpendicular walls are then one lattice, and the corners of a box get no seam. Without such a plane the rows start
 # at the primitive's point.
 FITTED_LAYER_EPSILON = 1e-9
+HOLE_FILL_DISTANCE = 0.7          # round 7: a dropped candidate at least this many dx from every wall is put back
 
 
 def fitted_layer_count(spacing: float, support: float) -> int:
@@ -1068,9 +1113,33 @@ def _greedy_unique(points: np.ndarray, radius: float, dimension: int) -> np.ndar
     return accepted
 
 
-def fitted_walls(geometry: WallGeometry, spacing: float, support: float, lower, upper) -> FittedWalls:
+def _restore_holes(candidates: np.ndarray, sigma: np.ndarray, band: np.ndarray, accepted: np.ndarray, spacing: float,
+                   tolerance: float, dimension: int) -> np.ndarray:
+    """Step (4) of the fitted walls: the rows of candidates to put back, in their order of acceptance. band: the
+    candidates that keep the depth rule; accepted: the rows accepted by (2) and (3). A dropped candidate in the band is
+    taken (by -sigma, then by row) when its distance to every accepted wall, and to every candidate taken before it,
+    is at least HOLE_FILL_DISTANCE dx (within the tolerance). The accepted set only grows, so a candidate too close to
+    the walls of (3) never qualifies later: those are filtered at once, the rest go through the greedy pass."""
+    from scipy.spatial import cKDTree
+    dropped = band.copy()
+    dropped[accepted] = False
+    rows = np.flatnonzero(dropped)
+    if rows.size == 0 or accepted.size == 0:
+        return np.zeros(0, dtype=np.int64)
+    rows = rows[np.lexsort((rows, -sigma[rows]))]
+    threshold = HOLE_FILL_DISTANCE * spacing - tolerance
+    distance, _ = cKDTree(candidates[accepted, :dimension]).query(candidates[rows, :dimension], k=1)
+    rows = rows[distance > threshold]
+    if rows.size == 0:
+        return rows
+    return rows[_greedy_unique(candidates[rows], threshold, dimension)]
+
+
+def fitted_walls(geometry: WallGeometry, spacing: float, support: float, lower, upper,
+                 hole_fill: bool = True) -> FittedWalls:
     """wall_layout fitted: the walls of every primitive's layers, merged (see the comment above FITTED_LAYER_EPSILON).
-    Only inside the box [lower, upper] (the lattice fill's extent), as the lattice's walls."""
+    Only inside the box [lower, upper] (the lattice fill's extent), as the lattice's walls. hole_fill: step (4)
+    (False: round 6's walls, bit for bit)."""
     dimension = geometry.dimension
     layers = fitted_layer_count(spacing, support)
     scale = length_scale(geometry, lower, upper)
@@ -1103,12 +1172,22 @@ def fitted_walls(geometry: WallGeometry, spacing: float, support: float, lower, 
     kept = np.flatnonzero(within)
     order = kept[np.lexsort((kept, -sigma[kept]))]
     accepted = order[_greedy_unique(candidates[order], 0.5 * spacing - tolerance, dimension)]
+    restored = np.zeros(0, dtype=np.int64)
+    if hole_fill:
+        # (4) the holes: the depth rule of every candidate the ownership dropped as well
+        others = np.flatnonzero(~owned)
+        if others.size:
+            sigma[others] = signed_distance(geometry, candidates[others], reach=support, scale=scale)
+        band = (sigma < -tolerance) & (sigma > -support + tolerance)
+        restored = _restore_holes(candidates, sigma, band, accepted, spacing, tolerance, dimension)
+        accepted = np.concatenate([accepted, restored])
     per_primitive = {index: int((generator[accepted] == index).sum()) for index in range(len(geometry.primitives))}
     return FittedWalls(positions=candidates[accepted], primitives=generator[accepted], layers=layer_id[accepted],
                        depths=-sigma[accepted], layer_count=layers, candidates=int(count),
                        removed_owner=int(count - owned.sum()), removed_depth=int(owned.sum() - within.sum()),
-                       removed_duplicate=int(kept.size - accepted.size), spacing_deviation=deviations,
-                       per_primitive=per_primitive)
+                       removed_duplicate=int(kept.size - (accepted.size - restored.size)),
+                       spacing_deviation=deviations, per_primitive=per_primitive, restored=int(restored.size),
+                       hole_fill=bool(hole_fill))
 
 
 def _chord_intervals(geometry: WallGeometry, origin: np.ndarray, low: float, high: float) -> list:
@@ -1177,6 +1256,208 @@ def region_volume(geometry: WallGeometry, lower, upper, samples_per_axis: Option
     fine = at(lines)
     coarse = at(lines // 2)
     return fine, abs(fine - coarse)
+
+
+# ------------------------------------------------------------------------------------------------ |Omega|, exactly
+# Round 7 (第七轮, fluid_fill): the mass factor f = |Omega| / (N_f dx^d) needs |Omega| to 1e-4 or better. Closed forms:
+#   "polytope":  every primitive a half-space: the convex polygon / polyhedron of them and the box [lower, upper]
+#                (2-D: the box clipped by every line, the shoelace formula; 3-D: scipy's half-space intersection, the
+#                volume of its convex hull);
+#   "+ solids":  a polytope, a disk (2-D) / ball (3-D) with the fluid inside, or a capped cylinder (3-D, two
+#                half-spaces perpendicular to its axis), less the solid circles / spheres / coaxial cylinders with the
+#                fluid outside that lie inside it whole (the Taylor-Couette gaps, the box with a cylinder);
+#   otherwise:   region_volume's exact chords on lines, halving the line spacing until two levels agree to 1e-6.
+# (The generation check of experiment/wall_crossing/general_geometry_round7.py compares every closed form with the
+# chords.)
+REGION_VOLUME_TOLERANCE = 1e-6
+
+
+def _polygon_area(geometry_half_spaces: list, lower, upper) -> float:
+    """The area of the box [lower, upper] (x, y) clipped by the half-planes (point, normal into the region)."""
+    polygon = [np.array([lower[0], lower[1]]), np.array([upper[0], lower[1]]), np.array([upper[0], upper[1]]),
+               np.array([lower[0], upper[1]])]
+    for point, normal in geometry_half_spaces:
+        point, normal = np.asarray(point)[:2], np.asarray(normal)[:2]
+        clipped = []
+        for index, current in enumerate(polygon):
+            following = polygon[(index + 1) % len(polygon)]
+            current_value = float(normal @ (current - point))
+            following_value = float(normal @ (following - point))
+            if current_value >= 0.0:
+                clipped.append(current)
+            if (current_value >= 0.0) != (following_value >= 0.0):
+                weight = current_value / (current_value - following_value)
+                clipped.append(current + weight * (following - current))
+        polygon = clipped
+        if len(polygon) < 3:
+            return 0.0
+    vertices = np.asarray(polygon)
+    return 0.5 * abs(float(np.dot(vertices[:, 0], np.roll(vertices[:, 1], -1))
+                           - np.dot(vertices[:, 1], np.roll(vertices[:, 0], -1))))
+
+
+def _polyhedron_volume(half_spaces: list, lower, upper) -> float:
+    """The volume of the box [lower, upper] cut by the half-spaces (point, normal into the region)."""
+    from scipy.optimize import linprog
+    from scipy.spatial import ConvexHull, HalfspaceIntersection
+    rows = [(normal, float(normal @ point)) for point, normal in half_spaces]       # normal . x >= offset
+    for axis in range(3):
+        unit = np.zeros(3)
+        unit[axis] = 1.0
+        rows.append((unit, float(lower[axis])))
+        rows.append((-unit, -float(upper[axis])))
+    # scipy's form: A x + b <= 0, i.e. -normal . x + offset <= 0
+    matrix = np.array([np.append(-normal, offset) for normal, offset in rows])
+    norms = np.linalg.norm(matrix[:, :3], axis=1)
+    # the Chebyshev centre: max t with -normal . x + offset + t |normal| <= 0
+    result = linprog(np.array([0.0, 0.0, 0.0, -1.0]), A_ub=np.hstack([matrix[:, :3], norms[:, None]]),
+                     b_ub=-matrix[:, 3], bounds=[(None, None)] * 3 + [(0.0, None)], method="highs")
+    if not result.success or result.x[3] <= 0.0:
+        return 0.0
+    intersection = HalfspaceIntersection(matrix, result.x[:3])
+    return float(ConvexHull(intersection.intersections).volume)
+
+
+def region_volume_exact(geometry: WallGeometry, lower, upper) -> tuple:
+    """|Omega n [lower, upper]|: (value, method, estimated relative error). See the comment above
+    REGION_VOLUME_TOLERANCE."""
+    dimension = geometry.dimension
+    lower = np.asarray(lower, dtype=np.float64)
+    upper = np.asarray(upper, dtype=np.float64)
+    planes = [(np.asarray(primitive.point, dtype=np.float64), np.asarray(primitive.direction, dtype=np.float64))
+              for primitive in geometry.primitives if primitive.kind == PRIMITIVE_HALF_SPACE]
+    inside = [primitive for primitive in geometry.primitives
+              if primitive.kind != PRIMITIVE_HALF_SPACE and not primitive.fluid_outside]
+    solids = [primitive for primitive in geometry.primitives
+              if primitive.kind != PRIMITIVE_HALF_SPACE and primitive.fluid_outside]
+    tolerance = GEOMETRY_TOLERANCE * length_scale(geometry, lower, upper)
+
+    def box_holds(centre: np.ndarray, radius: float, axes: range) -> bool:
+        return all(lower[axis] + radius <= centre[axis] + tolerance and centre[axis] + radius <= upper[axis] + tolerance
+                   for axis in axes)
+
+    def planes_hold(centre: np.ndarray, radius: float, skip=()) -> bool:
+        return all(float(normal @ (centre - point)) >= radius - tolerance
+                   for index, (point, normal) in enumerate(planes) if index not in skip)
+
+    method, value = None, None
+    if dimension == 2 and not inside:
+        value = _polygon_area(planes, lower, upper)
+        method = "polygon"
+    elif dimension == 3 and not inside:
+        value = _polyhedron_volume(planes, lower, upper)
+        method = "polyhedron"
+    elif len(inside) == 1:
+        outer = inside[0]
+        centre = np.asarray(outer.point, dtype=np.float64)
+        if dimension == 2 and planes_hold(centre, outer.radius) and box_holds(centre, outer.radius, range(2)):
+            value, method = math.pi * outer.radius ** 2, "disk"
+        elif (dimension == 3 and outer.kind == PRIMITIVE_SPHERE and planes_hold(centre, outer.radius)
+              and box_holds(centre, outer.radius, range(3))):
+            value, method = 4.0 / 3.0 * math.pi * outer.radius ** 3, "ball"
+        elif dimension == 3 and outer.kind == PRIMITIVE_CYLINDER and len(planes) == 2:
+            axis = np.asarray(outer.direction, dtype=np.float64)
+            alignments = [float(normal @ axis) for _, normal in planes]
+            if all(abs(abs(alignment) - 1.0) <= FITTED_LAYER_EPSILON for alignment in alignments) \
+                    and alignments[0] * alignments[1] < 0.0:
+                heights = sorted(float((point - centre) @ axis) for point, _ in planes)
+                middle = centre + 0.5 * (heights[0] + heights[1]) * axis
+                # the capped cylinder's bounding box: R sqrt(1 - a_e^2) + (H / 2) |a_e| about its middle along e
+                half = (outer.radius * np.sqrt(np.maximum(1.0 - axis * axis, 0.0))
+                        + 0.5 * (heights[1] - heights[0]) * np.abs(axis))
+                if np.all(lower <= middle - half + tolerance) and np.all(middle + half <= upper + tolerance):
+                    value, method = math.pi * outer.radius ** 2 * (heights[1] - heights[0]), "capped cylinder"
+    if method is not None:
+        # the solids that lie inside whole
+        for solid in solids:
+            centre = np.asarray(solid.point, dtype=np.float64)
+            if dimension == 2 or solid.kind == PRIMITIVE_SPHERE:
+                whole = planes_hold(centre, solid.radius) and box_holds(centre, solid.radius, range(dimension)) and all(
+                    float(np.linalg.norm(centre - np.asarray(outer.point))) + solid.radius <= outer.radius + tolerance
+                    for outer in inside)
+                if not whole:
+                    method = None
+                    break
+                value -= math.pi * solid.radius ** 2 if dimension == 2 else 4.0 / 3.0 * math.pi * solid.radius ** 3
+            elif method == "capped cylinder":
+                outer = inside[0]
+                axis = np.asarray(outer.direction, dtype=np.float64)
+                offset = centre - np.asarray(outer.point, dtype=np.float64)
+                offset = offset - (offset @ axis) * axis
+                if (abs(abs(float(np.asarray(solid.direction) @ axis)) - 1.0) > FITTED_LAYER_EPSILON
+                        or float(np.linalg.norm(offset)) + solid.radius > outer.radius + tolerance):
+                    method = None
+                    break
+                heights = sorted(float((point - np.asarray(outer.point)) @ axis) for point, _ in planes)
+                value -= math.pi * solid.radius ** 2 * (heights[1] - heights[0])
+            else:
+                method = None
+                break
+    if method is not None:
+        return float(value), method, 1e-15
+    # the chords, refined until three samplings agree: the midpoints of `lines` cells, of lines / 2 cells, and the
+    # points a third of a cell in (a face parallel to the lines makes a jump in the chord length, and the midpoint
+    # rule's error there does not always show between two levels)
+    def chords(lines: int, phase: float) -> float:
+        total = 0.0
+        if dimension == 2:
+            cell = (upper[1] - lower[1]) / lines
+            for y_value in lower[1] + (np.arange(lines) + phase) * cell:
+                origin = np.array([0.0, y_value, 0.0])
+                total += sum(end - start for start, end in _chord_intervals(geometry, origin, lower[0], upper[0]))
+            return total * cell
+        cells = (upper[1:3] - lower[1:3]) / lines
+        for y_value in lower[1] + (np.arange(lines) + phase) * cells[0]:
+            for z_value in lower[2] + (np.arange(lines) + phase) * cells[1]:
+                origin = np.array([0.0, y_value, z_value])
+                total += sum(end - start for start, end in _chord_intervals(geometry, origin, lower[0], upper[0]))
+        return total * float(cells[0] * cells[1])
+
+    lines = 4000 if dimension == 2 else 200
+    while True:
+        current = chords(lines, 0.5)
+        change = max(abs(current - chords(lines // 2, 0.5)), abs(current - chords(lines, 1.0 / 3.0)))
+        relative = change / abs(current) if current else 0.0
+        if relative <= REGION_VOLUME_TOLERANCE or lines >= (80000 if dimension == 2 else 800):
+            return float(current), f"chords ({lines} lines per axis)", relative
+        lines *= 2
+
+
+@dataclass
+class FluidFill:
+    """Round 7, lattice_fill.fluid_fill: what the loader does with the fluid of the lattice fill."""
+    mode: str                             # standoff | standoff_scaled | flush
+    fluid_count: int                      # N_f
+    region_volume: float                  # |Omega| (n the extent)
+    method: str                           # how (region_volume_exact)
+    relative_error: float                 # its estimated relative error
+    lattice_ratio: float                  # N_f dx^d / |Omega|
+    factor: float                         # the mass factor f (1 with standoff; |Omega| / (N_f dx^d) otherwise)
+
+
+def fluid_fill_factor(geometry: WallGeometry, fluid_positions: np.ndarray, spacing: float, support: float, lower,
+                      upper) -> FluidFill:
+    """The mass factor of lattice_fill.fluid_fill (see LatticeFill.fluid_fill). standoff_scaled and flush need a
+    closed region the fill fills: a fluid point closer than h to a face of the extent box means the fluid reaches the
+    end of the lattice (a free surface, an open region) and is refused."""
+    mode = geometry.lattice_fill.fluid_fill
+    dimension = geometry.dimension
+    lower = np.asarray(lower, dtype=np.float64)
+    upper = np.asarray(upper, dtype=np.float64)
+    count = int(fluid_positions.shape[0])
+    if mode != "standoff" and count:
+        points = np.asarray(fluid_positions, dtype=np.float64)[:, :dimension]
+        margin = min(float((points - lower[:dimension]).min()), float((upper[:dimension] - points).min()))
+        if margin < float(support):
+            raise ValueError(f"lattice_fill.fluid_fill {mode}: the fluid comes within {margin:.6g} (< h = {support:g}) of "
+                             "the lattice fill's extent, so the region is not closed inside it (a free surface or an "
+                             "open region); standoff_scaled and flush are for a closed region full of fluid. Use "
+                             "fluid_fill standoff.")
+    volume, method, error = region_volume_exact(geometry, lower, upper)
+    ratio = count * float(spacing) ** dimension / volume if volume > 0.0 else float("nan")
+    factor = 1.0 if mode == "standoff" else 1.0 / ratio
+    return FluidFill(mode=mode, fluid_count=count, region_volume=float(volume), method=method,
+                     relative_error=float(error), lattice_ratio=float(ratio), factor=float(factor))
 
 
 # ------------------------------------------------------------------------------------------------ the check
