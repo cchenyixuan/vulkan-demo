@@ -291,7 +291,10 @@ PHASE2_ROUND6_CASES = (
     "cavity_2d_n250_rot30_walls_smooth_lid_layered_structured_sdf_all",
     "taylor_couette_2d_r5_layered_structured_cfl0p075_sdf_all", "taylor_couette_2d_r10_layered_structured_cfl0p075_sdf_all",
     "taylor_couette_2d_r20_layered_structured_cfl0p075_sdf_all",
-    "cavity3d_n50_rot30_walls_layered_poisson_per_layer_sdf_all")
+    "cavity3d_n50_rot30_walls_layered_poisson_per_layer_sdf_all",
+    # the wall-volume experiment (4652661): switches A (wall_volume local), B (wall_shift_volume wall), both
+    "hydrostatic_2d_hexagon_layered_structured_wall_volume_a", "hydrostatic_2d_hexagon_layered_structured_wall_volume_b",
+    "hydrostatic_2d_hexagon_layered_structured_wall_volume_ab", "taylor_couette_2d_r10_layered_structured_wall_volume_ab")
 PHASE2_ROUND6_STATES = tuple((f"p2r6_{_case}", _case) for _case in PHASE2_ROUND6_CASES)
 for _label, _case in PHASE2_ROUND6_STATES:
     _checkpoints = sorted((REPOSITORY_ROOT / PHASE2_ROUND6_STATE_ROOT / f"state_{_label}" / "checkpoints").glob("c*.npz"))

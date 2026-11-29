@@ -384,6 +384,35 @@ call - the brief's line, rms <= 1.2x the lattice, cannot be evaluated; against r
 revert, rule 6 is 1.19x on rms (1.13x on the same machine) and 0.76x on max). Lattice walls are not safe on 3-D
 slanted planes (cause not investigated).
 
+Phase 2, round 6 (`claude/general_geometry_phase2_report.md` 第六轮: triangle meshes, round 1). **Mesh input**:
+`numerics.wall_crossing.geometry.mesh` = `{files: [{file, groups: {name: body}, fluid: inside | outside}], use: region |
+texture, refine: none | flagged | all, feature_angle_degrees: 30, flag_radius: 5 (in h), texture_spacing: 1 (in dx)}`;
+3-D: a closed triangle mesh (OBJ faces, STL binary or ASCII), 2-D: closed OBJ polylines (`l`, z = 0); normals out of
+the fluid; `primitives` optional (the region is the intersection). `use: region` makes the walls (layered + round;
+structured in 2-D with a mesh alone, else poisson, per-layer relaxation in 3-D), the flush relaxed fluid and the wall
+store from the mesh (host: `utils/wall_mesh_surface_v7.py` exact distance, pseudonormal sign, checks, feature edges;
+`utils/wall_mesh_v7.py` the layered generator's interface, the signed-distance grid, the walls' layer and flag bits);
+`use: texture` is a DIAGNOSTIC (the primitives make the particles, the mesh only the texture). **12 new modules**
+`<module>_mesh` (macro `WALL_CROSSING_MESH`; `compile_shaders_v7.MESH_VARIANTS`: the fused pass and force, plain / zero_z,
+force also factored, each with the lanes build), run by a slab whose wall source carries a grid
+(`simulator_v7._mesh_module_suffix`); the 115 earlier modules are byte-identical. Pair geometry
+(`wall_crossing_mesh_pair_geometry`, the four outputs of `wall_crossing_general_pair_geometry`): one sample sigma_i per
+near-wall fluid particle and pass, s0 = sigma_i / (sigma_i - sigma_j) with sigma_j from the wall's layer, and for the
+pairs spec const 154 selects one more sample and a regula-falsi step; the normal is the wall record's mirror
+displacement. `_test_wall_mesh.comp` (not compiled by the script) runs these functions on host-given pairs
+(`experiment/wall_crossing/geometry_p2_round6.py texture | pairs`). Results: the 2-D turned cavity matches the analytic
+pair geometry to 0.03 %; Taylor-Couette matches at R1/h = 20 but not at 10 (the flag radius 5 h leaves those walls at
+"level 2"); the 3-D turned cube's kinetic energy is 2.2 % low (the pairs of walls within h of an edge); the texture
+path is 5-15 % FASTER than the analytic one. A 3-D lattice-walled region prints a reminder when a plane holds exactly
+one lattice axis (`wall_geometry_v7.lattice_wall_reminder`; the hexagonal prism's four such faces leak).
+**The wall-volume experiment** (both switches off by default, 9 more modules, the 127 before them byte-identical):
+`lattice_fill.wall_volume: uniform | local` (2-D layered + structured walls: the material's volume x the spacing along
+the layer / dx, computed before the fluid relaxation, `wall_store_v7.local_wall_volumes`) and
+`numerics.wall_crossing.wall_shift_volume: fluid | wall` (the particle shifting's wall terms take the wall record's
+volume: `force_*_wall_volume` builds, macro `WALL_CROSSING_WALL_VOLUME_SHIFT`, and `fluid_relax_wall_volume`, macro
+`FLUID_RELAX_WALL_VOLUME_SHIFT`). With both on the hexagon's maximum speed at rest falls from 2.03x to 0.46x the lattice
+walls'; either alone does not help.
+
 Free: none in 116-130. `_test_seam_layout.py` (`check_packed_shader_layout`) fails when one id names two constants.
 
 ---
