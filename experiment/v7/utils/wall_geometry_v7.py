@@ -197,6 +197,11 @@ class LatticeFill:
     # whose mean spacing is more than 5 % off dx to round(length / dx) and relaxes again (wall_layers_v7,
     # _correct_layer_counts); "off" (the default: round 1's walls)
     layer_count_correction: str = "off"
+    # phase 2, round 3 (第三轮): with wall_layout layered, how the layers are seeded: "lattice" (rounds 1-2: the fill
+    # lattice's points by depth) or "poisson" (a jittered half-spacing lattice, picked layer by layer at a minimum
+    # distance; wall_layers_v7.poisson_seeds). The value used when unwritten: LatticeFill.layer_seeding here (the
+    # parse's), the default rule may set it (resolve_lattice_fill_defaults)
+    layer_seeding: str = "lattice"
 
     @property
     def separate_wall_lattice(self) -> bool:
@@ -259,7 +264,7 @@ FLUID_RELAXES = ("off", "on")
 LATTICE_FILL_KEYS = frozenset({"fluid_material", "wall_material", "spacing", "origin", "rotation_degrees",
                                "rotation_axis", "extent", "fluid_threshold", "boundary_points", "wall_lattice",
                                "wall_layout", "hole_fill", "fluid_fill", "tie_tolerance", "fluid_relax",
-                               "layer_corner", "layer_count_correction"})
+                               "layer_corner", "layer_count_correction", "layer_seeding"})
 # round 9: the keys the default rule gives when the case does not write them (resolve_lattice_fill_defaults)
 DEFAULT_RULE_KEYS = ("wall_layout", "hole_fill", "fluid_fill", "fluid_relax")
 
@@ -277,6 +282,8 @@ def check_lattice_fill_combination(fill: LatticeFill, decided) -> None:
         raise ValueError("lattice_fill.layer_corner: only with wall_layout layered")
     if "layer_count_correction" in fill.written and layout_known and fill.wall_layout != "layered":
         raise ValueError("lattice_fill.layer_count_correction: only with wall_layout layered")
+    if "layer_seeding" in fill.written and layout_known and fill.wall_layout != "layered":
+        raise ValueError("lattice_fill.layer_seeding: only with wall_layout layered")
     if layout_known and fill.wall_layout in ("fitted", "layered") and fill.separate_wall_lattice:
         raise ValueError("lattice_fill: wall_layout fitted and the DIAGNOSTIC wall_lattice both lay out the walls; "
                          "give one of them")
@@ -452,11 +459,15 @@ def parse_wall_geometry(mapping: dict, dimension: int) -> WallGeometry:
             layer_corner=str(fill.get("layer_corner", "round")),
             layer_count_correction=({True: "on", False: "off"}[fill["layer_count_correction"]]
                                     if isinstance(fill.get("layer_count_correction"), bool)
-                                    else str(fill.get("layer_count_correction", "off"))))
-        from experiment.v7.utils.wall_layers_v7 import LAYER_CORNERS
+                                    else str(fill.get("layer_count_correction", "off"))),
+            layer_seeding=str(fill.get("layer_seeding", "lattice")))
+        from experiment.v7.utils.wall_layers_v7 import LAYER_CORNERS, LAYER_SEEDINGS
         if lattice.layer_corner not in LAYER_CORNERS:
             raise ValueError(f"lattice_fill.layer_corner: {lattice.layer_corner!r}, expected one of "
                              f"{', '.join(LAYER_CORNERS)}")
+        if lattice.layer_seeding not in LAYER_SEEDINGS:
+            raise ValueError(f"lattice_fill.layer_seeding: {lattice.layer_seeding!r}, expected one of "
+                             f"{', '.join(LAYER_SEEDINGS)}")
         if lattice.layer_count_correction not in ("off", "on"):
             raise ValueError(f"lattice_fill.layer_count_correction: {lattice.layer_count_correction!r}, expected on "
                              "or off")
@@ -961,7 +972,8 @@ def lattice_fill(geometry: WallGeometry, spacing: float, support: float, lower, 
         from experiment.v7.utils.wall_layers_v7 import AnalyticRegion, layered_walls
         region = AnalyticRegion(geometry, lower, upper, support, spacing)
         walls = layered_walls(region, points, sigma, fill.layer_corner, log=LAYERED_LOG,
-                              count_correction=fill.layer_count_correction == "on")
+                              count_correction=fill.layer_count_correction == "on", seeding=fill.layer_seeding,
+                              rotation=rotation)
         empty = ~fluid & (sigma >= -tolerance)
         return FilledLattice(fluid_positions=points[fluid], wall_positions=walls.positions,
                              empty_count=int(empty.sum()), empty_positions=points[empty], spacing=float(spacing),
@@ -1742,9 +1754,9 @@ def resolve_lattice_fill_defaults(geometry: WallGeometry, spacing: float, suppor
             values[key], sources[key] = getattr(fill, key), "case"
     if "wall_layout" not in written:
         pulling = [key for key in ("hole_fill", "tie_tolerance") if key in written]
-        if "layer_corner" in written or "layer_count_correction" in written:
-            values["wall_layout"], sources["wall_layout"] = "layered", "implied by " + (
-                "layer_corner" if "layer_corner" in written else "layer_count_correction")
+        layered_keys = [key for key in ("layer_corner", "layer_count_correction", "layer_seeding") if key in written]
+        if layered_keys:
+            values["wall_layout"], sources["wall_layout"] = "layered", f"implied by {layered_keys[0]}"
         elif pulling:
             values["wall_layout"], sources["wall_layout"] = "fitted", f"implied by {pulling[0]}"
         elif "wall_lattice" in written:

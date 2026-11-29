@@ -357,6 +357,7 @@ def main() -> int:
     write_round9(force)
     write_phase2_round1(force)
     write_phase2_round2(force)
+    write_phase2_round3(force)
     return 0
 
 
@@ -1138,7 +1139,8 @@ def default_variant(source: str, name: str, what: str, force: bool) -> None:
 def write_round9(force: bool) -> None:
     """Round 9 of claude/general_geometry_report.md (第九轮, 收尾): the old defaults written out in every case with a
     lattice fill (explicit_defaults) and the cases of ROUND9_DEFAULT_CASES (default_variant)."""
-    new = {name for _, name, _ in ROUND9_DEFAULT_CASES}
+    # the cases that rely on the default rule on purpose (round 9's and the later rounds'): never written out
+    new = {name for _, name, _ in ROUND9_DEFAULT_CASES} | set(LATER_DEFAULT_CASES)
     for directory in sorted(CASE_ROOT.iterdir()):
         if directory.name not in new and (directory / "case.yaml").exists():
             explicit_defaults(directory.name)
@@ -1240,10 +1242,12 @@ def write_phase2_round1(force: bool) -> None:
 # ------------------------------------------------------------------------------------------------ phase 2, round 2
 # claude/general_geometry_phase2_report.md 第二轮: the 2 x 2 control of the uniform-lid translation (walls x the fluid's
 # start) and the 500^2 uniform-lid pair with layered round walls.
-FILL_KEYS = ("wall_layout", "layer_corner", "layer_count_correction", "hole_fill", "fluid_fill", "fluid_relax")
+FILL_KEYS = ("wall_layout", "layer_corner", "layer_count_correction", "layer_seeding", "hole_fill", "fluid_fill",
+             "fluid_relax")
 
 
-def fill_variant(source: str, name: str, keys: dict, what: str, force: bool, origin: tuple | None = None) -> str:
+def fill_variant(source: str, name: str, keys: dict, what: str, force: bool, origin: tuple | None = None,
+                 round_label: str = "PHASE 2 ROUND 2 (claude/general_geometry_phase2_report.md, 第二轮)") -> str:
     """cases/general_geometry/<name>: <source> with its lattice_fill keys of FILL_KEYS replaced by `keys` (written after
     the extent line, in FILL_KEYS order), optionally another lattice origin, a comment line, and a case-local material
     library pointed at the source's."""
@@ -1261,8 +1265,7 @@ def fill_variant(source: str, name: str, keys: dict, what: str, force: bool, ori
         lines[origins[0]] = f"        origin: {_vector(origin, 2)}"
     lines[extent[0] + 1:extent[0] + 1] = [f"        {key}: {keys[key]}" for key in FILL_KEYS if key in keys]
     text = "\n".join(lines).replace("material_library: materials.yaml", f"material_library: ../{source}/materials.yaml")
-    text = text.replace("schema_version: 2\n\n", "schema_version: 2\n\n# PHASE 2 ROUND 2 (claude/general_geometry_phase2_"
-                        f"report.md, 第二轮): {source} with {what}.\n", 1)
+    text = text.replace("schema_version: 2\n\n", f"schema_version: 2\n\n# {round_label}: {source} with {what}.\n", 1)
     directory.mkdir(parents=True, exist_ok=True)
     (directory / "case.yaml").write_text(text, encoding="utf-8", newline="\n")
     print(f"[general_geometry_cases] wrote {(directory / 'case.yaml').relative_to(REPOSITORY_ROOT)}")
@@ -1292,6 +1295,70 @@ def write_phase2_round2(force: bool) -> None:
     fill_variant("hydrostatic_2d_triangle", "hydrostatic_2d_triangle_default", {},
                  "no wall_layout / fluid_fill / fluid_relax: the default rule's acute-corner row (rule 5, the 60 degree "
                  "corners)", force)
+
+
+# ------------------------------------------------------------------------------------------------ phase 2, round 3
+# claude/general_geometry_phase2_report.md 第三轮: lattice_fill.layer_seeding poisson. New geometries: the 250^2 cavity
+# with its walls turned 45 degrees (uniform and smooth lid) and the 3-D N = 50 cube turned 45 degrees about z (a pair
+# of faces with the normal (1, 1, 0) / sqrt 2): the worst orientations of a wall to the lattice.
+ROUND3_LABEL = "PHASE 2 ROUND 3 (claude/general_geometry_phase2_report.md, 第三轮)"
+# cases after round 9 that rely on the default rule on purpose: write_round9 must not write the old values out in them
+# (it did once for the first, on a second run of this script: phase 2 round 3 found it)
+LATER_DEFAULT_CASES = ("hydrostatic_2d_triangle_default",)
+PHASE2_ROUND3_GENERATION = (   # 4.1: every geometry of round 2's re-judging and the two 45-degree ones
+    "cavity_2d_n250_box_lattice", "cavity_2d_n250_rot30_walls", "cavity_2d_n250_rot45_walls", "hydrostatic_2d_hexagon",
+    "hydrostatic_2d_triangle", "hydrostatic_2d_circle", "taylor_couette_2d_r10", "taylor_couette_2d_r20",
+    "hydrostatic_2d_box_cylinder", "cavity3d_n50_rot30_walls", "cavity3d_n50_rot45_walls", "taylor_couette_3d")
+PHASE2_ROUND3_RUNS = (         # 4.2, besides those above: the smooth lids, the translated uniform lid, the N = 100 timing
+    "cavity_2d_n250_rot30_walls_smooth_lid", "cavity_2d_n250_rot45_walls_smooth_lid",
+    "cavity_2d_n250_rot30_walls_translated_x1of3", "cavity3d_n100_rot30_walls")
+POISSON_KEYS = {"wall_layout": "layered", "layer_corner": "round", "layer_seeding": "poisson", "fluid_fill": "flush",
+                "fluid_relax": "on"}
+
+
+def write_phase2_round3(force: bool) -> None:
+    library_2d = "../../../materials/standard.yaml"
+    extent_2d = {"lower": (-0.75, -0.75), "upper": (0.75, 0.75)}
+    turn = rotation(45.0)
+    for smooth in (False, True):
+        lid = {"name": "lid", "velocity": turn @ np.array([1.0, 0.0, 0.0])}
+        if smooth:
+            lid["velocity_profile"] = {"kind": "quartic", "start": turn @ np.array([-HALF_WIDTH_2D, HALF_WIDTH_2D, 0.0]),
+                                       "length": 2.0 * HALF_WIDTH_2D}
+        write("cavity_2d_n250_rot45_walls" + ("_smooth_lid" if smooth else ""), case_text(
+            f"{ROUND3_LABEL}: the 250^2 cavity (Re 1000, the main series' numerics) with only\n"
+            "the walls and the lid velocity turned 45 degrees about its centre; the lattice stays axis-aligned and is cut "
+            "by the walls\n(as cavity_2d_n250_rot30_walls" + ("_smooth_lid, the same smooth lid" if smooth else "")
+            + "). analysis_rotation: the tools turn positions and velocities back by -45 degrees.",
+            2, 0.02, 0.002, 100.0, (0, 0, 0),
+            geometry_text(box_primitives(HALF_WIDTH_2D, 2, turn), [{"name": "fixed"}, lid], 2,
+                          lattice={"fluid_material": "stick_water", "wall_material": "stick_wall",
+                                   "rotation_degrees": 0.0, **extent_2d},
+                          analysis_rotation={"degrees": 45.0, "centre": (0.0, 0.0)}),
+            library_2d), force)
+    numerics_3d = NUMERICS_2D.replace("  defrag_cadence: 1000\n", "  defrag_cadence: 1000\n  defrag_order: prefix\n")
+    axis = np.array([0.0, 0.0, 1.0])
+    turn_3d = rotation(45.0, axis)
+    write("cavity3d_n50_rot45_walls", case_text(
+        f"{ROUND3_LABEL}: the 3-D N = 50 cavity (Re 1000, h / dx = 4)\nturned 45 degrees about z with the lattice NOT "
+        "turned: two pairs of faces have the normals (1, 1, 0) / sqrt 2 and (1, -1, 0) / sqrt 2\n(as "
+        "cavity3d_n50_rot30_walls, which is turned 30 degrees about (1, 1, 1) / sqrt 3).",
+        3, 0.08, 0.01, 100.0, (0, 0, 0),
+        geometry_text(box_primitives(HALF_WIDTH_3D, 3, turn_3d),
+                      [{"name": "fixed"}, {"name": "lid", "velocity": turn_3d @ np.array([1.0, 0.0, 0.0])}], 3,
+                      lattice={"fluid_material": "stick_water", "wall_material": "stick_wall",
+                               "lower": (-0.95, -0.95, -0.95), "upper": (0.95, 0.95, 0.95)},
+                      analysis_rotation={"degrees": 45.0, "centre": (0.0, 0.0, 0.0), "axis": axis}),
+        "../../cavity3d_re1000_n50/materials.yaml", max_per_voxel=128, max_incoming=32, numerics=numerics_3d), force)
+    for source in PHASE2_ROUND3_GENERATION + PHASE2_ROUND3_RUNS:
+        fill_variant(source, f"{source}_layered_poisson", POISSON_KEYS,
+                     "the layered walls (round corners) seeded by layer_seeding poisson, flush and the fluid relaxation",
+                     force, round_label=ROUND3_LABEL)
+    # 4.1's comparison: the 45-degree cavity with the old seeding (Taylor-Couette R1/h = 10 has round 1's twin)
+    fill_variant("cavity_2d_n250_rot45_walls", "cavity_2d_n250_rot45_walls_layered_round",
+                 {"wall_layout": "layered", "layer_corner": "round", "fluid_fill": "flush", "fluid_relax": "on"},
+                 "the layered walls (round corners) seeded from the lattice (as round 1), flush and the fluid relaxation",
+                 force, round_label=ROUND3_LABEL)
 
 
 if __name__ == "__main__":

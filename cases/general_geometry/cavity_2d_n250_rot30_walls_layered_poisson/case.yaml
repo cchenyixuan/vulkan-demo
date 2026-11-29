@@ -1,0 +1,73 @@
+schema_version: 2
+
+# PHASE 2 ROUND 3 (claude/general_geometry_phase2_report.md, 第三轮): cavity_2d_n250_rot30_walls with the layered walls (round corners) seeded by layer_seeding poisson, flush and the fluid relaxation.
+# GENERAL GEOMETRY (claude/general_geometry_report.md 4.3): the 250^2 cavity (Re 1000, the main series'
+# numerics) turned 30 degrees about its centre (the origin): only the walls and the lid velocity turned; the lattice stays axis-aligned and is cut by the walls.
+# analysis_rotation: the tools turn positions and velocities back by -30 degrees before the analysis.
+
+time:
+  total: null
+  max_steps: null
+  output_cadence: null
+
+physics:
+  dimension: 2
+  h: 0.020000
+  particle_radius: 0.002000
+  lattice: grid
+  calibrate_volume: true
+  speed_of_sound: 100
+  power: 7
+  cfl: 0.15
+  gravity: [0.0, 0.0, 0.0]
+
+numerics:
+  use_density_diffusion: true
+  delta_coefficient: 0.1
+  use_kcg_correction: true
+  regularization:
+    xi: 0.001
+    det_threshold: 1.0e-4
+    frobenius_max: 10.0
+  epsilon_squared_factor: 0.0025
+  use_pst: true
+  pst_main: 0.1
+  pst_anti: 0.0005
+  defrag_enabled: true
+  defrag_cadence: 1000
+  wall_boundary: crossing
+  volume_constraint:
+    enabled: true
+  wall_crossing:
+    geometry:
+      primitives:
+        - {type: half_space, name: left, point: [-0.43474475269978824, -0.25099999999999995], normal: [0.86602540378443871, 0.49999999999999994]}
+        - {type: half_space, name: right, point: [0.43474475269978824, 0.25099999999999995], normal: [-0.86602540378443871, -0.49999999999999994]}
+        - {type: half_space, name: bottom, point: [0.25099999999999995, -0.43474475269978824], normal: [-0.49999999999999994, 0.86602540378443871]}
+        - {type: half_space, name: lid, point: [-0.25099999999999995, 0.43474475269978824], normal: [0.49999999999999994, -0.86602540378443871], body: 1, material: stick_lid}
+      bodies:
+        - {name: fixed, velocity: [0.0, 0.0]}
+        - {name: lid, velocity: [0.86602540378443871, 0.49999999999999994]}
+      analysis_rotation: {degrees: 30, centre: [0.0, 0.0]}
+      lattice_fill:
+        fluid_material: stick_water
+        wall_material: stick_wall
+        origin: [0.0, 0.0]
+        rotation_degrees: 0.0
+        extent: {lower: [-0.75, -0.75], upper: [0.75, 0.75]}
+        wall_layout: layered
+        layer_corner: round
+        layer_seeding: poisson
+        fluid_fill: flush
+        fluid_relax: on
+
+capacities:
+  pool_size: auto
+  max_per_voxel: 96
+  max_incoming: 16
+  workgroup: 128
+
+material_library: ../../../materials/standard.yaml
+
+geometry:
+  particles: []

@@ -35,6 +35,14 @@ The generation (layered_walls):
      gives), the others (edges, corners) by the full projection;
   4. after the relaxation, walls h or farther from Omega are dropped (the wall store keeps only nearer ones; the sharp
      layers' corners reach farther).
+  1'. phase 2, round 3 (lattice_fill.layer_seeding poisson, instead of 1 and 2; poisson_seeds): candidates = the fill
+     lattice halved (spacing POISSON_CANDIDATE_SPACING dx, the same origin and turn), each moved uniformly within its
+     own cell (POISSON_JITTER; without it the picked density depends on the lattice's angle to the wall, 0.66-1.25 /
+     dx^(d-1), and cannot be calibrated); those with sigma < 0 and D <= K dx go to the nearest layer (floor(D / dx))
+     and are projected onto it; then, layer by layer, in one fixed pseudo-random order (POISSON_SEED) a candidate
+     closer than r_min = POISSON_MINIMUM_DISTANCE[d] dx to an accepted one of its layer is skipped, else accepted (the
+     sequential rule, computed as the lexicographically first maximal independent set: _greedy_pick). Steps 3-4 as
+     before.
   3b. phase 2, round 2 (lattice_fill.layer_count_correction on, 2-D only; between 3 and 4): every layer's points split
      into loops (linked within LAYER_LOOP_LINK dx), each loop ordered by angle about its mean point; a loop whose
      largest spacing in that order is over LAYER_LOOP_GAP_LIMIT dx is not a closed loop and is left as it is; a loop
@@ -66,6 +74,12 @@ LAYER_MARGIN = 1.0                   # dx: a primitive within this of a point's 
 LAYER_ROUND_TOLERANCE = 1.0e-6       # dx
 LAYER_ROUND_ITERATIONS = 3
 SEED_BAND_SUPPORTS = 3.0             # seeds are looked for within this x h of the wall (true distance)
+# phase 2, round 3 (第三轮): lattice_fill.layer_seeding poisson (see poisson_seeds)
+LAYER_SEEDINGS = ("lattice", "poisson")
+POISSON_CANDIDATE_SPACING = 0.5      # dx: the candidates' lattice = the fill lattice halved
+POISSON_JITTER = 1.0                 # x the candidate spacing: each candidate moved uniformly within its own cell
+POISSON_SEED = 20261129              # the fixed seed of the jitter and of the order
+POISSON_MINIMUM_DISTANCE = {2: 0.665, 3: 0.747}   # dx: r_min, calibrated on flat walls (report 第三轮, P3.3)
 LAYER_COUNT_DEVIATION = 0.05         # layer_count_correction: a loop's mean spacing this far off dx is corrected
 LAYER_LOOP_LINK = 2.0                # dx: points of one layer this close are one loop
 LAYER_LOOP_GAP_LIMIT = 3.0           # dx: a larger spacing in angle order: not a closed loop, left as it is
@@ -352,6 +366,10 @@ class LayeredWalls:
     count_corrections: list = field(default_factory=list)
     iterations_first: int = 0
     converged_first: bool = False
+    # phase 2 round 3: the seeding (lattice | poisson); with poisson: seeds = the candidates, removed_duplicate = the
+    # candidates skipped by the r_min pick
+    seeding: str = "lattice"
+    minimum_distance: float = 0.0         # dx (poisson)
 
 
 def layer_depths(spacing: float, support: float) -> np.ndarray:
@@ -361,15 +379,102 @@ def layer_depths(spacing: float, support: float) -> np.ndarray:
     return depths[depths < support - 1e-12 * support]
 
 
+def _greedy_pick(points: np.ndarray, radius: float, rank: np.ndarray) -> np.ndarray:
+    """accepted[i]: the candidates the sequential rule accepts (in the order of rank, smallest first: skip a candidate
+    closer than radius to an accepted one). Computed in rounds: an undecided candidate whose rank is below every
+    undecided neighbour's is accepted, its undecided neighbours skipped (the same set as the sequential pass)."""
+    from scipy.spatial import cKDTree
+    count = points.shape[0]
+    state = np.zeros(count, dtype=np.int8)                 # 0 undecided, 1 accepted, 2 skipped
+    if count == 0:
+        return state == 1
+    pairs = cKDTree(points).query_pairs(radius * (1.0 - 1e-12), output_type="ndarray")
+    source = np.concatenate([pairs[:, 0], pairs[:, 1]])
+    target = np.concatenate([pairs[:, 1], pairs[:, 0]])
+    while True:
+        undecided = state == 0
+        if not undecided.any():
+            break
+        live = undecided[source] & undecided[target]
+        source, target = source[live], target[live]
+        lowest = np.full(count, np.iinfo(np.int64).max, dtype=np.int64)
+        if source.size:
+            order = np.argsort(source, kind="stable")
+            grouped, values = source[order], rank[target[order]]
+            starts = np.flatnonzero(np.r_[True, grouped[1:] != grouped[:-1]])
+            lowest[grouped[starts]] = np.minimum.reduceat(values, starts)
+        new = undecided & (rank < lowest)
+        state[new] = 1
+        skipped = target[new[source]]
+        state[skipped[state[skipped] == 0]] = 2
+    return state == 1
+
+
+def poisson_seeds(region: AnalyticRegion, lattice: np.ndarray, sigma: np.ndarray, rotation: np.ndarray, corner: str,
+                  minimum_distance: float | None = None, seed: int = POISSON_SEED,
+                  jitter: float = POISSON_JITTER) -> tuple:
+    """Step 1' of the module comment: (positions, layers, candidates) of the picked seeds, projected onto their layers.
+    lattice, sigma: the fill lattice and its sigma (wall_geometry_v7.lattice_fill); rotation: the fill lattice's turn
+    (its points are origin + rotation (k dx)); minimum_distance: r_min in dx (default POISSON_MINIMUM_DISTANCE);
+    jitter: x the candidate spacing (the calibration's DIAGNOSTIC 0: the plain half-spacing lattice)."""
+    import itertools
+    spacing, dimension = region.spacing, region.dimension
+    depths = layer_depths(spacing, region.support)
+    deepest = depths.size * spacing
+    radius = (POISSON_MINIMUM_DISTANCE[dimension] if minimum_distance is None else float(minimum_distance)) * spacing
+    step = POISSON_CANDIDATE_SPACING * spacing
+    # the fine lattice near the wall: every fill point whose cell can hold a candidate with D <= K dx (|offset| <=
+    # sqrt(d) step + jitter); sigma >= -true depth also beyond the fill's reach (min_k sigma_k)
+    margin = 2.0 * spacing
+    parents = lattice[(sigma > -(deepest + margin)) & (sigma < margin)]
+    axes = 3 if dimension == 3 else 2
+    offsets = np.array(list(itertools.product((0.0, 1.0), repeat=axes)), dtype=np.float64)
+    if axes == 2:
+        offsets = np.column_stack([offsets, np.zeros(offsets.shape[0])])
+    rng = np.random.default_rng(seed)
+    local = offsets[None, :, :] + (rng.random((parents.shape[0], offsets.shape[0], 3)) - 0.5) * jitter
+    if axes == 2:
+        local[:, :, 2] = 0.0
+    candidates = (parents[:, None, :] + (local * step) @ rotation.T).reshape(-1, 3)
+    if dimension == 2:
+        candidates[:, 2] = 0.0
+    signed = region.sigma(candidates)
+    solid = signed < -region.tolerance
+    candidates, signed = candidates[solid], signed[solid]
+    depth = -signed if corner == "round" else region.depth(candidates, corner)
+    inside = depth <= deepest
+    candidates, depth = candidates[inside], depth[inside]
+    layer = np.minimum(np.floor(depth / spacing + 1e-12).astype(np.int64), depths.size - 1)
+    projected = region.project_to_layer(candidates, depths[layer], corner)
+    rank = rng.permutation(projected.shape[0]).astype(np.int64)
+    accepted = np.zeros(projected.shape[0], dtype=bool)
+    for k in range(depths.size):
+        rows = np.flatnonzero(layer == k)
+        accepted[rows] = _greedy_pick(projected[rows, :dimension], radius, rank[rows])
+    order = np.argsort(layer[accepted], kind="stable")
+    return projected[accepted][order], layer[accepted][order], int(projected.shape[0])
+
+
 def layered_walls(region: AnalyticRegion, lattice: np.ndarray, sigma: np.ndarray, corner: str,
-                  max_iterations: int = LAYER_MAX_ITERATIONS, log=None, count_correction: bool = False) -> LayeredWalls:
+                  max_iterations: int = LAYER_MAX_ITERATIONS, log=None, count_correction: bool = False,
+                  seeding: str = "lattice", rotation: np.ndarray | None = None) -> LayeredWalls:
     """The layered walls from the fill's lattice points and their sigma (wall_geometry_v7.lattice_fill)."""
     from experiment.v7.utils.wall_geometry_v7 import _greedy_unique
     if corner not in LAYER_CORNERS:
         raise ValueError(f"lattice_fill.layer_corner: {corner!r}, expected one of {', '.join(LAYER_CORNERS)}")
+    if seeding not in LAYER_SEEDINGS:
+        raise ValueError(f"lattice_fill.layer_seeding: {seeding!r}, expected one of {', '.join(LAYER_SEEDINGS)}")
     started = time.perf_counter()
     spacing, support, dimension = region.spacing, region.support, region.dimension
     depths = layer_depths(spacing, support)
+    if seeding == "poisson":
+        positions, layers, candidates = poisson_seeds(region, lattice, sigma, np.eye(3) if rotation is None else rotation,
+                                                      corner)
+        record = LayeredWalls(positions=positions, layers=layers, corner=corner, layer_count=int(depths.size),
+                              seeds=candidates, removed_duplicate=candidates - int(positions.shape[0]),
+                              seeding="poisson", minimum_distance=POISSON_MINIMUM_DISTANCE[dimension])
+        record.seconds_seed = time.perf_counter() - started
+        return _finish_layers(region, record, depths, max_iterations, log, count_correction)
     # the band: sigma is the true signed distance where min_k sigma_k > -h and min_k sigma_k elsewhere (lattice_fill);
     # the sharp depth (<= the distance) is < h up to 3 h from the wall at every corner wider than ~39 degrees
     candidates = np.flatnonzero((sigma < -region.tolerance) & (sigma > -SEED_BAND_SUPPORTS * support))
@@ -388,6 +493,13 @@ def layered_walls(region: AnalyticRegion, lattice: np.ndarray, sigma: np.ndarray
                           removed_duplicate=int((~accepted).sum()))
     record.seconds_seed = time.perf_counter() - started
     record.seconds_projection = projection_seconds
+    return _finish_layers(region, record, depths, max_iterations, log, count_correction)
+
+
+def _finish_layers(region: AnalyticRegion, record: LayeredWalls, depths: np.ndarray, max_iterations: int, log,
+                   count_correction: bool) -> LayeredWalls:
+    """Steps 3, 3b and 4 of the module comment on the seeds in record."""
+    dimension, support = region.dimension, region.support
     _relax_layers(region, record, depths, max_iterations, log)
     if count_correction:
         if dimension != 2:

@@ -1,0 +1,76 @@
+schema_version: 2
+
+# PHASE 2 ROUND 3 (claude/general_geometry_phase2_report.md, 第三轮): cavity3d_n50_rot45_walls with the layered walls (round corners) seeded by layer_seeding poisson, flush and the fluid relaxation.
+# PHASE 2 ROUND 3 (claude/general_geometry_phase2_report.md, 第三轮): the 3-D N = 50 cavity (Re 1000, h / dx = 4)
+# turned 45 degrees about z with the lattice NOT turned: two pairs of faces have the normals (1, 1, 0) / sqrt 2 and (1, -1, 0) / sqrt 2
+# (as cavity3d_n50_rot30_walls, which is turned 30 degrees about (1, 1, 1) / sqrt 3).
+
+time:
+  total: null
+  max_steps: null
+  output_cadence: null
+
+physics:
+  dimension: 3
+  h: 0.080000
+  particle_radius: 0.010000
+  lattice: grid
+  calibrate_volume: true
+  speed_of_sound: 100
+  power: 7
+  cfl: 0.15
+  gravity: [0.0, 0.0, 0.0]
+
+numerics:
+  use_density_diffusion: true
+  delta_coefficient: 0.1
+  use_kcg_correction: true
+  regularization:
+    xi: 0.001
+    det_threshold: 1.0e-4
+    frobenius_max: 10.0
+  epsilon_squared_factor: 0.0025
+  use_pst: true
+  pst_main: 0.1
+  pst_anti: 0.0005
+  defrag_enabled: true
+  defrag_cadence: 1000
+  defrag_order: prefix
+  wall_boundary: crossing
+  volume_constraint:
+    enabled: true
+  wall_crossing:
+    geometry:
+      primitives:
+        - {type: half_space, name: left, point: [-0.36062445840513929, -0.36062445840513929, 0.0], normal: [0.70710678118654757, 0.70710678118654757, 0.0]}
+        - {type: half_space, name: right, point: [0.36062445840513929, 0.36062445840513929, 0.0], normal: [-0.70710678118654757, -0.70710678118654757, 0.0]}
+        - {type: half_space, name: bottom, point: [0.36062445840513929, -0.36062445840513929, 0.0], normal: [-0.70710678118654757, 0.70710678118654757, 0.0]}
+        - {type: half_space, name: lid, point: [-0.36062445840513929, 0.36062445840513929, 0.0], normal: [0.70710678118654757, -0.70710678118654757, 0.0], body: 1, material: stick_lid}
+        - {type: half_space, name: back, point: [0.0, 0.0, -0.51000000000000001], normal: [0.0, 0.0, 1]}
+        - {type: half_space, name: front, point: [0.0, 0.0, 0.51000000000000001], normal: [0.0, 0.0, -1]}
+      bodies:
+        - {name: fixed, velocity: [0.0, 0.0, 0.0]}
+        - {name: lid, velocity: [0.70710678118654757, 0.70710678118654757, 0.0]}
+      analysis_rotation: {degrees: 45, centre: [0.0, 0.0, 0.0], axis: [0.0, 0.0, 1]}
+      lattice_fill:
+        fluid_material: stick_water
+        wall_material: stick_wall
+        origin: [0.0, 0.0, 0.0]
+        rotation_degrees: 0.0
+        extent: {lower: [-0.94999999999999996, -0.94999999999999996, -0.94999999999999996], upper: [0.94999999999999996, 0.94999999999999996, 0.94999999999999996]}
+        wall_layout: layered
+        layer_corner: round
+        layer_seeding: poisson
+        fluid_fill: flush
+        fluid_relax: on
+
+capacities:
+  pool_size: auto
+  max_per_voxel: 128
+  max_incoming: 32
+  workgroup: 128
+
+material_library: ../../cavity3d_re1000_n50/materials.yaml
+
+geometry:
+  particles: []
