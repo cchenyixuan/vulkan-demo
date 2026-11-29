@@ -1,0 +1,54 @@
+schema_version: 2
+
+# PHASE 2 ROUND 5 (claude/general_geometry_phase2_report.md, 第五轮), thesis check 3.4: free_surface_box_simple with the V0 dam break's numerics (cases/dam_break_2d of 54d41f7: KCG xi 0.1, eps^2 0.01 h^2, pst_anti 0.005); c0 stays 100.
+# PHASE 2 ROUND 1 (claude/general_geometry_phase2_report.md 第一轮, 4.4): the free-surface classification. The closed
+# 250^2 box [-0.502, 0.502]^2 (the cavity's OBJ walls, the lid at rest) filled to y = 0 (the cavity's fluid rows
+# with y < 0: domain_half.obj, written by general_geometry_cases.py), gravity -y (|g| = 10), dx 0.004, h = 0.02, c0 = 100,
+# the volume constraint off; walls: wall_boundary simple.
+
+time:
+  total: null
+  max_steps: null
+  output_cadence: null
+
+physics:
+  dimension: 2
+  h: 0.020000
+  particle_radius: 0.002000
+  lattice: grid
+  calibrate_volume: true
+  speed_of_sound: 100
+  power: 7
+  cfl: 0.15
+  gravity: [0.0, -10, 0.0]
+
+numerics:
+  use_density_diffusion: true
+  delta_coefficient: 0.1
+  use_kcg_correction: true
+  regularization:
+    xi: 0.1
+    det_threshold: 1.0e-4
+    frobenius_max: 10.0
+  epsilon_squared_factor: 0.01
+  use_pst: true
+  pst_main: 0.1
+  pst_anti: 0.005
+  defrag_enabled: true
+  defrag_cadence: 1000
+  wall_boundary: simple
+
+capacities:
+  pool_size: 85760
+  max_per_voxel: 96
+  max_incoming: 16
+  workgroup: 128
+
+material_library: ../../../materials/standard.yaml
+
+geometry:
+  frame: ../../lid_driven_cavity_2d_n250/frame.obj
+  particles:
+    - {file: ../free_surface_box_simple/domain_half.obj, material: stick_water}
+    - {file: ../../lid_driven_cavity_2d_n250/wall.obj,     material: stick_wall}
+    - {file: ../../lid_driven_cavity_2d_n250/wall_top.obj, material: stick_wall}

@@ -1539,6 +1539,21 @@ def write_phase2_round5(force: bool) -> None:
     fill_variant("taylor_couette_2d_r40", "taylor_couette_2d_r40_fitted_flush_relax_cfl0p075", FITTED_DEFAULT_KEYS,
                  "phase 1's default walls (fitted, the hole fill, flush, the fluid relaxation); CFL 0.075 as its source "
                  "(thesis check 3.6)", force, round_label=ROUND5_LABEL)
+    # thesis check 3.4: phase 2 round 1's half-full box (simple walls) with the numerics of the V0 dam break
+    # (cases/dam_break_2d, removed in a8eb3d3: xi 0.1, eps^2 0.01 h^2, pst_anti 0.005; c0 300 there), with and without
+    # its speed of sound
+    box = CASE_ROOT / "free_surface_box_simple"
+    numerics = [("    xi: 0.001\n", "    xi: 0.1\n"), ("  epsilon_squared_factor: 0.0025\n", "  epsilon_squared_factor: 0.01\n"),
+                ("  pst_anti: 0.0005\n", "  pst_anti: 0.005\n"),
+                ("    - {file: domain_half.obj, material: stick_water}\n",
+                 "    - {file: ../free_surface_box_simple/domain_half.obj, material: stick_water}\n")]
+    text_variant(box, CASE_ROOT / "free_surface_box_simple_dambreak_numerics", numerics,
+                 f"{ROUND5_LABEL}, thesis check 3.4: free_surface_box_simple with the V0 dam break's numerics (cases/"
+                 "dam_break_2d of 54d41f7: KCG xi 0.1, eps^2 0.01 h^2, pst_anti 0.005); c0 stays 100.", force)
+    text_variant(box, CASE_ROOT / "free_surface_box_simple_dambreak_settings",
+                 numerics + [("  speed_of_sound: 100\n", "  speed_of_sound: 300\n")],
+                 f"{ROUND5_LABEL}, thesis check 3.4: free_surface_box_simple with the V0 dam break's numerics and its "
+                 "c0 = 300 (cases/dam_break_2d of 54d41f7).", force)
     # thesis check 3.9: the PST strength on the old-style box
     cavity = REPOSITORY_ROOT / "cases" / "lid_driven_cavity_2d_n250_xi0p001_eps0p0025_crossing"
     for value in PST_VALUES:
