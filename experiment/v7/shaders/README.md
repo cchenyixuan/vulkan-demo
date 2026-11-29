@@ -367,6 +367,18 @@ hydrostatics, max 2.03x the lattice);
 gives a closed, full 3-D region of the class other (non-right or curved-flat edges, none acute) layered + round +
 poisson + per_layer + flush + relax; the 13 earlier cases these change have their old values written out.
 
+Phase 2, round 5 (`claude/general_geometry_phase2_report.md` 第五轮, the close of the first half; no module added or
+changed, no SPIR-V changed): 2-D defaults changed - an unwritten layer_seeding is structured in 2-D when structured is
+defined (layer_corner round, layer_count_correction not on, no layer_relaxation written; else lattice), and the new
+default rule 7 gives a closed, full 2-D region of the class other (non-right corners or curved-flat corners, none
+acute) layered + round + structured + flush + relax (judged before rule 1): on the hexagon structured's max speed is
+1.06x and its rms 0.93x phase 1's fitted (medians of 3 + 3). Boxes and the no-corner class keep rule 1 (fitted). The 17
+earlier cases these change have their old values written out. Rule 6 stays on the non-right polyhedra: on a regular
+hexagonal prism its runs keep every particle, while the lattice + standoff control blows up at t = 0.72 (a judgement
+call - the brief's line, rms <= 1.2x the lattice, cannot be evaluated; against rule 2's fitted walls, where they would
+revert, rule 6 is 1.19x on rms (1.13x on the same machine) and 0.76x on max). Lattice walls are not safe on 3-D
+slanted planes (cause not investigated).
+
 Free: none in 116-130. `_test_seam_layout.py` (`check_packed_shader_layout`) fails when one id names two constants.
 
 ---

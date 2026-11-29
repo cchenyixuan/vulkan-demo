@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import pathlib
 import subprocess
@@ -465,7 +466,7 @@ def free_surface(arguments) -> int:
                      f"{last[1]}（t = {last[0]:.2f}） | {last[2]:.0f} | {surface_speed:.3f} | {field_speed:.3f} |")
     write_table("free_surface.md", lines + [
         "", "封闭的 250² 盒子 [−0.502, 0.502]²（方腔的 OBJ 壁面，盖子静止）装到 y = 0，重力 −y（|g| = 10），体积约束关，simple 壁面，"
-            "`box_run.py` 到 t = 1，帧每个整理周期一帧。“高出 h 以上”= 高出初始自由面（最上一行 y = −0.004）h = 0.02（5Δx）以上，同第二期第一轮 4.4。"])
+            "`box_run.py` 到 t = 1，帧存在整理的步上（每 1,000 步：c0 = 100 时每 0.03，c0 = 300 时每 0.01，所以“第一次”的时间分辨率不同）。“高出 h 以上”= 高出初始自由面（最上一行 y = −0.004）h = 0.02（5Δx）以上，同第二期第一轮 4.4。"])
     save("free_surface.json", record)
     return 0
 
@@ -584,26 +585,21 @@ PST_RUNS = {"0.1": "pst0p1", "0.05": "pst0p05", "0.02": "pst0p02", "0.01": "pst0
 
 
 def kernel_sum_spread(run: pathlib.Path) -> dict | None:
-    """The kernel sum sum_j V_j W_ij (fluid and walls, the particle itself included) of the fluid particles in the last
-    snapshot: its standard deviation over all fluid particles and over those h or more from the box."""
-    from scipy.spatial import cKDTree
-    snapshots = sorted((run / "snapshots").glob("t*.npz"), key=lambda path: int(path.stem[1:]))
-    if not snapshots:
+    """The kernel sum sum_j V_j W_ij (fluid and walls, the particle itself included) of the fluid particles: the
+    solver's own value (density_gradient_kernel_sum.w) in the run's newest checkpoint (a checkpoint holds the fluid
+    only); its mean and standard deviation over all fluid particles and over those h or more from the box. (A first
+    version summed it in numpy from the last snapshot's positions and volumes; that gave a uniform 1.129 against the
+    solver's 1.000 - the snapshot's volumes or the normalization differ - so the solver's own value is used.)"""
+    checkpoints = sorted((run / "checkpoints").glob("c*.npz"))
+    if not checkpoints:
         return None
-    with np.load(snapshots[-1]) as archive:
-        positions = archive["positions"][:, :2].astype(np.float64)
-        volumes = archive["volumes"].astype(np.float64)
-        material = archive["material"]
-    fluid = np.flatnonzero(material == 0)
-    tree = cKDTree(positions)
-    sums = np.zeros(fluid.size)
-    coefficient = 9.0 / (math.pi * SUPPORT_2D ** 2)
-    for slot, row in enumerate(fluid):
-        near = np.asarray(tree.query_ball_point(positions[row], SUPPORT_2D), dtype=np.int64)
-        q = np.minimum(np.linalg.norm(positions[near] - positions[row], axis=1) / SUPPORT_2D, 1.0)
-        sums[slot] = (volumes[near] * coefficient * (1.0 - q) ** 6 * (35.0 / 3.0 * q * q + 6.0 * q + 1.0)).sum()
-    interior = (np.abs(positions[fluid]) <= 0.502 - SUPPORT_2D).all(axis=1)
-    return {"snapshot": snapshots[-1].name, "mean": float(sums.mean()), "std": float(sums.std()),
+    with np.load(checkpoints[-1]) as archive:
+        sums = archive["density_gradient_kernel_sum"][:, 3].astype(np.float64)
+        positions = archive["position_voxel_id"][:, :2].astype(np.float64)
+        fluid = archive["material"] == 0
+    sums, positions = sums[fluid], positions[fluid]
+    interior = (np.abs(positions) <= 0.502 - SUPPORT_2D).all(axis=1)
+    return {"snapshot": checkpoints[-1].name, "mean": float(sums.mean()), "std": float(sums.std()),
             "interior_mean": float(sums[interior].mean()), "interior_std": float(sums[interior].std())}
 
 
@@ -617,6 +613,12 @@ def run_status(run: pathlib.Path) -> tuple:
     heartbeat = json.loads((run / "heartbeat.json").read_text(encoding="utf-8")) if (run / "heartbeat.json").exists() else {}
     log = (run / "run.log").read_text(encoding="utf-8", errors="replace") if (run / "run.log").exists() else ""
     failed = any(word in log for word in ("InvariantViolation", "alive", "overflow_inside"))
+    if failed:
+        import re
+        match = re.search(r"at step (\d+)", log)
+        if match and heartbeat.get("step") and heartbeat.get("time"):
+            # the step of the failure, in time units (the heartbeat's step / time gives the time step)
+            return "failed", int(match.group(1)) * float(heartbeat["time"]) / float(heartbeat["step"])
     return ("failed" if failed else "stopped"), heartbeat.get("time")
 
 
@@ -654,7 +656,7 @@ def pst_table(arguments) -> int:
     quantities, symbols = round4.QUANTITIES, round4.SYMBOLS
     stop = arguments.cut
     lines = ["| α_pst | 状态（到 t） | 稳定 | 窗口 | " + " | ".join(f"{symbols[key]}（pp）" for key in quantities)
-             + " | 核函数和：均值 ± 标准差（全部流体，最后一个快照） | 内部（离墙 ≥ h） |",
+             + " | 核函数和：均值 ± 标准差（全部流体，最后一个检查点） | 内部（离墙 ≥ h） |",
              "|---|---|---|---|" + "---|" * len(quantities) + "---|---|"]
     record = {}
     root = REMOTE / "cavity"
@@ -678,7 +680,7 @@ def pst_table(arguments) -> int:
         "", "轴对齐的 2-D 方腔，250²，Re 1000，旧写法的盒子（`lid_driven_cavity_2d_n250_xi0p001_eps0p0025_crossing` 与它的 "
             f"`_pst0p05`、`_pst0p02`、`_pst0p01`），远端各跑 1 次（0.1 也在本轮同时重跑），1.5 小时时限到时停下；"
             f"四个指标对 Marchi 等 2021 的偏差，运行截到 t = {stop:g}，取最后 20 个时间单位的平均；"
-            "核函数和 = Σ_j V_j W_ij（流体加壁面，含自身），取最后一个快照。"])
+            "核函数和 = Σ_j V_j W_ij（流体加壁面，含自身），取最后一个检查点里求解器自己算的值（检查点约每 10 个时间单位一个，停下前最后一个在 t ≈ 90.7）。ψ_min 只用窗口里的快照：运行器在 t_end − 20 = 80 之后才存快照，所以是 t = 80–96 的快照。"])
     save("pst.json", record)
     return 0
 

@@ -451,7 +451,7 @@ PRISM_GROUPS = {
                 [ROUND / "remote" / "hydrostatic" / "prism_lattice_r1",
                  ROUND / "local_prism" / "hydrostatic" / "prism_lattice_local"]),
     "fitted": ("规则 2 的壁面：`fitted` + 补洞 + `flush` + 松弛（`hydrostatic_3d_hexagonal_prism_fitted_flush_relax`，加跑）",
-               [ROUND / "local_prism" / "hydrostatic" / "prism_fitted_r1"]),
+               [ROUND / "local_prism" / "hydrostatic" / "prism_fitted_r1", ROUND / "local_prism" / "hydrostatic" / "prism_fitted_r2"]),
 }
 
 
@@ -467,7 +467,18 @@ def prism(arguments) -> int:
         for path in paths:
             summary_path = path / "summary.json"
             if not summary_path.exists():
-                lines.append(f"| {label} | `{path.name}` | | 没跑完 | | | | | | | |")
+                # the remote lattice control: hydrostatic.py's pressure fit raised on the blown-up (non-finite) sample,
+                # so no summary; its last volume-constraint record says how far it got
+                records = path / "volume_constraint.jsonl"
+                if records.exists() and records.read_text(encoding="utf-8").strip():
+                    last = json.loads(records.read_text(encoding="utf-8").strip().splitlines()[-1])
+                    where = "远端" if "remote" in path.parts else "本机 1 号卡"
+                    lines.append(f"| {label} | `{path.name}` | {where} | **崩**（最后一次体积约束记录 t = {last['time']:.2f}，"
+                                 f"下一次采样时 `hydrostatic.py` 的压力拟合报 SVD 不收敛，应是状态已非有限，没写 summary） | — | — | — | — | — | — | — |")
+                    runs.append({"name": path.name, "failed": "crashed", "time": last["time"], "alive": 0,
+                                 "particles": 1})
+                else:
+                    lines.append(f"| {label} | `{path.name}` | | 没跑完 | | | | | | | |")
                 continue
             summary = json.loads(summary_path.read_text(encoding="utf-8"))
             where = "远端" if "remote" in path.parts else "本机 1 号卡"
@@ -537,10 +548,22 @@ def regression(arguments) -> int:
         cases = len({key.split("|")[0] for key in first.files})
         passed = not different and not extra
         ok &= passed
-        lines.append(f"| 2 | 以前各轮的点阵填充算例 {cases} 个（第四轮的 172 个 + 第四轮新加的 13 个；其中 17 个本轮写上了旧值），"
+        lines.append(f"| 2 | 以前各轮的点阵填充算例 {cases} 个（第四轮的 172 个 + 第四轮新加的 13 个；其中 17 个本轮写上了旧值；"
+                     "旧值的写入在 20e9103，所以基准 f1c9d93 加载的是没写旧值的文件，比较的是“新默认 + 旧值”与“旧默认”），"
                      f"基准 f1c9d93 与 {arguments.commit} 各加载一次 | {len(first.files):,} 个数组，逐字节相同 "
                      f"{len(first.files) - len(different):,}，不同 {len(different)}" + (f"：{', '.join(different[:6])}" if different else "")
                      + " | " + ("过" if passed else "**没过**") + " |")
+    if (out / "dumps_round5_run.npz").exists() and (out / "dumps_round5_final.npz").exists():
+        first, second = np.load(out / "dumps_round5_run.npz"), np.load(out / "dumps_round5_final.npz")
+        different = [key for key in first.files if key not in second.files or first[key].dtype != second[key].dtype
+                     or first[key].shape != second[key].shape or first[key].tobytes() != second[key].tobytes()]
+        extra = sorted(set(second.files) - set(first.files))
+        cases = len({key.split("|")[0] for key in first.files})
+        passed = not different and not extra
+        ok &= passed
+        lines.append(f"| 2 | 本轮的 {cases} 个新算例（加载器的输出），跑实验的 20e9103 与 {arguments.commit} 各加载一次 | "
+                     f"{len(first.files):,} 个数组，逐字节相同 {len(first.files) - len(different):,}，不同 {len(different)}"
+                     + (f"：{', '.join(different[:6])}" if different else "") + " | " + ("过" if passed else "**没过**") + " |")
     frozen = json.loads((out / "frozen.json").read_text(encoding="utf-8")) if (out / "frozen.json").exists() else None
     if frozen:
         rows = {label: sum(field["rows"] for comparison in entry.values() for field in comparison.values())
