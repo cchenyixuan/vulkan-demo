@@ -232,6 +232,15 @@ class WallGeometry:
     # else the slowest there; the box's rule: a cavity's lid corner walls are the fixed walls'); "crossed": v_w of the
     # crossed primitive's body (round 1's brief; a cavity's lid corner walls then move with the lid).
     junction_rule: str = "stationary"
+    # phase 2, round 6 (triangle meshes): geometry.mesh, parsed (utils/wall_mesh_v7.MeshSpec) or None. use region: the
+    # mesh's fluid side is (part of) Omega and the walls, the fluid and the wall store come from wall_mesh_v7; use
+    # texture (DIAGNOSTIC): the primitives make everything as before and the mesh only the signed-distance texture
+    # the pair geometry is read from. primitives stays the analytic primitives.
+    mesh: Optional[object] = None
+
+    @property
+    def mesh_region(self) -> bool:
+        return self.mesh is not None and self.mesh.use == "region"
 
     @property
     def rotates(self) -> bool:
@@ -261,7 +270,7 @@ def _unit(values, what: str, dimension: int) -> tuple:
 
 
 GEOMETRY_KEYS = {"primitives", "bodies", "analysis_rotation", "allow_unresolved", "lattice_fill", "condition_limit",
-                 "junction_rule"}
+                 "junction_rule", "mesh"}
 JUNCTION_RULES = ("stationary", "crossed")
 WALL_LAYOUTS = ("lattice", "fitted", "layered")
 FLUID_FILLS = ("standoff", "standoff_scaled", "flush")
@@ -336,7 +345,7 @@ def check_lattice_fill_combination(fill: LatticeFill, decided) -> None:
                          "points; give one of them")
 
 
-def parse_wall_geometry(mapping: dict, dimension: int) -> WallGeometry:
+def parse_wall_geometry(mapping: dict, dimension: int, base_directory=None) -> WallGeometry:
     """numerics.wall_crossing.geometry of case.yaml:
         primitives:                   (list, at least one; in id order)
           - {type: half_space | line | plane, point: [x, y(, z)], normal: [..]          (normal into the fluid)
@@ -369,7 +378,13 @@ def parse_wall_geometry(mapping: dict, dimension: int) -> WallGeometry:
     if unknown:
         raise ValueError(f"numerics.wall_crossing.geometry: unknown keys {unknown} (known: {sorted(GEOMETRY_KEYS)})")
     entries = mapping.get("primitives") or []
-    if not entries:
+    # phase 2, round 6 (triangle meshes, utils/wall_mesh_v7.py): geometry.mesh; with a mesh that makes the region
+    # (mesh.use region, the default) the primitives are optional (Omega = the mesh's fluid side, cut by them if given)
+    mesh = None
+    if mapping.get("mesh") is not None:
+        from experiment.v7.utils.wall_mesh_v7 import parse_mesh
+        mesh = parse_mesh(mapping["mesh"], int(dimension), base_directory)
+    if not entries and (mesh is None or mesh.use != "region"):
         raise ValueError("numerics.wall_crossing.geometry.primitives: at least one primitive")
     primitives = []
     for index, entry in enumerate(entries):
@@ -554,7 +569,7 @@ def parse_wall_geometry(mapping: dict, dimension: int) -> WallGeometry:
                                          "analysis_rotation.centre", dimension),
         analysis_rotation_axis=_unit(rotation.get("axis", (0.0, 0.0, 1.0)), "analysis_rotation.axis", 3),
         allow_unresolved=bool(mapping.get("allow_unresolved", False)), lattice_fill=lattice,
-        condition_limit=None if limit is None else float(limit), junction_rule=junction_rule)
+        condition_limit=None if limit is None else float(limit), junction_rule=junction_rule, mesh=mesh)
 
 
 # ------------------------------------------------------------------------------------------------ one primitive
@@ -638,7 +653,12 @@ def surface_normal(primitive: Primitive, points: np.ndarray) -> np.ndarray:
 def membership(geometry: WallGeometry, positions: np.ndarray) -> np.ndarray:
     """(N, P) sigma_k of every primitive."""
     positions = np.asarray(positions, dtype=np.float64)
-    return np.stack([primitive_signed_distance(primitive, positions) for primitive in geometry.primitives], axis=1)
+    columns = [primitive_signed_distance(primitive, positions) for primitive in geometry.primitives]
+    if geometry.mesh_region:
+        # phase 2, round 6: one more column, the mesh's signed distance (after the primitives' columns)
+        from experiment.v7.utils.wall_mesh_v7 import mesh_signed_distance
+        columns.append(mesh_signed_distance(geometry, positions))
+    return np.stack(columns, axis=1)
 
 
 def minimum_primitive_distance(geometry: WallGeometry, positions: np.ndarray) -> np.ndarray:
@@ -891,6 +911,9 @@ def signed_distance(geometry: WallGeometry, positions: np.ndarray, reach: float,
     """sigma(x) of Omega: min_k sigma_k inside; -|x - x*| outside for the points whose min_k sigma_k > -reach (the
     others get min_k sigma_k, which is <= -reach and >= -the distance)."""
     positions = np.asarray(positions, dtype=np.float64)
+    if geometry.mesh_region:
+        from experiment.v7.utils.wall_mesh_v7 import region_signed_distance
+        return region_signed_distance(geometry, positions, reach, scale)
     value = minimum_primitive_distance(geometry, positions)
     outside = np.flatnonzero((value < 0.0) & (value > -reach))
     if outside.size:
@@ -1006,6 +1029,10 @@ def lattice_fill(geometry: WallGeometry, spacing: float, support: float, lower, 
     of it outside the solid counts as empty (as with wall_lattice).
     Round 7: with fill.fluid_fill flush the fluid is every point with sigma > 0 (beyond the tolerance; a point on the
     boundary is a wall or empty as above)."""
+    if geometry.mesh_region:
+        # phase 2, round 6: a mesh makes the region (layered walls, flush fluid)
+        from experiment.v7.utils.wall_mesh_v7 import mesh_lattice_fill
+        return mesh_lattice_fill(geometry, spacing, support, lower, upper)
     fill = geometry.lattice_fill
     rotation = rotation_matrix(fill.rotation_degrees, fill.rotation_axis)
     points = lattice_points(spacing, fill.origin, rotation, lower, upper, geometry.dimension)
@@ -1390,6 +1417,10 @@ def region_volume(geometry: WallGeometry, lower, upper, samples_per_axis: Option
     """The volume (area in 2-D) of Omega over [lower, upper]: exact chord lengths along x on lines (midpoint rule in
     y, and z in 3-D; the chord length is piecewise smooth, so the rule is second order). (value, estimated error =
     the change against half the lines). 2-D 20000 lines, 3-D 400^2 by default."""
+    if geometry.mesh_region:
+        from experiment.v7.utils.wall_mesh_v7 import mesh_region_volume
+        volume, _, error = mesh_region_volume(geometry, lower, upper, None, None)
+        return volume, error * abs(volume)
     dimension = geometry.dimension
     lower = np.asarray(lower, dtype=np.float64)
     upper = np.asarray(upper, dtype=np.float64)
@@ -1612,7 +1643,11 @@ def fluid_fill_factor(geometry: WallGeometry, fluid_positions: np.ndarray, spaci
                              "the lattice fill's extent, so the region is not closed inside it (a free surface or an "
                              "open region); standoff_scaled and flush are for a closed region full of fluid. Use "
                              "fluid_fill standoff.")
-    volume, method, error = region_volume_exact(geometry, lower, upper)
+    if geometry.mesh_region:
+        from experiment.v7.utils.wall_mesh_v7 import mesh_region_volume
+        volume, method, error = mesh_region_volume(geometry, lower, upper, spacing, support)
+    else:
+        volume, method, error = region_volume_exact(geometry, lower, upper)
     ratio = count * float(spacing) ** dimension / volume if volume > 0.0 else float("nan")
     factor = 1.0 if mode == "standoff" else 1.0 / ratio
     return FluidFill(mode=mode, fluid_count=count, region_volume=float(volume), method=method,
@@ -1849,6 +1884,10 @@ def fill_region_closed(geometry: WallGeometry, spacing: float, support: float, l
 def resolve_lattice_fill_defaults(geometry: WallGeometry, spacing: float, support: float) -> tuple:
     """(geometry with every key of DEFAULT_RULE_KEYS decided, FillDefaults): the default rule (see the comment above
     DEFAULT_RULES) for the keys the case does not write."""
+    if geometry.mesh_region:
+        # phase 2, round 6: a mesh's region is always layered (round corners), flush and relaxed
+        from experiment.v7.utils.wall_mesh_v7 import resolve_mesh_fill_defaults
+        return resolve_mesh_fill_defaults(geometry, spacing, support)
     fill = geometry.lattice_fill
     written = fill.written
     values, sources = {}, {}
@@ -1926,6 +1965,32 @@ def resolve_lattice_fill_defaults(geometry: WallGeometry, spacing: float, suppor
     return (dataclasses.replace(geometry, lattice_fill=resolved),
             FillDefaults(rule=rule, rule_description=description, values=values, sources=sources, closed=closed,
                          margin=margin, angles=angles, geometry_class=kind, layered=layered))
+
+
+def lattice_wall_reminder(geometry: WallGeometry, defaults: "FillDefaults") -> Optional[str]:
+    """Phase 2 round 6, 2.1 (claude/general_geometry_phase2_report.md 第六轮): a reminder printed at the start of a
+    3-D case whose walls are the lattice's (the default rule's rules 3-5, or written). A plane that contains exactly
+    one axis of the fill lattice (its normal perpendicular to one lattice axis and to no other) is cut into a staircase
+    that is the same all along that axis; the regular hexagonal prism's four such faces let particles through
+    (hydrostatic, t ~ 0.7), while the same prism with the lattice turned so that no face contains a lattice axis, and
+    the turned cube, keep every particle. Nothing is changed here: the line says so and names the faces."""
+    if geometry.dimension != 3 or defaults.values.get("wall_layout") != "lattice" or geometry.lattice_fill is None:
+        return None
+    fill = geometry.lattice_fill
+    rotation = rotation_matrix(fill.rotation_degrees, fill.rotation_axis)
+    faces = []
+    for index, primitive in enumerate(geometry.primitives):
+        if primitive.kind != PRIMITIVE_HALF_SPACE:
+            continue
+        components = np.abs(rotation.T @ np.asarray(primitive.direction, dtype=np.float64))
+        if int((components < 1e-9).sum()) == 1:
+            faces.append(primitive.name or str(index))
+    line = ("REMINDER (phase 2 round 6): 3-D lattice walls are not safe on a plane that contains exactly one axis of "
+            "the fill lattice (an extruded staircase: particles pass it, a regular hexagonal prism blew up at t ~ 0.7); "
+            "turn the lattice (lattice_fill.rotation_degrees / rotation_axis) so that no face contains a lattice axis")
+    if faces:
+        return line + f". THIS CASE HAS SUCH FACES: {', '.join(faces)}"
+    return line + " (none of this case's planes does)"
 
 
 # ------------------------------------------------------------------------------------------------ the check

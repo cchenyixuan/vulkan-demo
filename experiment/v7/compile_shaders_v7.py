@@ -155,6 +155,25 @@ SHIFT_CORRECTION_VARIANTS = (
       for items in ((), ("zero_z",)) for factored in (False, True) for lanes in (False, True)),
 )
 
+# General geometry phase 2, round 6 (triangle meshes; shaders/wall_boundary.glsl, the WALL_CROSSING_MESH section): the
+# WALL_CROSSING_MESH builds of crossing's modules (<module>_mesh, the copies with the macro: the signed-distance
+# texture at set 1 binding 15 and the pair geometry read from it, spec const 143 = 2). A slab without a mesh runs the
+# modules without the macro, which keep their bytes. Item sets as the shift correction's: none (3-D) and (a) (2-D),
+# with and without item (d) (force) and the near-wall lanes. No SHIFT_CORRECTION build with a mesh.
+MESH_SUFFIX = "_mesh"
+MESH_VARIANTS = (
+    *((wall_crossing_module_name("correction_density", items, lanes=lanes) + MESH_SUFFIX,
+       "correction_density_lean.comp",
+       ("WALL_CROSSING", *(LEAN_ITEM_MACROS[item] for item in items),
+        *(("WALL_CROSSING_NEAR_WALL_LANES",) if lanes else ()), "WALL_CROSSING_MESH"))
+      for items in ((), ("zero_z",)) for lanes in (False, True)),
+    *((wall_crossing_module_name("force", items, factored=factored, lanes=lanes) + MESH_SUFFIX,
+       "force_lean.comp",
+       ("WALL_CROSSING", *(LEAN_ITEM_MACROS[item] for item in items), *(("LEAN_FORCE_FACTORED",) if factored else ()),
+        *(("WALL_CROSSING_NEAR_WALL_LANES",) if lanes else ()), "WALL_CROSSING_MESH"))
+      for items in ((), ("zero_z",)) for factored in (False, True) for lanes in (False, True)),
+)
+
 # E39 B4: (output name, source, preprocessor macros): a source compiled a
 # second time with -D<macro> into spv/<output name>.comp.spv. The variant's code
 # sits in the source behind #ifdef, so the plain build of the source (no macro)
@@ -188,6 +207,8 @@ SHADER_VARIANTS = (
     *TIMELINE_VARIANTS,
     # general geometry round 3: numerics.shift_correction (SHIFT_CORRECTION_VARIANTS above)
     *SHIFT_CORRECTION_VARIANTS,
+    # general geometry phase 2 round 6: triangle meshes (MESH_VARIANTS above)
+    *MESH_VARIANTS,
 )
 
 

@@ -1642,6 +1642,12 @@ def write_phase2_round4(force: bool) -> None:
 # claude/general_geometry_phase2_report.md 第六轮 (triangle meshes, round 1) and claude/thesis_check_report.md 3.10:
 #   2.2  Taylor-Couette R1/h = 10 and 20 with phase 1's default walls at CFL 0.0375 (the same defrag interval in time
 #        as the CFL 0.075 cases: twice their cadence in steps, so the same end time and averaging window).
+#   3    triangle meshes (numerics.wall_crossing.geometry.mesh, utils/wall_mesh_v7.py). The mesh files (OBJ) are written
+#        into the case directories by experiment/wall_crossing/mesh_shapes.py.
+#        A layer (mesh.use texture: the analytic case's particles, the pair geometry from the mesh's texture):
+#          <analytic case>_sdf_level2 / _sdf_level3 (refine none / flagged), _sdf_all (every pair refined, the cost
+#          table), _sdf_level3_texel_half (texture_spacing 0.5);
+#        B layer (mesh.use region: everything from the mesh): <name>_mesh.
 # Every case of this round writes its lattice_fill keys out (no default rule), so the old-value writers of the earlier
 # rounds leave them alone.
 ROUND6_LABEL = "PHASE 2 ROUND 6 (claude/general_geometry_phase2_report.md, 第六轮)"
@@ -1656,6 +1662,192 @@ def write_phase2_round6(force: bool) -> None:
                       (f"  defrag_cadence: {cadence}\n", f"  defrag_cadence: {2 * cadence}\n")],
                      f"{ROUND6_LABEL}, thesis check 3.10: taylor_couette_2d_r{ratio}_fitted_flush_relax at CFL 0.0375 "
                      "(the defrag cadence doubled: the same interval in time).", force)
+    write_phase2_round6_meshes(force)
+
+
+ROUND6_CAVITY_2D = "cavity_2d_n250_rot30_walls_smooth_lid_layered_structured"
+ROUND6_CUBE_N50 = "cavity3d_n50_rot30_walls_layered_poisson_per_layer"
+ROUND6_CUBE_N100 = "cavity3d_n100_rot30_walls_layered_poisson"
+ROUND6_COUETTE_3D = "taylor_couette_3d_layered_poisson_per_layer"
+ROUND6_SPHERE = "hydrostatic_3d_sphere_layered_poisson_per_layer"
+ROUND6_COUETTE_RATIOS = (5, 10, 20)
+TORUS_MAJOR, TORUS_MINOR = 1.6, 0.4          # hydrostatic_3d_torus_mesh: R = 4 r, r = 5 h (h = 0.08, dx = 0.02)
+
+
+def couette_2d_case(ratio: int) -> str:
+    return f"taylor_couette_2d_r{ratio}_layered_structured_cfl0p075"
+
+
+def _mesh_block(files: list, use: str, refine: str | None = None, texture_spacing: float | None = None) -> str:
+    lines = ["      mesh:", "        files:"] + [f"          - {entry}" for entry in files]
+    if use != "region":
+        lines.append(f"        use: {use}")
+    if refine is not None:
+        lines.append(f"        refine: {refine}")
+    if texture_spacing is not None:
+        lines.append(f"        texture_spacing: {texture_spacing:g}")
+    return "\n".join(lines) + "\n"
+
+
+def mesh_case(source: str, name: str, files: list, writers: dict, comment: str, force: bool, use: str,
+              refine: str | None = None, texture_spacing: float | None = None, replacements: tuple = ()) -> None:
+    """cases/general_geometry/<name>: <source> with a geometry.mesh block. use texture: the block goes before the
+    primitives (which stay); use region: it replaces them. writers: file name -> a function returning (vertices,
+    elements, groups) for mesh_shapes.write_obj. The material library is pointed at the source's."""
+    from experiment.wall_crossing import mesh_shapes
+    directory = CASE_ROOT / name
+    dimension = 2 if "  dimension: 2\n" in (CASE_ROOT / source / "case.yaml").read_text(encoding="utf-8") else 3
+    if not (directory / "case.yaml").exists() or force:
+        text = without_round9((CASE_ROOT / source / "case.yaml").read_text(encoding="utf-8"))
+        start = text.index("      primitives:\n")
+        end = text.index("      bodies:\n")
+        block = _mesh_block(files, use, refine, texture_spacing)
+        text = text[:start] + block + (text[start:end] if use == "texture" else "") + text[end:]
+        for old, new in replacements:
+            if text.count(old) != 1:
+                raise ValueError(f"{source}: expected one {old!r}")
+            text = text.replace(old, new)
+        text = text.replace("material_library: materials.yaml", f"material_library: ../{source}/materials.yaml")
+        text = text.replace("schema_version: 2\n\n", f"schema_version: 2\n\n# {ROUND6_LABEL}: {comment}\n", 1)
+        directory.mkdir(parents=True, exist_ok=True)
+        (directory / "case.yaml").write_text(text, encoding="utf-8", newline="\n")
+        print(f"[general_geometry_cases] wrote {(directory / 'case.yaml').relative_to(REPOSITORY_ROOT)}")
+    for file_name, make in writers.items():
+        if not (directory / file_name).exists() or force:
+            vertices, elements, groups = make()
+            mesh_shapes.write_obj(directory / file_name, vertices, elements, groups, dimension)
+            print(f"[general_geometry_cases] wrote {(directory / file_name).relative_to(REPOSITORY_ROOT)} "
+                  f"({len(elements):,} elements)")
+
+
+def _cube_rotation() -> np.ndarray:
+    from experiment.v7.utils.wall_geometry_v7 import rotation_matrix
+    return rotation_matrix(30.0, (1.0 / math.sqrt(3.0),) * 3)
+
+
+def _cube_half_width(source: str) -> float:
+    """Half the side of a turned cube case: the distance of its first plane from the centre."""
+    import yaml
+    mapping = yaml.safe_load((CASE_ROOT / source / "case.yaml").read_text(encoding="utf-8"))
+    point = mapping["numerics"]["wall_crossing"]["geometry"]["primitives"][0]["point"]
+    return float(np.linalg.norm(point))
+
+
+def torus_text() -> str:
+    """hydrostatic_3d_torus_mesh: a torus (axis z, major radius 1.6, minor radius 0.4 = 5 h) full of fluid at rest,
+    gravity -y; the sphere case's numerics; the walls and the fluid from the mesh alone."""
+    text = without_round9((CASE_ROOT / "hydrostatic_3d_sphere" / "case.yaml").read_text(encoding="utf-8"))
+    start = text.index("      primitives:\n")
+    end = text.index("      bodies:\n")
+    text = text[:start] + _mesh_block(["{file: torus.obj}"], "region") + text[end:]
+    lines = [line for line in text.split("\n") if not any(line.startswith(f"        {key}: ") for key in FILL_KEYS)]
+    extent = [index for index, line in enumerate(lines) if line.startswith("        extent: ")]
+    if len(extent) != 1:
+        raise ValueError("hydrostatic_3d_sphere: expected one extent line")
+    reach = TORUS_MAJOR + TORUS_MINOR + 0.16
+    lines[extent[0]] = (f"        extent: {{lower: [{-reach:g}, {-reach:g}, {-(TORUS_MINOR + 0.16):g}], "
+                        f"upper: [{reach:g}, {reach:g}, {TORUS_MINOR + 0.16:g}]}}")
+    lines[extent[0] + 1:extent[0] + 1] = [f"        {key}: {PER_LAYER_KEYS[key]}" for key in FILL_KEYS
+                                         if key in PER_LAYER_KEYS]
+    text = "\n".join(lines)
+    comment_start = text.index("# ")
+    comment_end = text.index("\n\n", comment_start)
+    return (text[:comment_start]
+            + f"# {ROUND6_LABEL}, B2: a torus (axis z, major radius {TORUS_MAJOR:g}, minor radius {TORUS_MINOR:g} = 5 h)\n"
+              "# full of fluid at rest, gravity -y (|g| = 10), dx 0.02, h = 0.08 = 4 dx, c0 = 100, volume constraint on\n"
+              "# (hydrostatic_3d_sphere's numerics). The region is a triangle mesh (torus.obj, edges of about dx): the\n"
+              "# layered walls (poisson, per layer), the flush fluid and the signed-distance texture come from it."
+            + text[comment_end:])
+
+
+def write_phase2_round6_meshes(force: bool) -> None:
+    from experiment.wall_crossing import mesh_shapes
+    structured_cfl = ("PHASE 2 ROUND 6 (claude/general_geometry_phase2_report.md, 第六轮)")
+    # --- the analytic references the round adds
+    for ratio in (5, 20):
+        fill_variant(f"taylor_couette_2d_r{ratio}", f"taylor_couette_2d_r{ratio}_layered_structured", STRUCTURED_KEYS,
+                     "the layered walls (round corners) laid out by layer_seeding structured, flush and the fluid "
+                     "relaxation (the A layer's analytic reference)", force, round_label=structured_cfl)
+    for ratio in ROUND6_COUETTE_RATIOS:
+        text_variant(CASE_ROOT / f"taylor_couette_2d_r{ratio}_layered_structured", CASE_ROOT / couette_2d_case(ratio),
+                     [("  cfl: 0.15\n", "  cfl: 0.075\n")],
+                     f"{ROUND6_LABEL}, A2: taylor_couette_2d_r{ratio}_layered_structured at CFL 0.075 (the analytic "
+                     "pair geometry).", force)
+    fill_variant("hydrostatic_3d_sphere", ROUND6_SPHERE, PER_LAYER_KEYS,
+                 "the layered walls (round corners, poisson, per layer), flush and the fluid relaxation (G2's pairs)",
+                 force, round_label=structured_cfl)
+
+    # --- the mesh files' makers
+    def cavity_polyline():
+        return mesh_shapes.rotated_square_2d(1.004, 30.0)
+
+    def annulus(ratio: int):
+        return lambda: mesh_shapes.annulus_2d(0.5, 1.0, 0.5 / ratio / 5.0)
+
+    def cube(source: str):
+        half = _cube_half_width(source)
+        return lambda: mesh_shapes.box_3d((-half,) * 3, (half,) * 3, rotation=_cube_rotation(), groups={"y+": "lid"})
+
+    def annular_cylinder():
+        return mesh_shapes.annular_cylinder_3d(0.5, 1.0, -0.15, 0.15, 0.02)
+
+    lid = "{file: walls.obj, groups: {lid: 1}}"
+    inner = "{file: walls.obj, groups: {inner: 1}}"
+    levels = (("sdf_level2", "none", "level 2 for every pair (refine none)"),
+              ("sdf_level3", "flagged", "level 3 on the flagged walls' pairs (refine flagged, the default)"))
+    every = ("sdf_all", "all", "level 3 for every pair (refine all, DIAGNOSTIC: the cost's upper bound)")
+
+    # --- A layer: the analytic case's particles, the pair geometry from the mesh's texture
+    for suffix, refine, what in levels:
+        mesh_case(ROUND6_CAVITY_2D, f"{ROUND6_CAVITY_2D}_{suffix}", [lid], {"walls.obj": cavity_polyline},
+                  f"A1: {ROUND6_CAVITY_2D} with the pair geometry from the texture of the same square as a polyline "
+                  f"(mesh.use texture), {what}.", force, "texture", refine)
+        for ratio in ROUND6_COUETTE_RATIOS:
+            mesh_case(couette_2d_case(ratio), f"{couette_2d_case(ratio)}_{suffix}", [inner], {"walls.obj": annulus(ratio)},
+                      f"A2: {couette_2d_case(ratio)} with the pair geometry from the texture of the two circles as "
+                      f"polylines of segments about dx long (mesh.use texture), {what}.", force, "texture", refine)
+        mesh_case(ROUND6_CUBE_N50, f"{ROUND6_CUBE_N50}_{suffix}", [lid], {"walls.obj": cube(ROUND6_CUBE_N50)},
+                  f"A3: {ROUND6_CUBE_N50} with the pair geometry from the texture of the same cube as 12 triangles "
+                  f"(mesh.use texture), {what}.", force, "texture", refine)
+        mesh_case(ROUND6_SPHERE, f"{ROUND6_SPHERE}_{suffix}", ["{file: walls.obj}"],
+                  {"walls.obj": lambda: mesh_shapes.sphere_3d(0.5, 0.02)},
+                  f"G2: {ROUND6_SPHERE} with the pair geometry from the texture of the sphere as a mesh (edges <= dx; "
+                  f"mesh.use texture), {what}.", force, "texture", refine)
+    mesh_case(ROUND6_CAVITY_2D, f"{ROUND6_CAVITY_2D}_sdf_level3_texel_half", [lid], {"walls.obj": cavity_polyline},
+              f"A1: {ROUND6_CAVITY_2D}_sdf_level3 with a texel of dx / 2 (texture_spacing 0.5).", force, "texture",
+              "flagged", texture_spacing=0.5)
+    # --- the cost table: 3-D, the same particles, the four pair geometries
+    for suffix, refine, what in levels + (every,):
+        mesh_case(ROUND6_CUBE_N100, f"{ROUND6_CUBE_N100}_{suffix}", [lid], {"walls.obj": cube(ROUND6_CUBE_N100)},
+                  f"cost: {ROUND6_CUBE_N100} with the pair geometry from the texture (mesh.use texture), {what}.", force,
+                  "texture", refine)
+        mesh_case(ROUND6_COUETTE_3D, f"{ROUND6_COUETTE_3D}_{suffix}", [inner], {"walls.obj": annular_cylinder},
+                  f"cost: {ROUND6_COUETTE_3D} with the pair geometry from the texture of the cylinders and plates as "
+                  f"a mesh (mesh.use texture), {what}.", force, "texture", refine)
+
+    # --- B layer: the region from the mesh alone
+    mesh_case(ROUND6_CAVITY_2D, "cavity_2d_n250_rot30_walls_smooth_lid_mesh", [lid], {"walls.obj": cavity_polyline},
+              "B1: the turned 250^2 cavity (smooth lid) from a polyline alone (mesh.use region).", force, "region")
+    mesh_case(couette_2d_case(10), "taylor_couette_2d_r10_mesh", [inner], {"walls.obj": annulus(10)},
+              "B1: Taylor-Couette R1/h = 10 (CFL 0.075) from two polylines of segments about dx long alone.", force,
+              "region")
+    mesh_case("hydrostatic_2d_hexagon_layered_structured", "hydrostatic_2d_hexagon_mesh", ["{file: walls.obj}"],
+              {"walls.obj": lambda: mesh_shapes.regular_polygon_2d(6, 0.5)},
+              "B2: the regular hexagon at rest from a polyline alone.", force, "region")
+    mesh_case(ROUND6_CUBE_N50, "cavity3d_n50_rot30_walls_mesh", [lid], {"walls.obj": cube(ROUND6_CUBE_N50)},
+              "B1 and the two-card run: the turned N = 50 cube cavity from 12 triangles alone.", force, "region")
+    mesh_case(ROUND6_COUETTE_3D, "taylor_couette_3d_mesh", [inner], {"walls.obj": annular_cylinder},
+              "B1, B2: the 3-D Taylor-Couette with end plates from a mesh alone (edges about dx).", force, "region")
+    directory = CASE_ROOT / "hydrostatic_3d_torus_mesh"
+    if not (directory / "case.yaml").exists() or force:
+        directory.mkdir(parents=True, exist_ok=True)
+        (directory / "case.yaml").write_text(torus_text(), encoding="utf-8", newline="\n")
+        print(f"[general_geometry_cases] wrote {(directory / 'case.yaml').relative_to(REPOSITORY_ROOT)}")
+    if not (directory / "torus.obj").exists() or force:
+        vertices, elements, groups = mesh_shapes.torus_3d(TORUS_MAJOR, TORUS_MINOR, 0.02)
+        mesh_shapes.write_obj(directory / "torus.obj", vertices, elements, groups, 3)
+        print(f"[general_geometry_cases] wrote {(directory / 'torus.obj').relative_to(REPOSITORY_ROOT)} "
+              f"({len(elements):,} elements)")
 
 
 if __name__ == "__main__":

@@ -727,6 +727,13 @@ void process_particle(uint self_particle_id) {
     vec3 summed_wall_diffusion_vector = vec3(0.0);
     vec3 summed_wall_reflection_vector = vec3(0.0);
 #endif
+#ifdef WALL_CROSSING_MESH
+    // phase 2, round 6 (triangle meshes): sigma_i, one sample per near-wall particle and pass (level 1 of
+    // wall_boundary.glsl's mesh pair geometry; the wall pairs of both wall loops below read it)
+    if (WALL_CROSSING_MESH_GEOMETRY && WALL_CROSSING_WALL_SEGMENT_COMPILED && self_near_wall) {
+        wall_crossing_fluid_sigma = wall_crossing_signed_distance_sample(self_position);
+    }
+#endif
     if (WALL_CROSSING_WALL_SEGMENT_COMPILED && self_near_wall) {
         wall_crossing_wall_segment(self_particle_id, self_position, self_voxel_coord, self_velocity, self_density,
                                    self_params, diffusion_coefficient, density_gradient, correction_matrix,

@@ -406,6 +406,10 @@ def _build_general_wall_store(wall_geometry, positions, is_wall, material_group,
     hard conditions stop the load unless allowed) and the fluid volume against the region's (printed)."""
     from experiment.v7.utils.wall_geometry_v7 import length_scale, region_volume
     from experiment.v7.utils.wall_store_v7 import build_general_wall_source
+    if wall_geometry.mesh is not None:
+        # phase 2 round 6 (triangle meshes): the mesh's wall store and / or the signed-distance texture
+        return _build_mesh_wall_store(wall_geometry, positions, is_wall, material_group, materials,
+                                      material_name_to_group, h, dimension, settings, particle_radius, lattice_fill)
     by_primitive = None
     if lattice_fill is not None:
         by_primitive = {index: material_name_to_group[primitive.material]
@@ -438,6 +442,79 @@ def _build_general_wall_store(wall_geometry, positions, is_wall, material_group,
                                   "fallback_count": int(source.fallback.sum()), "walls": source.count})
     print(f"[case_loader_v7] general geometry: fluid volume N dx^D = {fluid_count:,} x {spacing:g}^{dimension} = "
           f"{fluid_volume:.10g} against the region's {volume:.10g} (+- {volume_error:.1g}, exact chords): "
+          f"{100.0 * (fluid_volume - volume) / volume:+.4f} %"
+          + ("; DIAGNOSTIC: the geometry check failed and was allowed" if check.errors else ""), flush=True)
+    return source
+
+
+def _build_mesh_wall_store(wall_geometry, positions, is_wall, material_group, materials, material_name_to_group,
+                           h, dimension, settings, particle_radius, lattice_fill):
+    """General geometry phase 2 round 6 (triangle meshes, utils/wall_mesh_v7.py). mesh.use region: the wall store of
+    the mesh's region (build_mesh_wall_source); mesh.use texture (DIAGNOSTIC): the primitives' wall store as without a
+    mesh. Both: the mesh's start-up check, the signed-distance grid (source.sdf) and every wall's layer and flag in
+    the records' plane-id bits; the checks printed, their errors stop the load unless allowed."""
+    from experiment.v7.utils import wall_mesh_v7
+    from experiment.v7.utils.wall_geometry_v7 import length_scale, region_volume, signed_distance
+    from experiment.v7.utils.wall_store_v7 import build_general_wall_source
+    spacing = 2.0 * float(particle_radius)
+    if lattice_fill is not None:
+        lower, upper = lattice_fill.extent_lower, lattice_fill.extent_upper
+    else:
+        lower = positions.min(axis=0).astype(np.float64)
+        upper = positions.max(axis=0).astype(np.float64)
+    scale = length_scale(wall_geometry, lower, upper)
+    mesh_rows, mesh_errors, mesh_warnings = wall_mesh_v7.mesh_check_rows(wall_geometry, h, spacing)
+    if mesh_errors:
+        # a broken mesh has no signed distance: stop before anything is built from it
+        raise ValueError("mesh check failed: " + "; ".join(mesh_errors))
+    if wall_geometry.mesh_region:
+        source, wall_depth = wall_mesh_v7.build_mesh_wall_source(
+            wall_geometry, positions[is_wall], material_group[is_wall], materials, positions[~is_wall], h, dimension,
+            spacing, settings.rule_set, lower, upper)
+        volume, method, relative_error = wall_mesh_v7.mesh_region_volume(wall_geometry, lower, upper, spacing, h)
+        volume_error = relative_error * abs(volume)
+    else:
+        by_primitive = None
+        if lattice_fill is not None:
+            by_primitive = {index: material_name_to_group[primitive.material]
+                            for index, primitive in enumerate(wall_geometry.primitives) if primitive.material}
+        source = build_general_wall_source(wall_geometry, positions[is_wall], material_group[is_wall], materials,
+                                           positions[~is_wall], h, dimension, rule_set=settings.rule_set, scale=scale,
+                                           wall_material_by_primitive=by_primitive,
+                                           walls_on_boundary=(lattice_fill is not None
+                                                              and lattice_fill.boundary_points == "wall"))
+        wall_depth = -signed_distance(wall_geometry, source.positions.astype(np.float64), reach=h, scale=scale)
+        volume, volume_error = region_volume(wall_geometry, lower, upper)
+        method = "exact chords"
+    statistics = wall_mesh_v7.attach_signed_distance(source, wall_geometry, positions[~is_wall], wall_depth, h, spacing)
+    curvature_row, curvature_errors, curvature_warnings = wall_mesh_v7.curvature_check(statistics, h)
+    check = source.geometry_check
+    check.rows = list(mesh_rows) + [curvature_row] + list(check.rows)
+    check.errors = list(check.errors) + curvature_errors
+    check.warnings = list(check.warnings) + mesh_warnings + curvature_warnings
+    print("[case_loader_v7] " + check.text().replace("\n", "\n[case_loader_v7] "), flush=True)
+    allowed = wall_geometry.allow_unresolved or os.environ.get(ALLOW_UNRESOLVED_ENVIRONMENT, "0") == "1"
+    if check.errors and not allowed:
+        raise ValueError("general geometry check failed (pass --allow-unresolved, or set "
+                         "numerics.wall_crossing.geometry.allow_unresolved, to run anyway): " + "; ".join(check.errors))
+    texels = statistics["texels"]
+    print(f"[case_loader_v7] mesh ({wall_geometry.mesh.use}): signed-distance texture {texels[0]} x {texels[1]} x "
+          f"{texels[2]} texels of {statistics['texel']:g} ({statistics['bytes'] / 2 ** 20:.2f} MiB, "
+          f"{statistics['seconds']:.1f} s), refine {statistics['refine']}; {statistics['layers']} wall layers; "
+          f"{statistics['flagged']:,} of {statistics['walls']:,} walls flagged "
+          f"({100.0 * statistics['flagged'] / max(statistics['walls'], 1):.1f} %: {statistics['flagged_by_feature']:,} "
+          f"within h of a feature edge, {statistics['flagged_by_curvature_only']:,} by curvature alone, R < "
+          f"{wall_geometry.mesh.flag_radius:g} h); a wall is at most {statistics['off_layer_maximum']:.2e} dx off its "
+          f"layer", flush=True)
+    fluid_count = int((~is_wall).sum())
+    fluid_volume = fluid_count * spacing ** int(dimension)
+    LAST_GENERAL_GEOMETRY.clear()
+    LAST_GENERAL_GEOMETRY.update({"check": check, "fluid_volume": fluid_volume, "fluid_count": fluid_count,
+                                  "region_volume": volume, "region_volume_error": volume_error, "scale": scale,
+                                  "fallback_count": int(source.fallback.sum()), "walls": source.count,
+                                  "mesh": statistics})
+    print(f"[case_loader_v7] general geometry: fluid volume N dx^D = {fluid_count:,} x {spacing:g}^{dimension} = "
+          f"{fluid_volume:.10g} against the region's {volume:.10g} (+- {volume_error:.1g}, {method}): "
           f"{100.0 * (fluid_volume - volume) / volume:+.4f} %"
           + ("; DIAGNOSTIC: the geometry check failed and was allowed" if check.errors else ""), flush=True)
     return source
@@ -547,7 +624,7 @@ def load_case_v7(case_yaml_path: str | pathlib.Path) -> CaseV7:
             raise ValueError("numerics.wall_boundary crossing needs numerics.use_kcg_correction true: the wall "
                              "neighbours' values are continued with the one-sided gradient A_f^-1 g_f and the "
                              "pressure term is (A_f^-1 - L_i) g_f, both defined through the correction matrix")
-        numerics.wall_crossing = parse_wall_crossing_settings(nm, dimension=dimension)
+        numerics.wall_crossing = parse_wall_crossing_settings(nm, dimension=dimension, base_directory=case_dir)
     elif "wall_crossing" in nm:
         print(f"[case_loader_v7] {case_path.parent.name}: numerics.wall_crossing is ignored "
               f"(numerics.wall_boundary is {numerics.wall_boundary}, not crossing)", flush=True)
@@ -643,6 +720,14 @@ def load_case_v7(case_yaml_path: str | pathlib.Path) -> CaseV7:
         print(f"[case_loader_v7] {fill_defaults.text()}", flush=True)
         if fill_defaults.warning:
             print(f"[case_loader_v7] {fill_defaults.warning}", flush=True)
+        # phase 2 round 6, 2.1: a reminder with 3-D lattice walls (a plane holding exactly one lattice axis)
+        from experiment.v7.utils.wall_geometry_v7 import lattice_wall_reminder
+        reminder = lattice_wall_reminder(wall_geometry, fill_defaults)
+        if reminder:
+            print(f"[case_loader_v7] {reminder}", flush=True)
+        if wall_geometry.mesh_region and fill_defaults.layered:
+            print("[case_loader_v7] a mesh's region: " + ", ".join(f"{key} {value}" for key, value
+                                                                   in fill_defaults.layered.items()), flush=True)
         filled = fill_lattice(wall_geometry, fill_spacing, h, lattice_fill.extent_lower, lattice_fill.extent_upper)
         LAST_LATTICE_FILL.clear()
         LAST_LATTICE_FILL.update({"empty_count": filled.empty_count, "empty_positions": filled.empty_positions,

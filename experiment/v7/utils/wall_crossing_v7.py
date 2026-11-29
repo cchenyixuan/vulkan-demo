@@ -180,7 +180,8 @@ def box_pair_geometry(fluid_positions: np.ndarray, wall_positions: np.ndarray, b
     return normal, depth_ratio, 2.0 * outside
 
 
-def parse_wall_crossing_settings(numerics_mapping: dict, dimension: Optional[int] = None) -> WallCrossingSettings:
+def parse_wall_crossing_settings(numerics_mapping: dict, dimension: Optional[int] = None,
+                                 base_directory=None) -> WallCrossingSettings:
     """numerics.wall_crossing of case.yaml (optional mapping; every key optional):
         distance_floor_factor: <float > 0>                 (default 0.25)
         box: {lower: [x, y, z], upper: [x, y, z]}          (default: from the fluid particles)
@@ -250,7 +251,8 @@ def parse_wall_crossing_settings(numerics_mapping: dict, dimension: Optional[int
         if dimension is None:
             raise ValueError("numerics.wall_crossing.geometry: the parser needs the case's dimension")
         from experiment.v7.utils.wall_geometry_v7 import parse_wall_geometry
-        geometry = parse_wall_geometry(general_geometry_mapping, int(dimension))
+        # base_directory: the case's directory, for the files of geometry.mesh (phase 2 round 6)
+        geometry = parse_wall_geometry(general_geometry_mapping, int(dimension), base_directory)
     return WallCrossingSettings(distance_floor_factor=distance_floor_factor, box_lower=box_lower,
                                 box_upper=box_upper, box_from_case=box is not None, rule_set=rule_set,
                                 split_dispatch=split_dispatch, split_dispatch_explicit=split_dispatch_explicit,

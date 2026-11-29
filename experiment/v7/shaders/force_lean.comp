@@ -514,6 +514,13 @@ void process_particle(uint self_particle_id) {
     fluid_pressure_gradient_sum = lanes_sum(fluid_pressure_gradient_sum);
 #endif
     if (self_wall_segment) {
+#ifdef WALL_CROSSING_MESH
+        // phase 2, round 6 (triangle meshes): sigma_i, one sample per near-wall particle and pass (level 1 of
+        // wall_boundary.glsl's mesh pair geometry)
+        if (WALL_CROSSING_MESH_GEOMETRY) {
+            wall_crossing_fluid_sigma = wall_crossing_signed_distance_sample(self_position);
+        }
+#endif
         vec4 fluid_inverse_diagonal_and_xy = wall_crossing_fluid_inverse[self_particle_id * 2u];
         vec4 fluid_inverse_xz_and_yz       = wall_crossing_fluid_inverse[self_particle_id * 2u + 1u];
         vec3 one_sided_pressure_gradient = vec3(0.0);

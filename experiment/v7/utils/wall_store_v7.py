@@ -102,6 +102,10 @@ class WallSource:
     nearest_points: Optional[np.ndarray] = None
     fallback: Optional[np.ndarray] = None
     geometry_check: Optional[object] = None
+    # general geometry phase 2 round 6 (triangle meshes, utils/wall_mesh_v7.py): the signed-distance grid the pair
+    # geometry is read from (SignedDistanceGrid) or None; with one, plane_ids holds every wall's layer k (bits 0-3)
+    # and flag (bit 4) instead of primitive ids
+    sdf: Optional[object] = None
 
     @property
     def count(self) -> int:

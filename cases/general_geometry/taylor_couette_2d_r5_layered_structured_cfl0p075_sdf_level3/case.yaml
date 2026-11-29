@@ -1,0 +1,78 @@
+schema_version: 2
+
+# PHASE 2 ROUND 6 (claude/general_geometry_phase2_report.md, 第六轮): A2: taylor_couette_2d_r5_layered_structured_cfl0p075 with the pair geometry from the texture of the two circles as polylines of segments about dx long (mesh.use texture), level 3 on the flagged walls' pairs (refine flagged, the default).
+# PHASE 2 ROUND 6 (claude/general_geometry_phase2_report.md, 第六轮), A2: taylor_couette_2d_r5_layered_structured at CFL 0.075 (the analytic pair geometry).
+# PHASE 2 ROUND 6 (claude/general_geometry_phase2_report.md, 第六轮): taylor_couette_2d_r5 with the layered walls (round corners) laid out by layer_seeding structured, flush and the fluid relaxation (the A layer's analytic reference).
+# GENERAL GEOMETRY (claude/general_geometry_report.md 4.5): 2-D Taylor-Couette flow, R1 = 0.5,
+# R2 = 1, the inner cylinder at Omega1 = 2 (Omega1 R1 = 1), the outer at rest,
+# Re = Omega1 R1 (R2 - R1) / nu = 20, R1 / h = 5 (h = 0.1 = 5 dx, dx = 0.02), c0 = 20
+# (Mach 0.05), volume constraint on. Analytic: v_theta = Omega1 R1^2 / (R2^2 - R1^2) (R2^2 / r - r), dp/dr = rho v_theta^2 / r.
+
+time:
+  total: null
+  max_steps: null
+  output_cadence: null
+
+physics:
+  dimension: 2
+  h: 0.100000
+  particle_radius: 0.010000
+  lattice: grid
+  calibrate_volume: true
+  speed_of_sound: 20
+  power: 7
+  cfl: 0.075
+  gravity: [0.0, 0.0, 0.0]
+
+numerics:
+  use_density_diffusion: true
+  delta_coefficient: 0.1
+  use_kcg_correction: true
+  regularization:
+    xi: 0.001
+    det_threshold: 1.0e-4
+    frobenius_max: 10.0
+  epsilon_squared_factor: 0.0025
+  use_pst: true
+  pst_main: 0.1
+  pst_anti: 0.0005
+  defrag_enabled: true
+  defrag_cadence: 250
+  wall_boundary: crossing
+  volume_constraint:
+    enabled: true
+  wall_crossing:
+    geometry:
+      mesh:
+        files:
+          - {file: walls.obj, groups: {inner: 1}}
+        use: texture
+        refine: flagged
+      primitives:
+        - {type: circle, name: inner, centre: [0.0, 0.0], radius: 0.5, fluid: outside, body: 1}
+        - {type: circle, name: outer, centre: [0.0, 0.0], radius: 1, fluid: inside}
+      bodies:
+        - {name: fixed, velocity: [0.0, 0.0]}
+        - {name: inner cylinder, velocity: [0.0, 0.0], angular_velocity: [0.0, 0.0, 2], centre: [0.0, 0.0]}
+      lattice_fill:
+        fluid_material: couette_fluid
+        wall_material: couette_wall
+        origin: [0.01, 0.01]
+        rotation_degrees: 0.0
+        extent: {lower: [-1.1400000000000001, -1.1400000000000001], upper: [1.1400000000000001, 1.1400000000000001]}
+        wall_layout: layered
+        layer_corner: round
+        layer_seeding: structured
+        fluid_fill: flush
+        fluid_relax: on
+
+capacities:
+  pool_size: auto
+  max_per_voxel: 96
+  max_incoming: 16
+  workgroup: 128
+
+material_library: ../taylor_couette_2d_r5/materials.yaml
+
+geometry:
+  particles: []

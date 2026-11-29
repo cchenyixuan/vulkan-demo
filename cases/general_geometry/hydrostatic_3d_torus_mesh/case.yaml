@@ -1,0 +1,71 @@
+schema_version: 2
+
+# PHASE 2 ROUND 6 (claude/general_geometry_phase2_report.md, 第六轮), B2: a torus (axis z, major radius 1.6, minor radius 0.4 = 5 h)
+# full of fluid at rest, gravity -y (|g| = 10), dx 0.02, h = 0.08 = 4 dx, c0 = 100, volume constraint on
+# (hydrostatic_3d_sphere's numerics). The region is a triangle mesh (torus.obj, edges of about dx): the
+# layered walls (poisson, per layer), the flush fluid and the signed-distance texture come from it.
+
+time:
+  total: null
+  max_steps: null
+  output_cadence: null
+
+physics:
+  dimension: 3
+  h: 0.080000
+  particle_radius: 0.010000
+  lattice: grid
+  calibrate_volume: true
+  speed_of_sound: 100
+  power: 7
+  cfl: 0.15
+  gravity: [0.0, -10, 0.0]
+
+numerics:
+  use_density_diffusion: true
+  delta_coefficient: 0.1
+  use_kcg_correction: true
+  regularization:
+    xi: 0.001
+    det_threshold: 1.0e-4
+    frobenius_max: 10.0
+  epsilon_squared_factor: 0.0025
+  use_pst: true
+  pst_main: 0.1
+  pst_anti: 0.0005
+  defrag_enabled: true
+  defrag_cadence: 1000
+  defrag_order: prefix
+  wall_boundary: crossing
+  volume_constraint:
+    enabled: true
+  wall_crossing:
+    geometry:
+      mesh:
+        files:
+          - {file: torus.obj}
+      bodies:
+        - {name: fixed, velocity: [0.0, 0.0, 0.0]}
+      lattice_fill:
+        fluid_material: stick_water
+        wall_material: stick_wall
+        origin: [0.0, 0.0, 0.0]
+        rotation_degrees: 0.0
+        extent: {lower: [-2.16, -2.16, -0.56], upper: [2.16, 2.16, 0.56]}
+        wall_layout: layered
+        layer_corner: round
+        layer_seeding: poisson
+        layer_relaxation: per_layer
+        fluid_fill: flush
+        fluid_relax: on
+
+capacities:
+  pool_size: auto
+  max_per_voxel: 128
+  max_incoming: 32
+  workgroup: 128
+
+material_library: ../../../materials/standard.yaml
+
+geometry:
+  particles: []

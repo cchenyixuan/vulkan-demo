@@ -193,6 +193,17 @@ def _guard(geometry, positions: np.ndarray, floor: float, dimension: int) -> tup
                 positions[:, 2] = 0.0
             pushes += int(low.sum())
             moved = True
+        if getattr(geometry, "mesh_region", False):
+            # phase 2, round 6: the mesh's part of the boundary (its signed distance and gradient)
+            from experiment.v7.utils.wall_mesh_v7 import mesh_signed_distance_and_gradient
+            sigma, normal = mesh_signed_distance_and_gradient(geometry, positions)
+            low = sigma < floor
+            if low.any():
+                positions[low] += (floor - sigma[low])[:, None] * normal[low]
+                if dimension == 2:
+                    positions[:, 2] = 0.0
+                pushes += int(low.sum())
+                moved = True
         if not moved:
             break
     return positions, pushes

@@ -232,7 +232,15 @@ const bool WALL_CROSSING_WALL_RATE_AFTER_STORE = WALL_CROSSING_WALL_RATE_LOOP ==
 // points a junction wall's primitive ids at copies that carry the record's body); a_w of the record's body at
 // x_j = r_j - (r_j - r_j') / 2.
 layout(constant_id = 143) const uint WALL_CROSSING_GEOMETRY = 0u;
+#ifdef WALL_CROSSING_MESH
+// phase 2, round 6 (triangle meshes; the WALL_CROSSING_MESH builds, <module>_mesh): 143 = 2 = the general geometry with
+// the pair geometry taken from the signed-distance texture (wall_crossing_mesh_pair_geometry below); everything else
+// of the general geometry (a_w at x_j, the gradient guard, the profiled bodies) stays as with 143 = 1
+const bool WALL_CROSSING_GENERAL_GEOMETRY = (WALL_CROSSING_GEOMETRY >= 1u);
+const bool WALL_CROSSING_MESH_GEOMETRY    = (WALL_CROSSING_GEOMETRY == 2u);
+#else
 const bool WALL_CROSSING_GENERAL_GEOMETRY = (WALL_CROSSING_GEOMETRY == 1u);
+#endif
 // spec const 144 (general geometry only): the gradient guard. Between the segments the fused pass estimates the
 // condition of the fluid-only matrix, ||A_f||_F ||A_f^-1||_F over the active block (after the regularisation); above
 // this limit it takes G = G_p = 0 as on a fallback of the inversion. 0 = off. The estimate is stored in the z of A_f^-1's
@@ -474,6 +482,94 @@ void wall_crossing_general_pair_geometry(vec3 fluid_position, vec3 wall_position
     }
 }
 
+#ifdef WALL_CROSSING_MESH
+// ---- phase 2, round 6: the pair geometry from a signed-distance texture (triangle meshes) ----
+// claude/general_geometry_phase2_report.md 第六轮; the host side is utils/wall_mesh_v7.py. Only in the WALL_CROSSING_MESH
+// builds (<module>_mesh): a slab without a mesh runs the modules without the macro, whose bytes are the ones they were.
+//   set 1 binding 15: sigma on a regular grid (R32_SFLOAT, a 3-D image; one slice in 2-D), linear filter, clamped at
+//       the edge. sigma = the signed distance to the wall, > 0 in the fluid.
+//   155-157: the position that maps to the texture coordinate 0 (the first grid point less half a texel);
+//   158-160: 1 / (grid points x texel spacing) per axis; 161: dx, the wall layers' spacing.
+//   A wall record's 18 plane-id bits hold: bits 0-3 its layer k (it lies at the depth (k + 1/2) dx behind the wall, so
+//   sigma_j = -(k + 1/2) dx without a sample), bit 4 its flag (within h of a feature edge, or where the wall's radius
+//   of curvature is below R_flag).
+// Three levels (i the fluid particle, j the wall particle, s the crossing's place on i -> j, 0 at i):
+//   1. sigma_i: one sample per near-wall fluid particle and pass (wall_crossing_fluid_sigma, set by the pass before its
+//      wall segment);
+//   2. every pair: s0 = sigma_i / (sigma_i - sigma_j), so phi = sigma_i and d = -sigma_j (exact on one plane);
+//   3. a pair whose wall is flagged (154 = 1, the default; 2 = every pair, DIAGNOSTIC; 0 = none): one more sample
+//      sigma_0 at x_0 = r_i + s0 (r_j - r_i) and one step of regula falsi,
+//          sigma_0 > 0:  s1 = s0 + (1 - s0) sigma_0 / (sigma_0 - sigma_j)
+//          else:         s1 = s0 sigma_i / (sigma_i - sigma_0),
+//      then phi = s1 (sigma_i - sigma_j), d = (1 - s1) (sigma_i - sigma_j).
+//   A fluid particle already in the solid (sigma_i <= 0): phi = sigma_i, d = -sigma_j, no third level (the analytic
+//   path's guard: the coefficient 1 + d / floor).
+// The coefficient is 1 + d / max(phi, floor) as everywhere; v_w of the record's body at x_c = r_i + s (r_j - r_i); the
+// normal n_c (read only by a rule set whose normal and tangential kinds differ) is the wall's normal at the wall
+// particle's nearest point, -(r_j - r_j') / |r_j - r_j'|, not the normal at x_c.
+layout(set = 1, binding = 15) uniform sampler3D wall_crossing_signed_distance;
+layout(constant_id = 154) const uint  WALL_CROSSING_SDF_REFINE = 1u;
+layout(constant_id = 155) const float WALL_CROSSING_SDF_ORIGIN_X = 0.0;
+layout(constant_id = 156) const float WALL_CROSSING_SDF_ORIGIN_Y = 0.0;
+layout(constant_id = 157) const float WALL_CROSSING_SDF_ORIGIN_Z = 0.0;
+layout(constant_id = 158) const float WALL_CROSSING_SDF_SCALE_X = 1.0;
+layout(constant_id = 159) const float WALL_CROSSING_SDF_SCALE_Y = 1.0;
+layout(constant_id = 160) const float WALL_CROSSING_SDF_SCALE_Z = 1.0;
+layout(constant_id = 161) const float WALL_CROSSING_SDF_LAYER_SPACING = 0.0;
+const uint WALL_CROSSING_SDF_REFINE_NONE    = 0u;
+const uint WALL_CROSSING_SDF_REFINE_FLAGGED = 1u;
+const uint WALL_CROSSING_SDF_REFINE_ALL     = 2u;
+const uint WALL_CROSSING_SDF_LAYER_MASK = 15u;
+const uint WALL_CROSSING_SDF_FLAG_BIT   = 16u;
+
+// sigma_i of the particle this invocation works on (level 1)
+float wall_crossing_fluid_sigma = 0.0;
+
+float wall_crossing_signed_distance_sample(vec3 position) {
+    vec3 coordinate = (position - vec3(WALL_CROSSING_SDF_ORIGIN_X, WALL_CROSSING_SDF_ORIGIN_Y,
+                                       WALL_CROSSING_SDF_ORIGIN_Z))
+                    * vec3(WALL_CROSSING_SDF_SCALE_X, WALL_CROSSING_SDF_SCALE_Y, WALL_CROSSING_SDF_SCALE_Z);
+    if (DIMENSION == 2u) coordinate.z = 0.5;
+    return textureLod(wall_crossing_signed_distance, coordinate, 0.0).r;
+}
+
+void wall_crossing_mesh_pair_geometry(vec3 fluid_position, vec3 wall_position, uint wall_identity,
+                                      vec3 mirror_displacement,
+                                      out vec3 crossed_wall_normal, out float depth_ratio,
+                                      out vec3 wall_velocity_point, out uint wall_velocity_body) {
+    float fluid_sigma = wall_crossing_fluid_sigma;
+    float wall_sigma  = -(float(wall_identity & WALL_CROSSING_SDF_LAYER_MASK) + 0.5) * WALL_CROSSING_SDF_LAYER_SPACING;
+    vec3  segment     = wall_position - fluid_position;                 // r_j - r_i
+    float span        = fluid_sigma - wall_sigma;
+    float phi         = fluid_sigma;                                    // level 2
+    float depth       = -wall_sigma;
+    float crossing    = clamp(fluid_sigma / max(span, 1e-30), 0.0, 1.0);        // s0 (0 for a particle in the solid)
+    bool  refine = (WALL_CROSSING_SDF_REFINE == WALL_CROSSING_SDF_REFINE_ALL)
+                || (WALL_CROSSING_SDF_REFINE == WALL_CROSSING_SDF_REFINE_FLAGGED
+                    && (wall_identity & WALL_CROSSING_SDF_FLAG_BIT) != 0u);
+    if (refine && fluid_sigma > 0.0) {                                  // level 3
+        float middle_sigma = wall_crossing_signed_distance_sample(fluid_position + crossing * segment);
+        if (middle_sigma > 0.0) {
+            crossing += (1.0 - crossing) * middle_sigma / (middle_sigma - wall_sigma);
+        } else {
+            crossing *= fluid_sigma / (fluid_sigma - middle_sigma);
+        }
+        phi   = crossing * span;
+        depth = (1.0 - crossing) * span;
+    }
+    wall_velocity_point = fluid_position + crossing * segment;         // x_c
+    depth_ratio         = depth / max(phi, WALL_CROSSING_DISTANCE_FLOOR);
+    wall_velocity_body  = wall_crossing_body_id(wall_identity);
+    crossed_wall_normal = -mirror_displacement * inversesqrt(max(dot(mirror_displacement, mirror_displacement), 1e-30));
+    if (WALL_CROSSING_COUNT_PAIRS) {
+        atomicAdd(wall_crossing_pair_counter_words[3], 1u);
+        if (phi < 0.0) atomicAdd(wall_crossing_pair_counter_words[0], 1u);
+        if (phi < WALL_CROSSING_DISTANCE_FLOOR) atomicAdd(wall_crossing_pair_counter_words[1], 1u);
+        atomicMax(wall_crossing_pair_counter_words[2], floatBitsToUint(1.0 + depth_ratio));
+    }
+}
+#endif  // WALL_CROSSING_MESH
+
 // where a wall's acceleration a_w is taken: the box, the wall particle; the general geometry, its nearest boundary
 // point x_j = r_j - (r_j - r_j') / 2 (for a fallback wall, r_j' = x_j: the midpoint of r_j and x_j)
 vec3 wall_crossing_acceleration_point(vec3 wall_position, vec3 mirror_displacement) {
@@ -525,6 +621,20 @@ void wall_crossing_pair_geometry(vec3 fluid_position, vec3 wall_position, uint w
                                  out vec3 crossed_wall_normal, out float depth_ratio, inout vec3 mirror_displacement,
                                  out vec3 wall_velocity_point, out uint wall_velocity_body) {
     uint plane_ids = wall_crossing_plane_ids(wall_identity);
+#ifdef WALL_CROSSING_MESH
+    if (WALL_CROSSING_MESH_GEOMETRY) {
+        // phase 2, round 6: the pair geometry from the signed-distance texture (the plane-id bits hold k and the flag)
+        vec3 mesh_fluid_position = fluid_position;
+        vec3 mesh_wall_position  = wall_position;
+        if (DIMENSION == 2u) {
+            mesh_fluid_position.z = 0.0;
+            mesh_wall_position.z  = 0.0;
+        }
+        wall_crossing_mesh_pair_geometry(mesh_fluid_position, mesh_wall_position, wall_identity, mirror_displacement,
+                                         crossed_wall_normal, depth_ratio, wall_velocity_point, wall_velocity_body);
+        return;
+    }
+#endif
     if (WALL_CROSSING_GENERAL_GEOMETRY) {
         wall_crossing_general_pair_geometry(fluid_position, wall_position, plane_ids, crossed_wall_normal, depth_ratio,
                                             wall_velocity_point, wall_velocity_body);

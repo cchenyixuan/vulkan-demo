@@ -475,6 +475,137 @@ SUPPORT_2D, SPACING_2D = 0.02, 0.004
 SURFACE_Y = -0.004      # the initial free surface: the top row of domain_half.obj
 
 
+# ------------------------------------------------------------------------------------------------ 3.10 step size
+# Phase 2 round 6, 2.2: is the Taylor-Couette v_theta error a function of the time step alone? The five combinations of
+# 3.6 and the new CFL 0.0375 runs (the remote, logs/geometry_p2/round6/remote/couette).
+ROUND6_COUETTE = REPOSITORY_ROOT / "logs" / "geometry_p2" / "round6" / "remote" / "couette"
+STEP_SIZE_GROUPS = {   # (R1/h, CFL): (runs, new in round 6)
+    (10, "0.15"): (COUETTE_CFL015[10], False),
+    (10, "0.075"): (COUETTE_CFL0075[10], False),
+    (10, "0.0375"): ([(ROUND6_COUETTE, f"r10_cfl0p0375_r{run}") for run in (1, 2, 3)], True),
+    (20, "0.15"): (COUETTE_CFL015[20], False),
+    (20, "0.075"): (COUETTE_CFL0075[20], False),
+    (20, "0.0375"): ([(ROUND6_COUETTE, "r20_cfl0p0375_r1")], True),
+    (40, "0.075"): (COUETTE_CFL0075[40], False),
+}
+STEP_SIZE_LINE = (7.8, 4.2)          # the brief's line through the five old points: e = (7.8 - 4.2 dt / dt0) x 1e-4
+STEP_SIZE_PREDICTIONS = {(10, "0.0375"): "6.3–6.7", (20, "0.0375"): "约 7.3"}
+STEP_SIZE_COLOURS = {10: "#1f3b73", 20: "#e76f51", 40: "#b08900"}
+
+
+def step_size(arguments) -> int:
+    """3.10 (phase 2 round 6, 2.2): every combination's error, actual time step, signed mean error in the inner /
+    middle / outer third of the gap, and the trend of the per-sample error over t = 30-40; the figure e against
+    dt / dt0."""
+    lines = ["| R₁/h | CFL | Δt | Δt/Δt₀ | 次数 | v_θ 误差 e × 10⁴（均值 ± 标准差；各次） | 带符号的平均误差 ⟨v_θ − v_θ 解析⟩ / 解析值均方根："
+             "内三分之一 | 中间三分之一 | 外三分之一 | t = 30–40 逐样本误差的走向（× 10⁴ 每单位时间；有逐样本记录的运行） | 直线的预言 × 10⁴ |",
+             "|---|---|---|---|---|---|---|---|---|---|---|"]
+    record, points = {}, []
+    reference_step = None
+    for (ratio, cfl), (runs, new) in STEP_SIZE_GROUPS.items():
+        entries = couette_group(runs)
+        if not entries:
+            lines.append(f"| {ratio} | {cfl} | | | 0 | 没跑完 | | | | | |")
+            continue
+        if reference_step is None:
+            reference_step = entries[0]["timestep"]          # R1/h = 10, CFL 0.15
+        step_ratio = entries[0]["timestep"] / reference_step
+        velocity = np.array([entry["velocity"] for entry in entries])
+        thirds = []
+        for entry in entries:
+            radius = (np.asarray(entry["error_profile"]["r"]) - 0.5) / 0.5
+            error = np.asarray(entry["error_profile"]["error"])
+            thirds.append([float(error[(radius >= low) & (radius < high)].mean())
+                           for low, high in ((0.0, 1.0 / 3.0), (1.0 / 3.0, 2.0 / 3.0), (2.0 / 3.0, 1.01))])
+        thirds = np.asarray(thirds)
+        slopes = []
+        for entry in entries:
+            if entry["sample_curve"]:
+                times, values = np.asarray(entry["sample_curve"]).T
+                window = (times >= 30.0) & (times <= 40.2)
+                slopes.append(float(np.polyfit(times[window], 1e4 * values[window], 1)[0]))
+        source = ""
+        if not slopes and (cfl, ratio) in CURVE_RUNS:
+            # the group's own runs carry no per-sample error (rounds 8-9): the separate run of the same case that does
+            extra = couette_entry(CURVES, CURVE_RUNS[(cfl, ratio)])
+            if extra and extra["sample_curve"]:
+                times, values = np.asarray(extra["sample_curve"]).T
+                window = (times >= 30.0) & (times <= 40.2)
+                slopes.append(float(np.polyfit(times[window], 1e4 * values[window], 1)[0]))
+                source = "，单独重跑的那一次"
+        trend = "—"
+        if slopes:
+            mean_slope = float(np.mean(slopes))
+            trend = (f"{'升' if mean_slope > 0 else '降'} {mean_slope:+.3f}（{len(slopes)} 次："
+                     + "、".join(f"{slope:+.3f}" for slope in slopes) + source + "）")
+        predicted = STEP_SIZE_LINE[0] - STEP_SIZE_LINE[1] * step_ratio
+        record[f"{ratio}|{cfl}"] = {"timestep": entries[0]["timestep"], "step_ratio": step_ratio,
+                                    "velocity": velocity.tolist(), "thirds": thirds.tolist(), "slopes": slopes,
+                                    "new": new, "line": predicted}
+        points.append((ratio, cfl, step_ratio, velocity, new))
+        label = f"**{cfl}（新）**" if new else cfl
+        lines.append(f"| {ratio} | {label} | {entries[0]['timestep']:.4g} | {step_ratio:.4g} | {len(entries)} | "
+                     f"{mean_std(1e4 * velocity)}（" + "、".join(f"{1e4 * value:.2f}" for value in velocity) + "） | "
+                     + " | ".join(f"{mean_std(100 * thirds[:, column])} %" for column in range(3))
+                     + f" | {trend} | {predicted:.2f}"
+                     + (f"（任务书的预言 {STEP_SIZE_PREDICTIONS[(ratio, cfl)]}）" if (ratio, cfl) in STEP_SIZE_PREDICTIONS
+                        else "") + " |")
+    # pairs of combinations with the same time step
+    pairs = [("10|0.075", "20|0.15"), ("10|0.0375", "20|0.075"), ("20|0.0375", "40|0.075")]
+    pair_lines = ["", "| 步长相同的两个组合 | Δt/Δt₀ | e × 10⁴（前者） | e × 10⁴（后者） | 后者 ÷ 前者 |", "|---|---|---|---|---|"]
+    for first, second in pairs:
+        if first in record and second in record:
+            a, b = np.array(record[first]["velocity"]), np.array(record[second]["velocity"])
+            pair_lines.append(f"| R₁/h = {first.replace('|', '，CFL ')} 与 R₁/h = {second.replace('|', '，CFL ')} | "
+                              f"{record[first]['step_ratio']:.4g} | {mean_std(1e4 * a)} | {mean_std(1e4 * b)} | "
+                              f"{b.mean() / a.mean():.2f} |")
+    write_table("step_size.md", lines + pair_lines + [
+        "", "贴体 + 补洞 + `flush` + 松弛，c0 = 20，Re 20，到 t = 40、平均 35–40。Δt₀ = R₁/h = 10、CFL 0.15 的步长。"
+            "e = 对粒子半径上解析值的相对 L2。带符号的平均误差 = 各箱 (v_θ 均值 − 解析值均值) / 解析值的均方根，"
+            "按 (r − R₁)/(R₂ − R₁) 分三段取箱的平均（多次运行：均值 ± 标准差）。走向 = t = 30–40 的逐样本误差的线性拟合斜率，"
+            "只有记了逐样本误差的运行有（CFL 0.15 和 0.075 各级的本机那一次，CFL 0.0375 的全部）。"
+            f"直线 = 任务书的 e ≈ ({STEP_SIZE_LINE[0]} − {STEP_SIZE_LINE[1]}·Δt/Δt₀) × 10⁻⁴。"])
+    save("step_size.json", record)
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    set_font(plt)
+    figure_, axis = plt.subplots(figsize=(6.4, 4.2))
+    ratios = np.linspace(0.1, 1.05, 50)
+    axis.plot(ratios, STEP_SIZE_LINE[0] - STEP_SIZE_LINE[1] * ratios, color="#888888", linewidth=1.0, linestyle=":",
+              label="e × 10⁴ = 7.8 − 4.2 Δt/Δt0（五个旧点的直线）", zorder=1)
+    rows = []
+    for ratio, cfl, step_ratio, velocity, new in points:
+        colour = STEP_SIZE_COLOURS[ratio]
+        axis.scatter(np.full(velocity.size, step_ratio), 1e4 * velocity, s=16, facecolors="none" if new else colour,
+                     edgecolors=colour, linewidths=1.0, zorder=3)
+        axis.errorbar(step_ratio, 1e4 * velocity.mean(), yerr=1e4 * velocity.std(ddof=1) if velocity.size > 1 else None,
+                      fmt="s" if new else "o", color=colour, markersize=7, markerfacecolor="white" if new else colour,
+                      capsize=3, linewidth=1.0, zorder=4)
+        axis.annotate(f"R1/h {ratio}\nCFL {cfl}", (step_ratio, 1e4 * velocity.mean()), textcoords="offset points",
+                      xytext=(7, 4), fontsize=7, color="#333333")
+        for value in velocity:
+            rows.append(f"{ratio},{cfl},{step_ratio:.6f},{value:.8e},{int(new)}")
+    for ratio, colour in STEP_SIZE_COLOURS.items():
+        axis.plot([], [], "o", color=colour, label=f"R1/h = {ratio}")
+    axis.plot([], [], "s", color="#333333", markerfacecolor="white", label="本轮新跑（CFL 0.0375）")
+    axis.set_xscale("log", base=2)
+    axis.set_xticks([0.125, 0.25, 0.5, 1.0])
+    axis.set_xticklabels(["1/8", "1/4", "1/2", "1"])
+    axis.set_xlabel("Δt / Δt0（Δt0：R1/h = 10、CFL 0.15）")
+    axis.set_ylabel("v_θ 误差 e × 10⁴（均值 ± 标准差，小点是各次）")
+    axis.set_ylim(bottom=0.0)
+    axis.grid(color="#e6e6e6", linewidth=0.5)
+    axis.legend(fontsize=7, frameon=False, loc="lower left")
+    figure_.tight_layout()
+    FIGURES.mkdir(parents=True, exist_ok=True)
+    figure_.savefig(FIGURES / "step_size.png", dpi=160)
+    (FIGURES / "step_size.csv").write_text("ratio,cfl,step_over_reference,velocity_error,new\n" + "\n".join(rows) + "\n",
+                                           encoding="utf-8", newline="\n")
+    print(f"wrote {FIGURES / 'step_size.png'}", flush=True)
+    return 0
+
+
 # ------------------------------------------------------------------------------------------------ 3.7 table
 def stability_table(arguments) -> int:
     trials = [json.loads(line) for line in (BISECT / "trials.jsonl").read_text(encoding="utf-8").splitlines()] \
@@ -688,7 +819,8 @@ def pst_table(arguments) -> int:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
-    for name in ("couette-window", "couette-cfl", "hydrostatic", "free-surface", "stability", "timing"):
+    for name in ("couette-window", "couette-cfl", "hydrostatic", "free-surface", "stability", "timing",
+                 "step-size"):
         commands.add_parser(name)
     commands.add_parser("pst").add_argument("--cut", type=float, default=100.0,
                                             help="cut every run at this time; the last 20 time units are averaged")
@@ -708,7 +840,7 @@ def main() -> int:
     arguments = parser.parse_args()
     return {"bisect": bisect, "trial": trial, "couette-window": couette_window, "couette-cfl": couette_cfl,
             "hydrostatic": hydrostatic_table, "free-surface": free_surface, "stability": stability_table,
-            "timing": timing_table, "pst": pst_table}[arguments.command](arguments)
+            "timing": timing_table, "pst": pst_table, "step-size": step_size}[arguments.command](arguments)
 
 
 if __name__ == "__main__":

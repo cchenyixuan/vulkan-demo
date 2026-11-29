@@ -208,6 +208,11 @@ _WALL_CROSSING_PRUNE = os.environ.get("V7_WALL_CROSSING_PRUNE", "1") != "0"
 # (unit tests, spec const 151): the correction takes the displacement the host wrote to the shift buffer.
 SHIFT_CORRECTION_MODES = ("off", "directional", "gradient")
 _SHIFT_CORRECTION_SUFFIX = "_shift_correction"
+# general geometry phase 2 round 6 (triangle meshes): the WALL_CROSSING_MESH builds (compile_shaders_v7
+# MESH_VARIANTS), the modules of a crossing slab whose wall source carries a signed-distance grid
+_MESH_SUFFIX = "_mesh"
+SIGNED_DISTANCE_BINDING = 15            # set 1: the signed-distance texture (wall_boundary.glsl)
+SIGNED_DISTANCE_REFINE_NAMES = ("none (level 2 only)", "flagged walls", "every pair (DIAGNOSTIC)")
 _SHIFT_CORRECTION_PRESCRIBED = os.environ.get("V7_SHIFT_CORRECTION_PRESCRIBED", "0") == "1"
 _WALL_CROSSING_NEAR_WALL_LANES_SETTING = os.environ.get("V7_WALL_CROSSING_NEAR_WALL_LANES", "auto")
 if _WALL_CROSSING_NEAR_WALL_LANES_SETTING == "auto":
@@ -1057,6 +1062,8 @@ class SphSimulatorV7:
         self.buffers = self._allocate_buffers()
         self.scratch_buffers = self._allocate_scratch_buffers()
         self.staging_buffers = self._allocate_staging_buffers()
+        # general geometry phase 2 round 6: the signed-distance image of a slab with a mesh (None otherwise)
+        self._signed_distance_image = self._create_signed_distance_image()
 
         # Descriptors
         self.descriptor_layouts = self._build_descriptor_layouts()
@@ -1183,6 +1190,15 @@ class SphSimulatorV7:
         """case.yaml numerics.wall_boundary == crossing (the crossing-fraction walls, shaders/wall_boundary.glsl).
         Read from the case, as _wall_adami."""
         return self.case.numerics.wall_boundary == "crossing"
+
+    @property
+    def _wall_crossing_sdf(self):
+        """General geometry phase 2 round 6 (triangle meshes): the signed-distance grid of the case's wall source
+        (utils/wall_mesh_v7.SignedDistanceGrid) or None. With one the slab runs the WALL_CROSSING_MESH builds, spec
+        const 143 = 2, and holds the grid as a 3-D image at set 1 binding 15. Read from the case, as _wall_adami."""
+        if not self._wall_crossing:
+            return None
+        return getattr(getattr(self.case, "wall_source", None), "sdf", None)
 
     @property
     def _shift_correction_mode(self) -> int:
@@ -1405,6 +1421,14 @@ class SphSimulatorV7:
             vkDestroyBuffer(device, buf.handle, None)
             vkFreeMemory(device, buf.memory, None)
         self.buffers = {}
+
+        signed_distance_image = self.__dict__.get("_signed_distance_image")
+        if signed_distance_image is not None:
+            vkDestroySampler(device, signed_distance_image["sampler"], None)
+            vkDestroyImageView(device, signed_distance_image["view"], None)
+            vkDestroyImage(device, signed_distance_image["image"], None)
+            vkFreeMemory(device, signed_distance_image["memory"], None)
+            self._signed_distance_image = None
 
         self._destroyed = True
 
@@ -2326,6 +2350,14 @@ class SphSimulatorV7:
                 )
                 for spec in specs_in_set
             ]
+            if set_index == 1 and self._wall_crossing_sdf is not None:
+                # phase 2 round 6: the signed-distance texture (wall_boundary.glsl, the WALL_CROSSING_MESH section)
+                bindings.append(VkDescriptorSetLayoutBinding(
+                    binding=SIGNED_DISTANCE_BINDING,
+                    descriptorType=VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+                    descriptorCount=1,
+                    stageFlags=VK_SHADER_STAGE_COMPUTE_BIT,
+                ))
             ci = VkDescriptorSetLayoutCreateInfo(
                 bindingCount=len(bindings),
                 pBindings=bindings if bindings else None,
@@ -2337,8 +2369,11 @@ class SphSimulatorV7:
         n_buffers = len(self._buffer_specs)
         pool_size = VkDescriptorPoolSize(
             type=VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, descriptorCount=n_buffers)
+        pool_sizes = [pool_size]
+        if self._wall_crossing_sdf is not None:
+            pool_sizes.append(VkDescriptorPoolSize(type=VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, descriptorCount=1))
         ci = VkDescriptorPoolCreateInfo(
-            maxSets=4, poolSizeCount=1, pPoolSizes=[pool_size])
+            maxSets=4, poolSizeCount=len(pool_sizes), pPoolSizes=pool_sizes)
         return vkCreateDescriptorPool(self.ctx.device, ci, None)
 
     def _allocate_descriptor_sets(self) -> list:
@@ -2365,7 +2400,106 @@ class SphSimulatorV7:
                 descriptorType=VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
                 pBufferInfo=[buf_info],
             ))
+        if self._signed_distance_image is not None:
+            image_info = VkDescriptorImageInfo(
+                sampler=self._signed_distance_image["sampler"],
+                imageView=self._signed_distance_image["view"],
+                imageLayout=VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+            )
+            writes.append(VkWriteDescriptorSet(
+                dstSet=self.descriptor_sets[1],
+                dstBinding=SIGNED_DISTANCE_BINDING,
+                dstArrayElement=0,
+                descriptorCount=1,
+                descriptorType=VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+                pImageInfo=[image_info],
+            ))
         vkUpdateDescriptorSets(self.ctx.device, len(writes), writes, 0, None)
+
+    def _create_signed_distance_image(self):
+        """General geometry phase 2 round 6 (triangle meshes): the wall source's signed-distance grid as a 3-D
+        R32_SFLOAT image (one slice in 2-D) with a linear, clamp-to-edge sampler, uploaded once; None on a slab
+        without one. Every slab of a chain holds the whole grid (a copy per card)."""
+        sdf = self._wall_crossing_sdf
+        if sdf is None:
+            return None
+        device = self.ctx.device
+        values = np.ascontiguousarray(sdf.values, dtype=np.float32)        # (nz, ny, nx)
+        depth, height, width = (int(count) for count in values.shape)
+        properties = vkGetPhysicalDeviceFormatProperties(self.ctx.physical_device, VK_FORMAT_R32_SFLOAT)
+        if not properties.optimalTilingFeatures & VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT:
+            raise ValueError("the signed-distance texture needs linear filtering of VK_FORMAT_R32_SFLOAT, which this "
+                             "device does not offer")
+        image = vkCreateImage(device, VkImageCreateInfo(
+            imageType=VK_IMAGE_TYPE_3D, format=VK_FORMAT_R32_SFLOAT,
+            extent=VkExtent3D(width=width, height=height, depth=depth), mipLevels=1, arrayLayers=1,
+            samples=VK_SAMPLE_COUNT_1_BIT, tiling=VK_IMAGE_TILING_OPTIMAL,
+            usage=VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
+            sharingMode=VK_SHARING_MODE_EXCLUSIVE, initialLayout=VK_IMAGE_LAYOUT_UNDEFINED), None)
+        requirements = vkGetImageMemoryRequirements(device, image)
+        memory = vkAllocateMemory(device, VkMemoryAllocateInfo(
+            allocationSize=requirements.size,
+            memoryTypeIndex=self.ctx.find_memory_type(requirements.memoryTypeBits,
+                                                      VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, 0)), None)
+        vkBindImageMemory(device, image, memory, 0)
+        payload = values.tobytes()
+        staging = self._allocate_buffer(
+            size=len(payload), usage=VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+            required_properties=VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT)
+        whole = VkImageSubresourceRange(aspectMask=VK_IMAGE_ASPECT_COLOR_BIT, baseMipLevel=0, levelCount=1,
+                                        baseArrayLayer=0, layerCount=1)
+        try:
+            mapped = vkMapMemory(device, staging.memory, 0, len(payload), 0)
+            np.frombuffer(mapped, dtype=np.uint8, count=len(payload))[:] = np.frombuffer(payload, dtype=np.uint8)
+            vkUnmapMemory(device, staging.memory)
+            cmd = self._allocate_oneshot_cmd()
+            vkBeginCommandBuffer(cmd, VkCommandBufferBeginInfo(flags=VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT))
+            vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0,
+                                 0, None, 0, None, 1, [VkImageMemoryBarrier(
+                                     srcAccessMask=0, dstAccessMask=VK_ACCESS_TRANSFER_WRITE_BIT,
+                                     oldLayout=VK_IMAGE_LAYOUT_UNDEFINED,
+                                     newLayout=VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                                     srcQueueFamilyIndex=VK_QUEUE_FAMILY_IGNORED,
+                                     dstQueueFamilyIndex=VK_QUEUE_FAMILY_IGNORED, image=image,
+                                     subresourceRange=whole)])
+            vkCmdCopyBufferToImage(cmd, staging.handle, image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, [
+                VkBufferImageCopy(bufferOffset=0, bufferRowLength=0, bufferImageHeight=0,
+                                  imageSubresource=VkImageSubresourceLayers(
+                                      aspectMask=VK_IMAGE_ASPECT_COLOR_BIT, mipLevel=0, baseArrayLayer=0,
+                                      layerCount=1),
+                                  imageOffset=VkOffset3D(x=0, y=0, z=0),
+                                  imageExtent=VkExtent3D(width=width, height=height, depth=depth))])
+            vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0,
+                                 0, None, 0, None, 1, [VkImageMemoryBarrier(
+                                     srcAccessMask=VK_ACCESS_TRANSFER_WRITE_BIT,
+                                     dstAccessMask=VK_ACCESS_SHADER_READ_BIT,
+                                     oldLayout=VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                                     newLayout=VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                                     srcQueueFamilyIndex=VK_QUEUE_FAMILY_IGNORED,
+                                     dstQueueFamilyIndex=VK_QUEUE_FAMILY_IGNORED, image=image,
+                                     subresourceRange=whole)])
+            vkEndCommandBuffer(cmd)
+            self.ctx.submit_and_wait(cmd)
+            vkFreeCommandBuffers(device, self.ctx.command_pool, 1, [cmd])
+        finally:
+            vkDestroyBuffer(device, staging.handle, None)
+            vkFreeMemory(device, staging.memory, None)
+        view = vkCreateImageView(device, VkImageViewCreateInfo(
+            image=image, viewType=VK_IMAGE_VIEW_TYPE_3D, format=VK_FORMAT_R32_SFLOAT,
+            components=VkComponentMapping(r=VK_COMPONENT_SWIZZLE_IDENTITY, g=VK_COMPONENT_SWIZZLE_IDENTITY,
+                                          b=VK_COMPONENT_SWIZZLE_IDENTITY, a=VK_COMPONENT_SWIZZLE_IDENTITY),
+            subresourceRange=whole), None)
+        sampler = vkCreateSampler(device, VkSamplerCreateInfo(
+            magFilter=VK_FILTER_LINEAR, minFilter=VK_FILTER_LINEAR, mipmapMode=VK_SAMPLER_MIPMAP_MODE_NEAREST,
+            addressModeU=VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, addressModeV=VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,
+            addressModeW=VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, mipLodBias=0.0, anisotropyEnable=VK_FALSE,
+            maxAnisotropy=1.0, compareEnable=VK_FALSE, compareOp=VK_COMPARE_OP_ALWAYS, minLod=0.0, maxLod=0.0,
+            borderColor=VK_BORDER_COLOR_FLOAT_TRANSPARENT_BLACK, unnormalizedCoordinates=VK_FALSE), None)
+        print(f"[SimV7] signed-distance texture: {width} x {height} x {depth} texels of {sdf.spacing:g} (R32_SFLOAT, "
+              f"{len(payload) / 2 ** 20:.2f} MiB; device memory {requirements.size / 2 ** 20:.2f} MiB), linear filter, "
+              f"refine {SIGNED_DISTANCE_REFINE_NAMES[int(sdf.refine)]}", flush=True)
+        return {"image": image, "memory": memory, "view": view, "sampler": sampler, "bytes": int(requirements.size),
+                "texels": (width, height, depth)}
 
     # ========================================================================
     # Section 4: Pipelines
@@ -2517,13 +2651,26 @@ class SphSimulatorV7:
                 # round 2 (report, round 2 section 2): 145 = the fused pass's pair counters (diagnostic,
                 # V7_WALL_CROSSING_PAIR_COUNTERS=0 turns them off)
                 wall_crossing_entries += [(145, 'I', 1 if _WALL_CROSSING_PAIR_COUNTERS else 0)]
+                sdf = self._wall_crossing_sdf
+                if sdf is not None:
+                    # phase 2 round 6 (triangle meshes): 143 = 2, the pair geometry from the signed-distance texture
+                    # (wall_boundary.glsl, the WALL_CROSSING_MESH section): 154 the third level (0 none, 1 flagged
+                    # walls, 2 every pair), 155-157 the position of texture coordinate 0, 158-160 1 / (texels x texel
+                    # spacing), 161 dx. The primitive table is not read (146, 147, 149 stay at their defaults).
+                    origin, scale = sdf.shader_origin_and_scale()
+                    wall_crossing_entries = [entry for entry in wall_crossing_entries if entry[0] != 143]
+                    wall_crossing_entries += [(143, 'I', 2), (154, 'I', int(sdf.refine)),
+                                              (155, 'f', float(origin[0])), (156, 'f', float(origin[1])),
+                                              (157, 'f', float(origin[2])), (158, 'f', float(scale[0])),
+                                              (159, 'f', float(scale[1])), (160, 'f', float(scale[2])),
+                                              (161, 'f', float(sdf.layer_spacing))]
                 # round 2 section 6: 146 the primitive kinds present, 147 the most primitives of a wall record
-                if _WALL_CROSSING_PRUNE:
+                if _WALL_CROSSING_PRUNE and sdf is None:
                     kinds, per_wall = self._wall_crossing_geometry_usage()
                     wall_crossing_entries += [(146, 'I', kinds), (147, 'I', per_wall)]
                 # 149: 2 x the primitive table's rows, the table in shared memory (round 2 section 6;
                 # V7_WALL_CROSSING_PRIMITIVE_CACHE=0 keeps every read in the storage buffer)
-                if os.environ.get("V7_WALL_CROSSING_PRIMITIVE_CACHE", "1") != "0":
+                if os.environ.get("V7_WALL_CROSSING_PRIMITIVE_CACHE", "1") != "0" and sdf is None:
                     wall_crossing_entries += [(149, 'I', 2 * int(self.case.wall_source.planes.shape[0]))]
                 # 148: v_w of the crossed primitive's body only with junction_rule crossed (round 2 section 4)
                 wall_crossing_entries += [(148, 'I', 1 if getattr(settings.geometry, "junction_rule", "stationary")
@@ -2695,6 +2842,10 @@ class SphSimulatorV7:
         # dimension's default (after the store was +4.6 % at 250^2 but -5.7 % at 1000^2)
         settings = self.case.numerics.wall_crossing
         if getattr(settings, "general_geometry", False):
+            if self._wall_crossing_sdf is not None:
+                # phase 2 round 6: the texture pair geometry is light (one division, at most one sample), so the
+                # dimension's default (measured, 3-D N = 50 cube: combined 460 steps/s, after the store 410)
+                return WALL_CROSSING_WALL_RATE_LOOP_BY_DIMENSION[int(self.case.physics.dimension)]
             kinds, _ = self._wall_crossing_geometry_usage()
             if kinds & 0b110:
                 return "after_store"
@@ -2727,8 +2878,22 @@ class SphSimulatorV7:
         timeline = "_timeline" if _DISPATCH_TIMELINE else ""   # DIAGNOSTIC V7_DISPATCH_TIMELINE
         # round 3: the SHIFT_CORRECTION builds with numerics.shift_correction on
         timeline += _SHIFT_CORRECTION_SUFFIX if self._shift_correction_mode else ""
+        timeline += self._mesh_module_suffix()                 # phase 2 round 6: the WALL_CROSSING_MESH builds
         return (_wall_crossing_lean_name("correction_density", items) + timeline,
                 _wall_crossing_lean_name("force", items) + timeline)
+
+    def _mesh_module_suffix(self) -> str:
+        """Phase 2 round 6: "_mesh" on a slab with a signed-distance grid (the WALL_CROSSING_MESH builds exist for the
+        default items only, as the shift correction's; not with it, nor with a debug / diagnostic build)."""
+        if self._wall_crossing_sdf is None:
+            return ""
+        unsupported = [item for item in self._wall_crossing_items() if item != "zero_z"]
+        if (_WALL_CROSSING_OLD_BUILD or _DISPATCH_TIMELINE or unsupported or self._shift_correction_mode
+                or _WALL_CROSSING_DIFFUSION_SUMMED or _WALL_CROSSING_REVERTED):
+            raise ValueError("a mesh geometry (signed-distance texture): no WALL_CROSSING_MESH build for the debug / "
+                             "diagnostic builds, numerics.shift_correction or the items "
+                             f"{unsupported} (compile_shaders_v7.MESH_VARIANTS)")
+        return _MESH_SUFFIX
 
     def _check_shift_correction_builds(self) -> None:
         """Round 3: the SHIFT_CORRECTION builds exist for the default items only (none, (a); (d); the lanes); the
@@ -2753,6 +2918,7 @@ class SphSimulatorV7:
         lanes = self._near_wall_lanes() > 1 and lanes_allowed
         timeline = "_timeline" if _DISPATCH_TIMELINE else ""   # DIAGNOSTIC V7_DISPATCH_TIMELINE
         timeline += _SHIFT_CORRECTION_SUFFIX if self._shift_correction_mode else ""   # round 3
+        timeline += self._mesh_module_suffix()                 # phase 2 round 6
         force = (_wall_crossing_lean_name("force", items, factored=_WALL_CROSSING_FORCE_FACTORED, lanes=lanes)
                  + timeline)
         return _wall_crossing_lean_name("correction_density", items, lanes=lanes) + timeline, force
