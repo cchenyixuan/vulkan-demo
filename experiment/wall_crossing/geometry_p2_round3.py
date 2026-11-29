@@ -487,6 +487,90 @@ def full(arguments) -> int:
     return 0
 
 
+def seeds(arguments) -> int:
+    """The pick's seed: every layer's count against its analytic length (the circle: 2 pi (R + d); the hexagon:
+    perimeter + 2 pi d) for the generator's seed and three others (the picked seeds; the relaxation keeps the counts)."""
+    from experiment.wall_crossing import general_geometry_round6 as round6
+    from experiment.v7.utils.wall_geometry_v7 import lattice_points, length_scale, rotation_matrix, signed_distance
+    from experiment.v7.utils.wall_layers_v7 import POISSON_SEED, AnalyticRegion, layer_depths, poisson_seeds
+    lines = ["| 几何 | 种子 | 各层点数对解析长度 / Δx 的偏差 | 最大 \\|偏差\\| |", "|---|---|---|---|"]
+    record = {}
+    for case, label in (("hydrostatic_2d_circle", "圆（R = 0.5）"), ("hydrostatic_2d_hexagon", "正六边形（边长 0.5）")):
+        geometry, support, spacing, dimension = round6.load_geometry(case)
+        fill = geometry.lattice_fill
+        lower, upper = np.asarray(fill.extent_lower), np.asarray(fill.extent_upper)
+        rotation = rotation_matrix(fill.rotation_degrees, fill.rotation_axis)
+        points = lattice_points(spacing, fill.origin, rotation, lower, upper, dimension)
+        region = AnalyticRegion(geometry, lower, upper, support, spacing)
+        sigma = signed_distance(geometry, points, reach=support, scale=length_scale(geometry, lower, upper))
+        depths = layer_depths(spacing, support)
+        expected = (2 * np.pi * (0.5 + depths) if case.endswith("circle") else 6 * 0.5 + 2 * np.pi * depths) / spacing
+        for seed in (POISSON_SEED, 1, 2, 3):
+            _, layers, _ = poisson_seeds(region, points, sigma, rotation, "round", seed=seed)
+            deviation = np.bincount(layers, minlength=depths.size) / expected - 1.0
+            record[f"{case}|{seed}"] = deviation.tolist()
+            lines.append(f"| {label} | {seed}{'（生成器用的）' if seed == POISSON_SEED else ''} | "
+                         + "、".join(f"{100 * value:+.2f} %" for value in deviation)
+                         + f" | {100 * np.abs(deviation).max():.2f} % |")
+    write_table("seed_spread.md", lines + ["", "只换挑点的种子（抖动和顺序），其余同生成器；各层从最里（第 0 层）到最深（第 4 层）。"])
+    save("seed_spread.json", record)
+    return 0
+
+
+# ------------------------------------------------------------------------------------------------ 4.3 regression
+def regression(arguments) -> int:
+    """4.3 items 1-4 from logs/geometry_p2/round3/regression (regression.sh, states.sh)."""
+    from experiment.wall_crossing.general_geometry_regression import PHASE2_ROUND3_STATES
+    out = ROUND / "regression"
+    lines = ["| 项 | 内容 | 结果 | 判读 |", "|---|---|---|---|"]
+    ok = True
+    spirv = json.loads((out / "spirv.json").read_text(encoding="utf-8")) if (out / "spirv.json").exists() else None
+    if spirv:
+        same = spirv["changed"] == 0 and spirv["new"] == 0 and spirv["gone"] == 0
+        ok &= same
+        lines.append(f"| 1 | SPIR-V 对 db7eaf3 | 相同 {spirv['identical']}（simple / adami 的 {spirv['identical_non_crossing']} 个在内），"
+                     f"改 {spirv['changed']}、新 {spirv['new']}、少 {spirv['gone']} | " + ("过" if same else "**没过**") + " |")
+    archive_base, archive_new = out / "dumps_base.npz", out / "dumps_new.npz"
+    if archive_base.exists() and archive_new.exists():
+        base, new = np.load(archive_base), np.load(archive_new)
+        cases = {key.split("|")[0] for key in base.files}
+        different = [key for key in base.files if key not in new.files or base[key].dtype != new[key].dtype
+                     or base[key].shape != new[key].shape or base[key].tobytes() != new[key].tobytes()]
+        extra = sorted(set(new.files) - set(base.files))
+        passed = not different and not extra
+        ok &= passed
+        lines.append(f"| 2 | 以前各轮的点阵填充算例 {len(cases)} 个（第二轮的 144 个 + 第二轮新加的 8 个），基准与 ad25711 各加载一次 | "
+                     f"{len(base.files):,} 个数组，逐字节相同 {len(base.files) - len(different):,}，不同 {len(different)}"
+                     + (f"：{', '.join(different[:6])}" if different else "") + " | " + ("过" if passed else "**没过**") + " |")
+    frozen = json.loads((out / "frozen.json").read_text(encoding="utf-8")) if (out / "frozen.json").exists() else None
+    if frozen:
+        rows = {label: sum(field["rows"] for comparison in entry.values() for field in comparison.values())
+                for label, entry in frozen.items()}
+        passed = all(value == 0 for value in rows.values())
+        ok &= passed
+        lines.append("| 3 | 旧写法盒子的冻结状态（基准两次、本轮两次、基准对本轮，五个场） | "
+                     + "；".join(f"{label}：不同的行 {value}" for label, value in rows.items()) + " | "
+                     + ("过" if passed else "**没过**") + " |")
+    results = []
+    for label, case, _ in PHASE2_ROUND3_STATES:
+        path = out / f"coverage_{label}.out"
+        text = path.read_text(encoding="utf-8", errors="replace") if path.exists() else ""
+        rows = [line for line in text.splitlines() if line.startswith("| |")]
+        written = next((line for line in text.splitlines() if "基准" in line), "")
+        passed = (len(rows) == 3 and all(" 0, 0, 0 |" in row for row in rows[:2])
+                  and all(row.rstrip().endswith("逐位相同 |") for row in rows))
+        results.append((label, case, passed, bool(text), written))
+    covered = all(passed for _, _, passed, _, _ in results)
+    ok &= covered
+    lines.append(f"| 4 | 本轮新算例的覆盖检查 {len(results)} 个（拆分、只近墙各 3 次不漏行且逐位相同；整个冻结评估 2 次逐位相同） | "
+                 f"{sum(passed for _, _, passed, _, _ in results)} 个过"
+                 + ("" if covered else "；没过 / 没跑：" + "、".join(label for label, _, passed, _, _ in results if not passed))
+                 + " | " + ("过" if covered else "**没过**") + " |")
+    write_table("regression.md", lines + ["", "覆盖检查各算例：" + "；".join(
+        f"`{case}` {'过' if passed else ('**没过**' if present else '没跑')}" for _, case, passed, present, _ in results)])
+    return 0 if ok else 1
+
+
 # ------------------------------------------------------------------------------------------------ figure
 FIGURE_HALF_LENGTH = 12.0     # dx: the window along the wall, each side of its centre
 
@@ -578,11 +662,11 @@ def main() -> int:
     generation_parser = commands.add_parser("generation")
     generation_parser.add_argument("--cases", nargs="*", default=None)
     generation_parser.add_argument("--cached", action="store_true", help="skip the cases with a record")
-    for name in ("generation-table", "full", "figure"):
+    for name in ("generation-table", "full", "figure", "seeds", "regression"):
         commands.add_parser(name)
     arguments = parser.parse_args()
     return {"calibrate": calibrate, "generation": generation, "generation-table": generation_table,
-            "full": full, "figure": figure}[arguments.command](arguments)
+            "full": full, "figure": figure, "seeds": seeds, "regression": regression}[arguments.command](arguments)
 
 
 if __name__ == "__main__":
