@@ -359,6 +359,7 @@ def main() -> int:
     write_phase2_round2(force)
     write_phase2_round3(force)
     write_phase2_round4(force)
+    write_phase2_round4_old_values(force)
     return 0
 
 
@@ -1307,7 +1308,8 @@ ROUND3_LABEL = "PHASE 2 ROUND 3 (claude/general_geometry_phase2_report.md, 第�
 # (it did once for the first, on a second run of this script: phase 2 round 3 found it); phase 2 round 4 found the
 # same for round 3's new 45-degree geometries (committed without the keys: the default rule's walls), added here
 LATER_DEFAULT_CASES = ("hydrostatic_2d_triangle_default", "cavity_2d_n250_rot45_walls",
-                       "cavity_2d_n250_rot45_walls_smooth_lid", "cavity3d_n50_rot45_walls")
+                       "cavity_2d_n250_rot45_walls_smooth_lid", "cavity3d_n50_rot45_walls",
+                       "taylor_couette_3d_default_rule6")      # the last: phase 2 round 4's rule 6
 PHASE2_ROUND3_GENERATION = (   # 4.1: every geometry of round 2's re-judging and the two 45-degree ones
     "cavity_2d_n250_box_lattice", "cavity_2d_n250_rot30_walls", "cavity_2d_n250_rot45_walls", "hydrostatic_2d_hexagon",
     "hydrostatic_2d_triangle", "hydrostatic_2d_circle", "taylor_couette_2d_r10", "taylor_couette_2d_r20",
@@ -1376,6 +1378,69 @@ PHASE2_ROUND4_3D = ("cavity3d_n50_rot30_walls", "cavity3d_n50_rot45_walls", "tay
 STRUCTURED_KEYS = {"wall_layout": "layered", "layer_corner": "round", "layer_seeding": "structured",
                    "fluid_fill": "flush", "fluid_relax": "on"}
 PER_LAYER_KEYS = dict(POISSON_KEYS, layer_relaxation="per_layer")
+
+
+# Section 5 (defaults): 3-D passed 4.2, so in 3-D an unwritten layer_seeding is poisson and an unwritten
+# layer_relaxation per_layer (with poisson), and the default rule's new rule 6 gives the 3-D class "other" the layered
+# walls (wall_geometry_v7). The cases of rounds 1-3 that these change get the old values written out (as round 9 did,
+# write_phase2_round4_old_values, last): the 3-D layered cases without layer_seeding (lattice) or, with poisson,
+# without layer_relaxation (joint), and taylor_couette_3d_default (rule 3's lattice, standoff, off). A new case relies
+# on rule 6 on purpose.
+ROUND4_COMMENT_START = "# PHASE 2 ROUND 4 (claude/general_geometry_phase2_report.md, 第四轮): written out from the old defaults: "
+ROUND4_COMMENT_END = "# (the round-4 defaults leave this case as it was).\n"
+ROUND4_RULE6_CASE = ("taylor_couette_3d", "taylor_couette_3d_default_rule6",
+                     "rule 6 since phase 2 round 4 (3-D, closed and full, of the class other: the cylinders meet the end "
+                     "plates)")
+ROUND4_OLD_RULE_CASES = ("taylor_couette_3d_default",)     # rule 3 before round 4, rule 6 now
+
+
+def round4_old_values(name: str) -> list:
+    """cases/general_geometry/<name>: the round-4 defaults' old values written out where they would change it."""
+    path = CASE_ROOT / name / "case.yaml"
+    text = path.read_text(encoding="utf-8")
+    if "      lattice_fill:\n" not in text or ROUND4_COMMENT_START in text or "  dimension: 3\n" not in text:
+        return []
+    lines = text.split("\n")
+
+    def index_of(key: str):
+        found = [index for index, line in enumerate(lines) if line.startswith(f"        {key}: ")]
+        return found[0] if len(found) == 1 else None
+
+    added = []
+    if name in ROUND4_OLD_RULE_CASES:
+        anchor = index_of("extent")
+        for offset, (key, value) in enumerate((("wall_layout", "lattice"), ("fluid_fill", "standoff"),
+                                               ("fluid_relax", "off"))):
+            if index_of(key) is not None:
+                raise ValueError(f"{path}: writes {key}")
+            lines.insert(anchor + 1 + offset, f"        {key}: {value}")
+            added.append(f"{key} {value}")
+    elif index_of("wall_layout") is not None and lines[index_of("wall_layout")].endswith(": layered"):
+        if index_of("layer_seeding") is None:
+            anchor = index_of("layer_corner") if index_of("layer_corner") is not None else index_of("wall_layout")
+            lines.insert(anchor + 1, "        layer_seeding: lattice")
+            added.append("layer_seeding lattice")
+        elif lines[index_of("layer_seeding")].endswith(": poisson") and index_of("layer_relaxation") is None:
+            lines.insert(index_of("layer_seeding") + 1, "        layer_relaxation: joint")
+            added.append("layer_relaxation joint")
+    if not added:
+        return []
+    text = "\n".join(lines)
+    if text.count("schema_version: 2\n\n") != 1:
+        raise ValueError(f"{path}: expected 'schema_version: 2' and a blank line")
+    text = text.replace("schema_version: 2\n\n", "schema_version: 2\n\n" + ROUND4_COMMENT_START + ", ".join(added)
+                        + ";\n" + ROUND4_COMMENT_END, 1)
+    path.write_text(text, encoding="utf-8", newline="\n")
+    print(f"[general_geometry_cases] {path.relative_to(REPOSITORY_ROOT)}: wrote out {', '.join(added)}")
+    return added
+
+
+def write_phase2_round4_old_values(force: bool) -> None:
+    source, name, what = ROUND4_RULE6_CASE
+    default_variant(source, name, what, force)
+    for directory in sorted(CASE_ROOT.iterdir()):
+        if directory.name != name and (directory / "case.yaml").exists():
+            round4_old_values(directory.name)
 
 
 def write_phase2_round4(force: bool) -> None:

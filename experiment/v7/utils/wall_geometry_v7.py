@@ -274,6 +274,19 @@ LATTICE_FILL_KEYS = frozenset({"fluid_material", "wall_material", "spacing", "or
 DEFAULT_RULE_KEYS = ("wall_layout", "hole_fill", "fluid_fill", "fluid_relax")
 
 
+# phase 2, round 4 (claude/general_geometry_phase2_report.md 第四轮, section 5): the layered walls' defaults by dimension.
+# 3-D passed both runs of 4.2 with poisson seeding relaxed per layer (the 3-D Taylor-Couette, the turned cube), so an
+# unwritten layer_seeding is poisson there and an unwritten layer_relaxation per_layer (with poisson); 2-D failed the
+# hexagon with structured and keeps lattice (rounds 1-3). The cases of rounds 1-3 that wrote layered in 3-D without
+# these keys have the old values written out (general_geometry_cases.py, write_phase2_round4_old_values).
+def default_layer_seeding(dimension: int) -> str:
+    return "poisson" if int(dimension) == 3 else "lattice"
+
+
+def default_layer_relaxation(dimension: int, seeding: str) -> str:
+    return "per_layer" if int(dimension) == 3 and seeding == "poisson" else "joint"
+
+
 def check_lattice_fill_combination(fill: LatticeFill, decided) -> None:
     """The combinations lattice_fill refuses, among the keys in decided (the parse: the keys the case writes; after the
     default rule: all of them)."""
@@ -475,8 +488,9 @@ def parse_wall_geometry(mapping: dict, dimension: int) -> WallGeometry:
             layer_count_correction=({True: "on", False: "off"}[fill["layer_count_correction"]]
                                     if isinstance(fill.get("layer_count_correction"), bool)
                                     else str(fill.get("layer_count_correction", "off"))),
-            layer_seeding=str(fill.get("layer_seeding", "lattice")),
-            layer_relaxation=str(fill.get("layer_relaxation", "joint")))
+            layer_seeding=str(fill.get("layer_seeding", default_layer_seeding(dimension))),
+            layer_relaxation=str(fill.get("layer_relaxation", default_layer_relaxation(
+                dimension, str(fill.get("layer_seeding", default_layer_seeding(dimension)))))))
         from experiment.v7.utils.wall_layers_v7 import LAYER_CORNERS, LAYER_RELAXATIONS, LAYER_SEEDINGS
         if lattice.layer_relaxation not in LAYER_RELAXATIONS:
             raise ValueError(f"lattice_fill.layer_relaxation: {lattice.layer_relaxation!r}, expected one of "
@@ -1601,6 +1615,11 @@ def fluid_fill_factor(geometry: WallGeometry, fluid_positions: np.ndarray, spaci
 #   rule 5  closed and full, a corner / an edge with a fluid angle    lattice, -, standoff, off; the reason printed
 #           below ACUTE_ANGLE_DEGREES (phase 2 round 2; checked before  (claude/general_geometry_phase2_report.md 第二轮)
 #           rules 1-3; fluid_corner_angles)
+#   rule 6  3-D, closed and full, of the class other (geometry_class: layered (round corners, poisson seeding, relaxed
+#           non-right edges or curved-flat edges, none acute;             per layer: the 3-D defaults), flush, relax on
+#           phase 2 round 4; checked before rules 2-3)                    (claude/general_geometry_phase2_report.md 第四轮)
+#           A 3-D box (half-spaces at right angles) and a 3-D region without edges (a sphere) keep rule 2; rule 3 is
+#           left for curved and flat primitives that do not meet on the boundary.
 # A case that writes wall_layout layered (or layer_corner) on such a corner runs as written, with a WARNING.
 # "Closed and full": no lattice point of the fill closer than h to a face of its extent has sigma > 0 - the test
 # fluid_fill flush refuses a case by (fluid_fill_factor). Rule 3 is conservative: a curved and a flat primitive together
@@ -1622,6 +1641,10 @@ DEFAULT_RULES = {
     # phase 2, round 2 (claude/general_geometry_phase2_report.md 第二轮): acute corners are outside the supported range
     5: ("closed and full, with a corner or an edge whose fluid angle is below 85 degrees",
         {"wall_layout": "lattice", "hole_fill": True, "fluid_fill": "standoff", "fluid_relax": "off"}),
+    # phase 2, round 4 (第四轮, section 5): 3-D of the class "other" (non-right edges or curved-flat edges, none acute;
+    # judged before rules 2-3) -> the layered walls, round corners, with the 3-D defaults poisson + per_layer
+    6: ("3-D, closed and full, of the class other (non-right edges or curved-flat edges, none acute)",
+        {"wall_layout": "layered", "hole_fill": True, "fluid_fill": "flush", "fluid_relax": "on"}),
 }
 DEFAULT_RULE_3_REASON = ("the fitted layout is not verified on the edges where a curved surface meets a plane (round 8 "
                          "lost a particle there: 3-D Taylor-Couette, claude/general_geometry_report.md R8.7)")
@@ -1715,6 +1738,7 @@ class FillDefaults:
                                           # among those closer than h (inf: none)
     angles: Optional["CornerAngles"] = None   # phase 2 round 2: the corner check (None: not run)
     geometry_class: Optional[str] = None      # phase 2 round 3: geometry_class() of a closed region (None: not run)
+    layered: Optional[dict] = None            # phase 2 round 4: the layered keys used (layer_corner, layer_seeding, ...)
 
     @property
     def warning(self) -> Optional[str]:
@@ -1732,9 +1756,12 @@ class FillDefaults:
         settings = ", ".join(f"{key} {word(key)} ({self.sources[key]})" for key in keys)
         if self.rule is None:
             return f"lattice_fill: {settings}; the default rule not needed (every key written in the case)"
-        line = (f"lattice_fill defaults (round 9{'; rule 5: phase 2 round 2' if self.rule == 5 else ''}): "
+        label = {5: "; rule 5: phase 2 round 2", 6: "; rule 6: phase 2 round 4"}.get(self.rule, "")
+        line = (f"lattice_fill defaults (round 9{label}): "
                 + (f"geometry class: {GEOMETRY_CLASSES[self.geometry_class]}; " if self.geometry_class else "")
                 + f"rule {self.rule}, {self.rule_description} -> {settings}")
+        if self.rule == 6 and self.values["wall_layout"] == "layered" and self.layered:
+            line += "; layered: " + ", ".join(f"{key} {value}" for key, value in self.layered.items())
         if self.rule == 3 and any(self.sources[key] == "rule 3" for key in ("wall_layout",)):
             line += f"; the lattice because {DEFAULT_RULE_3_REASON}"
         if self.rule == 4:
@@ -1746,8 +1773,8 @@ class FillDefaults:
 
 
 # phase 2, round 3 (claude/general_geometry_phase2_report.md 第三轮, section 5): the class of a closed, full region,
-# printed with the rule. The rules' values did not change in round 3 (the report's P3.6): the class only names what
-# the rule decided on.
+# printed with the rule. The rules' values did not change in round 3 (the report's P3.6): the class only named what
+# the rule decided on. Phase 2, round 4 (第四轮): rule 6 gives the 3-D class "other" the layered walls.
 #   box      half-spaces only and every two faces that meet on the boundary at a right angle
 #   smooth   no two primitives meet on the boundary (rings, circles, spheres)
 #   other    the rest without an acute corner (non-right corners, curved-flat edges, a cylinder in a box)
@@ -1830,6 +1857,8 @@ def resolve_lattice_fill_defaults(geometry: WallGeometry, spacing: float, suppor
             rule = 5
         elif geometry.dimension == 2:
             rule = 1
+        elif kind == "other":
+            rule = 6
         elif curved and flat:
             rule = 3
         else:
@@ -1861,9 +1890,13 @@ def resolve_lattice_fill_defaults(geometry: WallGeometry, spacing: float, suppor
         angles = fluid_corner_angles(geometry, fill.extent_lower, fill.extent_upper)
     resolved = dataclasses.replace(fill, **values)
     check_lattice_fill_combination(resolved, decided=DEFAULT_RULE_KEYS)
+    layered = None
+    if values["wall_layout"] == "layered":
+        layered = {key: (getattr(resolved, key) + ("" if key in written else " (default)"))
+                   for key in ("layer_corner", "layer_seeding", "layer_relaxation")}
     return (dataclasses.replace(geometry, lattice_fill=resolved),
             FillDefaults(rule=rule, rule_description=description, values=values, sources=sources, closed=closed,
-                         margin=margin, angles=angles, geometry_class=kind))
+                         margin=margin, angles=angles, geometry_class=kind, layered=layered))
 
 
 # ------------------------------------------------------------------------------------------------ the check

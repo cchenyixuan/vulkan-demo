@@ -1,5 +1,7 @@
 schema_version: 2
 
+# PHASE 2 ROUND 4 (claude/general_geometry_phase2_report.md, 第四轮): written out from the old defaults: layer_relaxation joint;
+# (the round-4 defaults leave this case as it was).
 # PHASE 2 ROUND 3 (claude/general_geometry_phase2_report.md, 第三轮): taylor_couette_3d with the layered walls (round corners) seeded by layer_seeding poisson, flush and the fluid relaxation.
 # GENERAL GEOMETRY round 6 (claude/general_geometry_report.md 第六轮, 3.4): 3-D Taylor-Couette between the
 # cylinders R1 = 0.5 (Omega1 = 2 about z, Omega1 R1 = 1) and R2 = 1 (at rest), closed by plates at z = +-0.15
@@ -59,6 +61,7 @@ numerics:
         wall_layout: layered
         layer_corner: round
         layer_seeding: poisson
+        layer_relaxation: joint
         fluid_fill: flush
         fluid_relax: on
 

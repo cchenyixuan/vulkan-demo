@@ -1,5 +1,7 @@
 schema_version: 2
 
+# PHASE 2 ROUND 4 (claude/general_geometry_phase2_report.md, 第四轮): written out from the old defaults: layer_relaxation joint;
+# (the round-4 defaults leave this case as it was).
 # PHASE 2 ROUND 3 (claude/general_geometry_phase2_report.md, 第三轮): cavity3d_n50_rot45_walls with the layered walls (round corners) seeded by layer_seeding poisson, flush and the fluid relaxation.
 # PHASE 2 ROUND 3 (claude/general_geometry_phase2_report.md, 第三轮): the 3-D N = 50 cavity (Re 1000, h / dx = 4)
 # turned 45 degrees about z with the lattice NOT turned: two pairs of faces have the normals (1, 1, 0) / sqrt 2 and (1, -1, 0) / sqrt 2
@@ -61,6 +63,7 @@ numerics:
         wall_layout: layered
         layer_corner: round
         layer_seeding: poisson
+        layer_relaxation: joint
         fluid_fill: flush
         fluid_relax: on
 

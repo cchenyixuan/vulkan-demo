@@ -218,6 +218,27 @@ PHASE2_ROUND3_STATES = tuple(
 for _label, _case, _step in PHASE2_ROUND3_STATES:
     COVERAGE_STATES[_label] = (f"cases/general_geometry/{_case}/case.yaml",
                                f"{PHASE2_ROUND3_STATE_ROOT}/state_{_label}/checkpoints/c{_step:010d}.npz")
+# phase 2, round 4 (第四轮, 4.3 item 4): every new case of the round (2-D structured, 3-D poisson relaxed per layer),
+# box_run.py to t ~ 1 (logs/geometry_p2/round4/regression/states.sh)
+PHASE2_ROUND4_STATE_ROOT = "logs/geometry_p2/round4/regression/box_run/box_run"
+PHASE2_ROUND4_STATES = tuple(
+    (f"p2r4_{label}", case, step) for label, case, step in (
+        ("n250_rot30_structured", "cavity_2d_n250_rot30_walls_layered_structured", 33000),
+        ("n250_rot30_x1of3_structured", "cavity_2d_n250_rot30_walls_translated_x1of3_layered_structured", 33000),
+        ("n250_rot30_smooth_structured", "cavity_2d_n250_rot30_walls_smooth_lid_layered_structured", 33000),
+        ("n250_rot45_structured", "cavity_2d_n250_rot45_walls_layered_structured", 33000),
+        ("n250_rot45_smooth_structured", "cavity_2d_n250_rot45_walls_smooth_lid_layered_structured", 33000),
+        ("hexagon_structured", "hydrostatic_2d_hexagon_layered_structured", 33000),
+        ("circle_structured", "hydrostatic_2d_circle_layered_structured", 33000),
+        ("box_cylinder_structured", "hydrostatic_2d_box_cylinder_layered_structured", 33000),
+        ("couette_r10_structured", "taylor_couette_2d_r10_layered_structured", 2500),
+        ("n50_3d_rot30_per_layer", "cavity3d_n50_rot30_walls_layered_poisson_per_layer", 8000),
+        ("n50_3d_rot45_per_layer", "cavity3d_n50_rot45_walls_layered_poisson_per_layer", 8000),
+        ("couette_3d_per_layer", "taylor_couette_3d_layered_poisson_per_layer", 1500),
+        ("couette_3d_rule6", "taylor_couette_3d_default_rule6", 1500)))    # section 5: the new rule 6
+for _label, _case, _step in PHASE2_ROUND4_STATES:
+    COVERAGE_STATES[_label] = (f"cases/general_geometry/{_case}/case.yaml",
+                               f"{PHASE2_ROUND4_STATE_ROOT}/state_{_label}/checkpoints/c{_step:010d}.npz")
 for _label, _case, _step in ROUND9_STATES:
     COVERAGE_STATES[_label] = (f"cases/general_geometry/{_case}/case.yaml",
                                f"{ROUND9_STATE_ROOT}/state_{_label}/checkpoints/c{_step:010d}.npz")

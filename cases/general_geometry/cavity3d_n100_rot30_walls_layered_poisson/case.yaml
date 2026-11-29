@@ -1,5 +1,7 @@
 schema_version: 2
 
+# PHASE 2 ROUND 4 (claude/general_geometry_phase2_report.md, 第四轮): written out from the old defaults: layer_relaxation joint;
+# (the round-4 defaults leave this case as it was).
 # PHASE 2 ROUND 3 (claude/general_geometry_phase2_report.md, 第三轮): cavity3d_n100_rot30_walls with the layered walls (round corners) seeded by layer_seeding poisson, flush and the fluid relaxation.
 # GENERAL GEOMETRY round 8 (claude/general_geometry_report.md 第八轮): the 3-D N = 100 cavity at Re 1000
 # (cases/cavity3d_re1000_n100_hdx4_crossing: box [-a, a]^3, a = 0.5 + dx / 2, dx = 0.01, h = 4 dx, its materials)
@@ -62,6 +64,7 @@ numerics:
         wall_layout: layered
         layer_corner: round
         layer_seeding: poisson
+        layer_relaxation: joint
         fluid_fill: flush
         fluid_relax: on
 
