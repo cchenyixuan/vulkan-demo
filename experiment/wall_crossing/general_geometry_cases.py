@@ -362,6 +362,7 @@ def main() -> int:
     write_phase2_round4_old_values(force)
     write_phase2_round5(force)
     write_phase2_round5_old_values(force)
+    write_phase2_round6(force)
     return 0
 
 
@@ -1635,6 +1636,26 @@ def write_phase2_round4(force: bool) -> None:
         fill_variant(source, f"{source}_layered_poisson_per_layer", PER_LAYER_KEYS,
                      "the layered walls (round corners) seeded by layer_seeding poisson and relaxed layer by layer\n# "
                      "(layer_relaxation per_layer), flush and the fluid relaxation", force, round_label=ROUND4_LABEL)
+
+
+# ------------------------------------------------------------------------------------------------ phase 2, round 6
+# claude/general_geometry_phase2_report.md 第六轮 (triangle meshes, round 1) and claude/thesis_check_report.md 3.10:
+#   2.2  Taylor-Couette R1/h = 10 and 20 with phase 1's default walls at CFL 0.0375 (the same defrag interval in time
+#        as the CFL 0.075 cases: twice their cadence in steps, so the same end time and averaging window).
+# Every case of this round writes its lattice_fill keys out (no default rule), so the old-value writers of the earlier
+# rounds leave them alone.
+ROUND6_LABEL = "PHASE 2 ROUND 6 (claude/general_geometry_phase2_report.md, 第六轮)"
+
+
+def write_phase2_round6(force: bool) -> None:
+    # thesis check 3.10 (2.2): CFL 0.0375
+    for ratio, cadence in ((10, 500), (20, 1000)):
+        text_variant(CASE_ROOT / f"taylor_couette_2d_r{ratio}_fitted_flush_relax_cfl0p075",
+                     CASE_ROOT / f"taylor_couette_2d_r{ratio}_fitted_flush_relax_cfl0p0375",
+                     [("  cfl: 0.075\n", "  cfl: 0.0375\n"),
+                      (f"  defrag_cadence: {cadence}\n", f"  defrag_cadence: {2 * cadence}\n")],
+                     f"{ROUND6_LABEL}, thesis check 3.10: taylor_couette_2d_r{ratio}_fitted_flush_relax at CFL 0.0375 "
+                     "(the defrag cadence doubled: the same interval in time).", force)
 
 
 if __name__ == "__main__":
