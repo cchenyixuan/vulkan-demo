@@ -10,6 +10,7 @@ meshes, round 1. Tables and figures in claude/general_geometry_phase2/round6/.
     python -m experiment.wall_crossing.geometry_p2_round6 rest                     B2: hexagon, torus, 3-D Taylor-Couette
     python -m experiment.wall_crossing.geometry_p2_round6 cost | dual | regression the cost table, two cards, section 4
     python -m experiment.wall_crossing.geometry_p2_round6 prism                    2.1: the prism without the volume constraint
+    python -m experiment.wall_crossing.geometry_p2_round6 wall-volume              the wall-volume experiment (switches A, B)
 
 The G tests run the solver's own shader functions (shaders/_test_wall_mesh.comp includes wall_boundary.glsl's
 WALL_CROSSING_MESH section) on a real device, with the texture the solver would upload.
@@ -1032,7 +1033,7 @@ def cost_table(arguments) -> int:
     level 3 at most 5 % slower than analytic over the whole step."""
     registers_path = CACHE / "registers.json"
     register_counts = json.loads(registers_path.read_text(encoding="utf-8")) if registers_path.exists() else {}
-    timing = ROUND / "timing"
+    timing = ROUND / "remote" / "timing"      # measured on the remote 5090 (alone on its card), pulled here
     lines = ["| 算例 | 交点 | 每步（µs）：三轮的中位数（最小–最大） | 对解析 | 带标记的对 / 带标记的壁面粒子 | 纹理（texel 数，显存） | "
              "近壁管线的寄存器：融合遍 / 受力 | 线（三级比解析慢 ≤ 5 %） |", "|---|" + "---|" * 7]
     record = {}
@@ -1075,6 +1076,7 @@ def cost_table(arguments) -> int:
                 for mode, mode_label, _ in COST_MODES if mode in kernels) + " | | | | | |")
     write_table("cost.md", lines + [
         "", "`kernel_timing.py`（一张卡，按步打点，三轮交错，各轮重新加载）；立方体 2000 步（前 1000 步不计），圆柱 4000 步（前 2000 步不计）。"
+            "在远端的 RTX 5090 上测（驱动 610.88；A1、A2 的远端运行结束之后，这张卡上没有别的运行；冻结的 d758364）。"
             "同一组粒子（解析图元生成），只换交点的算法。带标记的对：初始粒子里随机 2 万个近壁流体粒子的所有距离 < h 的流–壁对中，壁面粒子带标记的比例。"])
     save("cost.json", record)
     return 0
@@ -1144,10 +1146,14 @@ def regression_table(arguments) -> int:
         return len({key.split("|")[0] for key in first.files}), len(first.files), different, extra
     for label, first, second in (
             ("以前各轮的点阵填充算例（第五轮回归的 185 个），第五轮的最终代码（0b55565，到 13b8efe 没有改 `experiment/v7` 的代码）"
-             "与 d758364 各加载一次", round5 / "dumps_final.npz", out / "dumps_run.npz"),
-            ("第五轮的 12 个新算例，同上", round5 / "dumps_round5_final.npz", out / "dumps_round5_run.npz"),
+             "与跑网格实验的 d758364 各加载一次", round5 / "dumps_final.npz", out / "dumps_run.npz"),
+            ("同上 185 个，对本轮最终的求解器代码（a0225f3，加了壁面体积的两个开关之后）", round5 / "dumps_final.npz",
+             out / "dumps_final.npz"),
+            ("第五轮的 12 个新算例，对 d758364", round5 / "dumps_round5_final.npz", out / "dumps_round5_run.npz"),
+            ("第五轮的 12 个新算例，对 a0225f3", round5 / "dumps_round5_final.npz", out / "dumps_round5_final.npz"),
             ("本轮 30416e5 的 2 个算例（CFL 0.0375），30416e5 与 d758364 各加载一次", out / "dumps_first_base.npz",
              out / "dumps_first_run.npz"),
+            ("同上 2 个，30416e5 对 a0225f3", out / "dumps_first_base.npz", out / "dumps_first_final.npz"),
             ("本轮的新算例（网格、纹理和它们的解析参照），跑实验的 d758364 与最终代码各加载一次", out / "dumps_round6_run.npz",
              out / "dumps_round6_final.npz")):
         if not (first.exists() and second.exists()):
@@ -1217,6 +1223,128 @@ def prism_table(arguments) -> int:
     return 0
 
 
+# ------------------------------------------------------------------------------------------------ the wall-volume experiment
+WALL_VOLUME = ROUND / "wall_volume"
+WALL_VOLUME_SWITCHES = (("off", "都关（规则 7 现在的做法）"), ("a", "A：壁面体积 = 沿层间距 × Δx"),
+                        ("b", "B：壁面段的位移修正用壁面记录的体积"), ("ab", "A 和 B 都开"))
+
+
+def fastest_near_vertex(frames_directory: pathlib.Path) -> dict | None:
+    """Round 5's 2.2 item 3 on one run's frames (every 0.03 from t = 8): the fastest fluid particle within 4 dx of a
+    bottom vertex in the last frame, traced back by its nearest particle in the previous frame (accepted within
+    0.5 dx): its speed, the length of the path it really travelled and the integral of |v| dt."""
+    from scipy.spatial import cKDTree
+    from experiment.wall_crossing import geometry_p2_round5 as round5
+    frames = sorted(frames_directory.glob("f*.npz"), key=lambda path: int(path.stem[1:]))
+    if not frames:
+        return None
+    data = []
+    for path in frames:
+        with np.load(path) as archive:
+            data.append((float(archive["time"]), archive["positions"][:, :2].astype(np.float64),
+                         archive["velocities"][:, :2].astype(np.float64)))
+    time, positions, velocities = data[-1]
+    distance_to_vertex = np.linalg.norm(positions[:, None, :] - round5.VERTICES[None, :, :], axis=2)
+    candidates = np.flatnonzero(np.min(distance_to_vertex, axis=1) < round5.NEAR * round5.SPACING)
+    start = candidates[int(np.argmax(np.linalg.norm(velocities[candidates], axis=1)))]
+    vertex = int(np.argmin(distance_to_vertex[start]))
+    track = [(time, positions[start], velocities[start])]
+    current = positions[start]
+    for moment, frame_positions, frame_velocities in reversed(data[:-1]):
+        distance, index = cKDTree(frame_positions).query(current)
+        if distance > 0.5 * round5.SPACING:
+            break
+        current = frame_positions[index]
+        track.append((moment, current, frame_velocities[index]))
+    track.reverse()
+    times = np.array([entry[0] for entry in track])
+    points = np.array([entry[1] for entry in track])
+    speeds = np.linalg.norm(np.array([entry[2] for entry in track]), axis=1)
+    scale = math.sqrt(round5.GRAVITY * 0.8660254037844386)
+    return {"vertex_x": float(round5.VERTICES[vertex][0]), "final_speed": float(speeds[-1] / scale), "frames": len(track),
+            "span": float(times[-1] - times[0]),
+            "path_dx": float(np.linalg.norm(np.diff(points, axis=0), axis=1).sum() / round5.SPACING),
+            "drift_dx": float(np.trapezoid(speeds, times) / round5.SPACING),
+            "distance_first_dx": float(np.linalg.norm(points[0] - round5.VERTICES[vertex]) / round5.SPACING),
+            "distance_last_dx": float(np.linalg.norm(points[-1] - round5.VERTICES[vertex]) / round5.SPACING)}
+
+
+def wall_volume_table(arguments) -> int:
+    """The wall-volume experiment (the user's addition 3): the hexagon at rest with switches A and B (the speeds against
+    the lattice walls', the fastest particle next to a bottom vertex) and Taylor-Couette R1/h = 10 with both."""
+    from scipy import stats
+    from experiment.wall_crossing import general_geometry_round7 as round7
+    from experiment.wall_crossing import geometry_p2_round1 as round1
+    from experiment.wall_crossing import geometry_p2_round5 as round5
+    from experiment.wall_crossing import thesis_check
+    lattice = round1.hydrostatic_group(round1.LATTICE_HYDROSTATIC["hexagon"])
+    paths = {"off": HEXAGON_REFERENCE,
+             **{key: [WALL_VOLUME / "hydrostatic" / f"hexagon_{key}_r{run}" for run in (1, 2)] for key in ("a", "b", "ab")}}
+    frames = {"off": round5.DIAGNOSIS / "box_run" / "hexagon_structured" / "frames",
+              **{key: WALL_VOLUME / "diagnosis" / "box_run" / f"hexagon_{key}" / "frames" for key in ("a", "b", "ab")}}
+    lines = ["| 开关 | 次数 | \\|v\\| 最大 / √(gH)（各次） | 中位数 | ÷ 点阵 | \\|v\\| rms（各次） | 中位数 | ÷ 点阵 | 压力误差 rms / ρgH | "
+             "顶点旁最快的粒子：末帧 \\|v\\| / √(gH) | 它在 t = 8–10 实际走的路程 / Δx | ∫\\|v\\|dt / Δx | 离顶点（初 → 末，Δx） |",
+             "|---|" + "---|" * 12]
+    record = {"lattice": lattice}
+    for key, label in WALL_VOLUME_SWITCHES:
+        runs = [run for run in (round7.hydrostatic_summary(path / "summary.json") for path in paths[key]) if run]
+        done = [run for run in runs if not run["failed"]]
+        fastest = fastest_near_vertex(frames[key])
+        fastest_cells = (["没有帧"] + [""] * 3 if fastest is None else
+                         [f"{fastest['final_speed']:.2e}", f"{fastest['path_dx']:.3f}", f"{fastest['drift_dx']:.1f}",
+                          f"{fastest['distance_first_dx']:.2f} → {fastest['distance_last_dx']:.2f}"])
+        if not done:
+            lines.append(f"| {label} | {len(runs)} | 没跑完 / 失败 |" + " |" * 6 + " | ".join(fastest_cells) + " |")
+            continue
+        maximum = float(np.median([run["max"] for run in done]))
+        rms = float(np.median([run["rms"] for run in done]))
+        record[key] = {"runs": done, "max": maximum, "rms": rms, "max_ratio": maximum / lattice["max_median"],
+                       "rms_ratio": rms / lattice["rms_median"], "fastest": fastest}
+        lines.append(f"| {label} | {len(done)}" + (f"（另 {len(runs) - len(done)} 次失败）" if len(done) < len(runs) else "")
+                     + " | " + "、".join(f"{run['max']:.2e}" for run in done) + f" | {maximum:.2e} | "
+                     f"**{maximum / lattice['max_median']:.2f}** | " + "、".join(f"{run['rms']:.2e}" for run in done)
+                     + f" | {rms:.2e} | {rms / lattice['rms_median']:.2f} | "
+                     + "、".join(f"{100 * run['pressure']:.3f} %" for run in done) + " | " + " | ".join(fastest_cells) + " |")
+    prediction = record.get("ab", {}).get("max_ratio")
+    notes = ["", f"点阵（第一期第六轮的两次）：|v| 最大的中位数 {lattice['max_median']:.2e}、均方根 {lattice['rms_median']:.2e} √(gH)。"
+                 "`hydrostatic.py` 到 t = 10，|v| 取最后五分之一时间段。“都关”是第四轮的三次（`hexagon_structured_r1–3`）和第五轮 2.2 的帧。"
+                 "最快的粒子：末帧里离底边两个顶点 4Δx 以内最快的流体粒子，逐帧（每 0.03）往回跟到 t = 8；"
+                 "“实际走的路程”远小于 ∫|v|dt 就是被位移修正钉住（每步的 v Δt 被位移修正抵消）。",
+             "预言（A、B 都开时最大速度降到点阵的 1.2 倍以内）："
+             + ("没跑完" if prediction is None else (f"{prediction:.2f} 倍，" + ("**成立**" if prediction <= 1.2 else "**不成立**"))) + "。"]
+    write_table("wall_volume_hexagon.md", lines + notes)
+    # Taylor-Couette R1/h = 10, CFL 0.15, the structured walls: both off against both on
+    couette_lines = ["| 开关 | 次数 | v_θ 的 L2 误差 ×10⁻⁴（各次） | 平均 ± 标准差 | 力矩误差 %（各次） | 平均 | 压力 L2 ×10⁻³（平均） | 粒子数守恒 |",
+                     "|---|" + "---|" * 7]
+    groups = {}
+    for key, label in (("off", "都关（`structured` 壁面）"), ("ab", "A 和 B 都开")):
+        runs = [entry for entry in (thesis_check.couette_entry(WALL_VOLUME / "couette", f"r10_{key}_r{run}")
+                                    for run in (1, 2, 3)) if entry]
+        if not runs:
+            couette_lines.append(f"| {label} | 0 | 没跑完 |" + " |" * 5)
+            continue
+        velocity = np.array([1.0e4 * run["velocity"] for run in runs])
+        torque = np.array([100.0 * run["torque"] for run in runs])
+        groups[key] = {"velocity": velocity, "torque": torque}
+        couette_lines.append(f"| {label} | {len(runs)} | " + "、".join(f"{value:.2f}" for value in velocity) + " | "
+                             + (f"{velocity.mean():.2f} ± {velocity.std(ddof=1):.2f}" if len(runs) > 1 else f"{velocity.mean():.2f}")
+                             + " | " + "、".join(f"{value:+.4f}" for value in torque) + f" | {torque.mean():+.4f} | "
+                             f"{np.mean([1.0e3 * run['pressure'] for run in runs]):.2f} | "
+                             f"{'是' if all(run['alive_constant'] for run in runs) else '**否**'} |")
+    couette_notes = ["", "2-D Taylor–Couette R₁/h = 10，CFL 0.15，到 t = 40，平均 35–40，`layered` + `structured` 壁面（圆上各层等分，"
+                         "沿层间距与 Δx 只差 0.1 %，所以 A 在这里几乎不改体积）。现在的默认（规则 1 的贴体壁面，论文核对 3.10）是 3.42 ± 0.14。"]
+    if len(groups) == 2 and len(groups["off"]["velocity"]) > 1 and len(groups["ab"]["velocity"]) > 1:
+        p_value = float(stats.ttest_ind(groups["ab"]["velocity"], groups["off"]["velocity"], equal_var=False).pvalue)
+        record["couette"] = {"off": groups["off"]["velocity"].tolist(), "ab": groups["ab"]["velocity"].tolist(),
+                             "torque_off": groups["off"]["torque"].tolist(), "torque_ab": groups["ab"]["torque"].tolist(),
+                             "welch_p": p_value}
+        couette_notes.append(f"都开对都关：v_θ 误差之比 {groups['ab']['velocity'].mean() / groups['off']['velocity'].mean():.2f}"
+                             f"（Welch p = {p_value:.2f}），力矩误差之差 {groups['ab']['torque'].mean() - groups['off']['torque'].mean():+.4f} pp。")
+    write_table("wall_volume_couette.md", couette_lines + couette_notes)
+    save("wall_volume.json", record)
+    return 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -1234,13 +1362,13 @@ def main() -> int:
     sub = commands.add_parser("registers")
     sub.add_argument("--device", type=int, default=1)
     sub.add_argument("--force", action="store_true")
-    for name in ("couette", "cavity", "cube", "rest", "cost", "dual", "regression", "prism"):
+    for name in ("couette", "cavity", "cube", "rest", "cost", "dual", "regression", "prism", "wall-volume"):
         commands.add_parser(name)
     arguments = parser.parse_args()
     return {"texture": texture_test, "pairs": pair_test, "generation": generation, "registers": registers,
             "couette": couette_table, "cavity": cavity_table, "cube": cube_table, "rest": rest_table,
             "cost": cost_table, "dual": dual_table, "regression": regression_table,
-            "prism": prism_table}[arguments.command](arguments)
+            "prism": prism_table, "wall-volume": wall_volume_table}[arguments.command](arguments)
 
 
 if __name__ == "__main__":

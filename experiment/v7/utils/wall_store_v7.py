@@ -225,14 +225,15 @@ def build_wall_source(positions: np.ndarray, velocities: np.ndarray, material_gr
                       smoothing_length=float(smoothing_length), dimension=int(dimension))
 
 
-def spacing_wall_volumes(positions: np.ndarray, depth: np.ndarray, spacing: float, volumes: np.ndarray) -> tuple:
-    """Phase 2 round 6, the wall-volume experiment (lattice_fill.wall_volume spacing; 2-D layered walls): every wall's
-    volume x (its spacing along its layer / dx). The layer is floor(depth / dx); the spacing is half the sum of the
-    distances to the two nearest walls of the same layer when they lie on opposite sides of the wall, else (the end
-    of an open line) the nearest distance. Returns (volumes float32, spacing / dx)."""
+def local_wall_volumes(positions: np.ndarray, layers: np.ndarray, spacing: float, uniform_volume: float) -> tuple:
+    """Phase 2 round 6, the wall-volume experiment (lattice_fill.wall_volume local; 2-D layered + structured walls):
+    every wall's volume = the material's uniform volume x (its spacing along its layer / dx). layers: the generator's
+    layer of every wall. The spacing is half the sum of the distances to the two nearest walls of the same layer when
+    they lie on opposite sides of the wall (its left and right neighbours), else (the end of an open line) the nearest
+    distance. Returns (volumes float64, spacing / dx)."""
     from scipy.spatial import cKDTree
     positions = np.asarray(positions, dtype=np.float64)[:, :2]
-    layer = np.floor(np.asarray(depth, dtype=np.float64) / float(spacing)).astype(np.int64)
+    layer = np.asarray(layers, dtype=np.int64)
     along = np.full(positions.shape[0], float(spacing))
     for index in np.unique(layer):
         rows = np.flatnonzero(layer == index)
@@ -245,15 +246,18 @@ def spacing_wall_volumes(positions: np.ndarray, depth: np.ndarray, spacing: floa
         opposite = np.einsum("ij,ij->i", first, second) < 0.0
         along[rows] = np.where(opposite, 0.5 * (distance[:, 1] + distance[:, 2]), distance[:, 1])
     ratio = along / float(spacing)
-    return (np.asarray(volumes, dtype=np.float64) * ratio).astype(np.float32), ratio
+    return float(uniform_volume) * ratio, ratio
 
 
 def build_general_wall_source(geometry, positions: np.ndarray, material_groups: np.ndarray, materials: list,
                               fluid_positions: np.ndarray, smoothing_length: float, dimension: int,
                               rule_set: str = WALL_STORE_DEFAULT_RULE_SET, scale: Optional[float] = None,
                               wall_material_by_primitive: Optional[dict] = None,
-                              walls_on_boundary: bool = False) -> WallSource:
-    """The wall store of a general-geometry case (utils/wall_geometry_v7.py). positions: the candidate walls (the
+                              walls_on_boundary: bool = False,
+                              wall_volumes: Optional[np.ndarray] = None) -> WallSource:
+    """The wall store of a general-geometry case (utils/wall_geometry_v7.py). wall_volumes (phase 2 round 6, the
+    wall-volume experiment; None = the materials' volumes as always): the volume of every candidate wall.
+    positions: the candidate walls (the
     boundary particles of the case files, or the lattice fill's walls), float32. Kept: -h < sigma < 0 (a wall inside
     the fluid region is an error, a deeper one is dropped). Per kept wall j: the primitives it lies outside of
     (sigma_k(r_j) < 0, ascending, at most three: the record's plane ids, here primitive ids), the nearest point x_j of
@@ -292,6 +296,11 @@ def build_general_wall_source(geometry, positions: np.ndarray, material_groups: 
                          f"boundary (first at {bad[0].tolist()}, sigma {float(sigma[sigma >= -tolerance][0]):.6g})")
     kept = sigma > -h
     positions, material_groups, wall64 = positions[kept], material_groups[kept], wall64[kept]
+    if wall_volumes is not None:
+        wall_volumes = np.asarray(wall_volumes, dtype=np.float64)
+        if wall_volumes.shape[0] != loaded:
+            raise ValueError(f"general geometry: {wall_volumes.shape[0]:,} wall volumes for {loaded:,} walls")
+        wall_volumes = wall_volumes[kept]
     mirror_result = geometry_module.mirror_points(geometry, wall64, reach=h, scale=scale)
     # the primitives a wall lies outside of (a wall on the boundary: the ones whose surface it lies on)
     outside = geometry_module.membership(geometry, wall64) < (boundary_tolerance if walls_on_boundary else 0.0)
@@ -340,6 +349,8 @@ def build_general_wall_source(geometry, positions: np.ndarray, material_groups: 
         rows = material_groups == group
         masses[rows] = np.float32(material.rest_density * material.volume)
         densities[rows] = np.float32(material.rest_density)
+    if wall_volumes is not None:
+        masses = (densities.astype(np.float64) * wall_volumes).astype(np.float32)
     volumes = (masses / densities).astype(np.float32)
     mirror = (wall64 - mirror_result.mirror).astype(np.float32)          # r_j - r_j'
     velocities = geometry_module.body_velocity(geometry, body_ids, mirror_result.nearest).astype(np.float32)

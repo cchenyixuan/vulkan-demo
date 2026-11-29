@@ -1,6 +1,6 @@
 schema_version: 2
 
-# PHASE 2 ROUND 6 (claude/general_geometry_phase2_report.md, 第六轮), the wall-volume experiment: hydrostatic_2d_hexagon_layered_structured with switch A (lattice_fill.wall_volume spacing).
+# PHASE 2 ROUND 6 (claude/general_geometry_phase2_report.md, 第六轮), the wall-volume experiment: hydrostatic_2d_hexagon_layered_structured with switch A (lattice_fill.wall_volume local).
 # PHASE 2 ROUND 4 (claude/general_geometry_phase2_report.md, 第四轮): hydrostatic_2d_hexagon with the layered walls (round corners) laid out by layer_seeding structured (equal spacing piece by piece, no
 # seeding, no relaxation), flush and the fluid relaxation.
 # GENERAL GEOMETRY (claude/general_geometry_report.md 4.4): hydrostatic container, a regular hexagon of side 0.5 (120 degree concave corners), flat top and bottom;
@@ -60,7 +60,7 @@ numerics:
         wall_layout: layered
         layer_corner: round
         layer_seeding: structured
-        wall_volume: spacing
+        wall_volume: local
         fluid_fill: flush
         fluid_relax: on
 

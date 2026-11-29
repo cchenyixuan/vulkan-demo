@@ -401,7 +401,7 @@ def _defrag_order_is_prefix(numerics_mapping: dict, case_path: pathlib.Path) -> 
 
 
 def _build_general_wall_store(wall_geometry, positions, is_wall, material_group, materials, material_name_to_group,
-                              h, dimension, settings, particle_radius, lattice_fill):
+                              h, dimension, settings, particle_radius, lattice_fill, wall_volumes=None):
     """General geometry: the wall store (wall_store_v7.build_general_wall_source), the geometry check (printed; its
     hard conditions stop the load unless allowed) and the fluid volume against the region's (printed)."""
     from experiment.v7.utils.wall_geometry_v7 import length_scale, region_volume
@@ -423,29 +423,14 @@ def _build_general_wall_store(wall_geometry, positions, is_wall, material_group,
                                        positions[~is_wall], h, dimension, rule_set=settings.rule_set, scale=scale,
                                        wall_material_by_primitive=by_primitive,
                                        walls_on_boundary=(lattice_fill is not None
-                                                          and lattice_fill.boundary_points == "wall"))
+                                                          and lattice_fill.boundary_points == "wall"),
+                                       wall_volumes=wall_volumes)
     check = source.geometry_check
     print("[case_loader_v7] " + check.text().replace("\n", "\n[case_loader_v7] "), flush=True)
     allowed = wall_geometry.allow_unresolved or os.environ.get(ALLOW_UNRESOLVED_ENVIRONMENT, "0") == "1"
     if check.errors and not allowed:
         raise ValueError("general geometry check failed (pass --allow-unresolved, or set "
                          "numerics.wall_crossing.geometry.allow_unresolved, to run anyway): " + "; ".join(check.errors))
-    if lattice_fill is not None and lattice_fill.wall_volume == "spacing":
-        # phase 2 round 6, the wall-volume experiment: structured walls take the spacing along their layer x dx
-        from experiment.v7.utils.wall_geometry_v7 import signed_distance
-        from experiment.v7.utils.wall_store_v7 import spacing_wall_volumes
-        if lattice_fill.wall_layout != "layered" or lattice_fill.layer_seeding != "structured":
-            raise ValueError("lattice_fill.wall_volume spacing: only with wall_layout layered and layer_seeding "
-                             f"structured (here {lattice_fill.wall_layout}, {lattice_fill.layer_seeding})")
-        wall_depth = -signed_distance(wall_geometry, source.positions.astype(np.float64), reach=h, scale=scale)
-        uniform = source.volumes.copy()
-        source.volumes, ratio = spacing_wall_volumes(source.positions, wall_depth, 2.0 * float(particle_radius), uniform)
-        source.masses = (source.densities.astype(np.float64) * source.volumes.astype(np.float64)).astype(np.float32)
-        print(f"[case_loader_v7] lattice_fill.wall_volume spacing: the walls' volume = the material's x the spacing "
-              f"along the layer / dx, which is {float(ratio.min()):.3f} to {float(ratio.max()):.3f} (mean "
-              f"{float(ratio.mean()):.4f}); {int((np.abs(ratio - 1.0) > 0.05).sum()):,} of {ratio.size:,} walls more "
-              f"than 5 % off the uniform volume; sum of the volumes {float(source.volumes.sum()):.6g} against "
-              f"{float(uniform.sum()):.6g}", flush=True)
     # the fluid's volume as the lattice gives it, N dx^D (the solver's particle volume is the material's, the
     # partition-of-unity calibrated 1 / sum W of physics.calibrate_volume, as on the box), against the region's
     spacing = 2.0 * float(particle_radius)
@@ -684,6 +669,7 @@ def load_case_v7(case_yaml_path: str | pathlib.Path) -> CaseV7:
     wall_geometry = (numerics.wall_crossing.geometry
                      if numerics.wall_boundary == "crossing" and numerics.wall_crossing is not None else None)
     lattice_fill = wall_geometry.lattice_fill if wall_geometry is not None else None
+    wall_local_volumes = None      # phase 2 round 6, the wall-volume experiment (lattice_fill.wall_volume local)
     used_material_names: list[str] = []
     for entry in geometry.get("particles") or []:
         name = entry["material"]
@@ -750,6 +736,30 @@ def load_case_v7(case_yaml_path: str | pathlib.Path) -> CaseV7:
                                   "fluid_count": int(filled.fluid_positions.shape[0]),
                                   "wall_candidates": int(filled.wall_positions.shape[0]),
                                   "defaults": fill_defaults})
+        if lattice_fill.wall_volume == "local":
+            # phase 2 round 6, the wall-volume experiment: structured walls take the spacing along their layer x dx
+            # (the material's calibrated volume x spacing / dx), computed here, before the fluid relaxation, from the
+            # generator's own layers; the relaxation and the wall records get the same numbers
+            from experiment.v7.utils.wall_store_v7 import local_wall_volumes
+            layered = filled.layered
+            if (dimension != 2 or lattice_fill.wall_layout != "layered" or lattice_fill.layer_seeding != "structured"
+                    or layered is None):
+                raise ValueError("lattice_fill.wall_volume local: only in 2-D with wall_layout layered and "
+                                 f"layer_seeding structured (here {lattice_fill.wall_layout}, "
+                                 f"{lattice_fill.layer_seeding})")
+            if (layered.positions.shape[0] != filled.wall_positions.shape[0]
+                    or not np.array_equal(np.asarray(layered.positions), np.asarray(filled.wall_positions))):
+                raise ValueError("lattice_fill.wall_volume local: the fill's walls are not the layered walls")
+            uniform_wall_volume = float(materials[material_name_to_group[lattice_fill.wall_material]].volume)
+            wall_local_volumes, ratio = local_wall_volumes(filled.wall_positions, layered.layers, fill_spacing,
+                                                           uniform_wall_volume)
+            LAST_LATTICE_FILL["wall_volume_ratio"] = ratio
+            print(f"  - lattice_fill.wall_volume local: the walls' volume = the material's ({uniform_wall_volume:.9g}) "
+                  f"x the spacing along the layer / dx, which is {float(ratio.min()):.3f} to {float(ratio.max()):.3f} "
+                  f"(mean {float(ratio.mean()):.4f}); {int((np.abs(ratio - 1.0) > 0.05).sum()):,} of {ratio.size:,} "
+                  f"walls more than 5 % off the uniform volume; by layer the smallest: "
+                  + ", ".join(f"{float(ratio[np.asarray(layered.layers) == index].min()):.3f}"
+                              for index in range(int(np.asarray(layered.layers).max()) + 1)), flush=True)
         if lattice_fill.fluid_fill != "standoff":
             # round 7 (claude/general_geometry_report.md 第七轮): the fluid's mass rho0 V f, f = |Omega| / (N_f dx^d),
             # and its start density rho0 f (see LatticeFill.fluid_fill)
@@ -799,12 +809,17 @@ def load_case_v7(case_yaml_path: str | pathlib.Path) -> CaseV7:
                 # phase 2, round 1: the layered walls use the fast engine (the same relaxation, less host work);
                 # every earlier case keeps relax, bit for bit
                 engine = relax_fast if lattice_fill.wall_layout == "layered" else relax
+                # phase 2 round 6, the wall-volume experiment: with wall_volume local the walls' own volumes (as
+                # their records will hold them), and with wall_shift_volume wall the shift takes V_j
+                shift_wall_volume = getattr(numerics.wall_crossing, "wall_shift_volume", "fluid") == "wall"
                 relaxed = engine(wall_geometry, filled.fluid_positions, filled.wall_positions,
                                 materials[fluid_group].volume, wall_volume, h, fill_spacing, dimension, cfl,
                                 numerics.pst_main_shift_coefficient, numerics.pst_anti_shift_coefficient,
                                 numerics.regularization_xi, numerics.regularization_determinant_threshold,
                                 numerics.regularization_max_frobenius_norm,
-                                log=lambda line: print("  - " + line, flush=True))
+                                log=lambda line: print("  - " + line, flush=True),
+                                **({"wall_volumes": wall_local_volumes, "shift_wall_volume": shift_wall_volume}
+                                   if (shift_wall_volume or wall_local_volumes is not None) else {}))
                 filled.fluid_positions = relaxed.positions
                 materials[fluid_group] = dataclasses.replace(materials[fluid_group],
                                                              initial_density=materials[fluid_group].rest_density)
@@ -994,7 +1009,7 @@ def load_case_v7(case_yaml_path: str | pathlib.Path) -> CaseV7:
         else:
             wall_source = _build_general_wall_store(wall_geometry, positions, is_wall, material_group, materials,
                                                     material_name_to_group, h, dimension, settings, particle_radius,
-                                                    lattice_fill)
+                                                    lattice_fill, wall_volumes=wall_local_volumes)
         if keep_all_walls:
             print("[case_loader_v7] DIAGNOSTIC V7_WALL_STORE_KEEP_ALL_WALLS=1: every wall layer kept", flush=True)
         positions, velocities, material_group = positions[~is_wall], velocities[~is_wall], material_group[~is_wall]

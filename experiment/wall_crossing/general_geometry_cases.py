@@ -1668,14 +1668,15 @@ def write_phase2_round6(force: bool) -> None:
 
 def write_phase2_round6_wall_volume(force: bool) -> None:
     """Phase 2 round 6, the wall-volume experiment (the user's addition 3; both switches off by default):
-    A = lattice_fill.wall_volume spacing (structured walls: the spacing along the layer x dx),
-    B = numerics.wall_crossing.wall_shift_volume wall (the particle shifting's wall segment takes the record's volume).
+    A = lattice_fill.wall_volume local (structured walls: the spacing along the layer x dx),
+    B = numerics.wall_crossing.wall_shift_volume wall (the particle shifting's wall segment takes the record's volume,
+        in force and in the fluid relaxation).
     The hexagon at rest (rule 7's walls: layered + round + structured) with A, B, and both; Taylor-Couette R1/h = 10 at
     CFL 0.15 on the structured walls with both."""
-    switch_a = ("        layer_seeding: structured\n", "        layer_seeding: structured\n        wall_volume: spacing\n")
+    switch_a = ("        layer_seeding: structured\n", "        layer_seeding: structured\n        wall_volume: local\n")
     switch_b = ("  wall_crossing:\n    geometry:\n", "  wall_crossing:\n    wall_shift_volume: wall\n    geometry:\n")
     for source in ("hydrostatic_2d_hexagon_layered_structured", "taylor_couette_2d_r10_layered_structured"):
-        for suffix, replacements, what in (("a", [switch_a], "A (lattice_fill.wall_volume spacing)"),
+        for suffix, replacements, what in (("a", [switch_a], "A (lattice_fill.wall_volume local)"),
                                            ("b", [switch_b], "B (wall_shift_volume wall)"),
                                            ("ab", [switch_a, switch_b], "A and B")):
             if source.startswith("taylor") and suffix != "ab":

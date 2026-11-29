@@ -65,6 +65,23 @@ def kernel_coefficients(support: float, dimension: int) -> tuple:
     return coefficient, coefficient / support
 
 
+# phase 2 round 6, the wall-volume experiment: numerics.wall_crossing.wall_shift_volume wall runs the build whose
+# shift (pass 2) takes every neighbour's own volume V_j (a wall's: what its record will hold; a fluid particle's: the
+# fluid's, the same number as before) instead of the fluid's for all
+WALL_VOLUME_SHADER = "fluid_relax_wall_volume.comp.spv"
+
+
+def _relax_volumes(fluid_count: int, wall_count: int, fluid_volume: float, wall_volume: float, wall_volumes) -> np.ndarray:
+    """V_j of the packed particles: the fluid's volume, then the walls' (the wall material's uniform volume, or with
+    lattice_fill.wall_volume local the per-wall volumes the wall records will hold)."""
+    if wall_volumes is None:
+        return np.concatenate([np.full(fluid_count, fluid_volume), np.full(wall_count, wall_volume)]).astype(np.float32)
+    wall_volumes = np.asarray(wall_volumes, dtype=np.float64)
+    if wall_volumes.shape[0] != wall_count:
+        raise ValueError(f"fluid_relax: {wall_volumes.shape[0]:,} wall volumes for {wall_count:,} walls")
+    return np.concatenate([np.full(fluid_count, fluid_volume), wall_volumes]).astype(np.float32)
+
+
 class RelaxKernel:
     """fluid_relax.comp on one device; buffers sized once for (particles, cells, selves)."""
 
@@ -213,7 +230,7 @@ def relax(geometry, fluid_positions: np.ndarray, wall_positions: np.ndarray, flu
           support: float, spacing: float, dimension: int, cfl: float, pst_main: float, pst_anti: float,
           regularization_xi: float, determinant_threshold: float, maximum_frobenius: float,
           device_index: int | None = None, gain: float = RELAX_GAIN, max_iterations: int = RELAX_MAX_ITERATIONS,
-          log=print) -> RelaxResult:
+          log=print, wall_volumes: np.ndarray | None = None, shift_wall_volume: bool = False) -> RelaxResult:
     from experiment.v7.utils.wall_geometry_v7 import membership
     started = time.perf_counter()
     if device_index is None:
@@ -239,8 +256,9 @@ def relax(geometry, fluid_positions: np.ndarray, wall_positions: np.ndarray, flu
                  (7, "f", regularization_xi), (8, "f", determinant_threshold), (9, "f", maximum_frobenius),
                  (10, "f", fluid_volume), (11, "u", int(grid[0])), (12, "u", int(grid[1])), (13, "u", int(grid[2])),
                  (14, "f", support), (15, "f", float(lower[0])), (16, "f", float(lower[1])), (17, "f", float(lower[2]))]
-    volumes = np.concatenate([np.full(fluid_count, fluid_volume), np.full(wall_count, wall_volume)]).astype(np.float32)
-    kernel = RelaxKernel(device_index, fluid_count + wall_count, cells, fluid_count, constants)
+    volumes = _relax_volumes(fluid_count, wall_count, fluid_volume, wall_volume, wall_volumes)
+    kernel = RelaxKernel(device_index, fluid_count + wall_count, cells, fluid_count, constants,
+                         shader_name=WALL_VOLUME_SHADER if shift_wall_volume else None)
     result = RelaxResult(positions=fluid, moving=moving, iterations=0, converged=False, gain=gain,
                          device_name=kernel.context.device_name)
 
@@ -328,7 +346,7 @@ def relax_fast(geometry, fluid_positions: np.ndarray, wall_positions: np.ndarray
                wall_volume: float, support: float, spacing: float, dimension: int, cfl: float, pst_main: float,
                pst_anti: float, regularization_xi: float, determinant_threshold: float, maximum_frobenius: float,
                device_index: int | None = None, gain: float = RELAX_GAIN, max_iterations: int = RELAX_MAX_ITERATIONS,
-               log=print) -> RelaxResult:
+               log=print, wall_volumes: np.ndarray | None = None, shift_wall_volume: bool = False) -> RelaxResult:
     from experiment.v7.utils.wall_geometry_v7 import membership
     started = time.perf_counter()
     if device_index is None:
@@ -355,8 +373,9 @@ def relax_fast(geometry, fluid_positions: np.ndarray, wall_positions: np.ndarray
                  (7, "f", regularization_xi), (8, "f", determinant_threshold), (9, "f", maximum_frobenius),
                  (10, "f", fluid_volume), (11, "u", int(grid[0])), (12, "u", int(grid[1])), (13, "u", int(grid[2])),
                  (14, "f", cell_size), (15, "f", float(lower[0])), (16, "f", float(lower[1])), (17, "f", float(lower[2]))]
-    volumes = np.concatenate([np.full(fluid_count, fluid_volume), np.full(wall_count, wall_volume)]).astype(np.float32)
-    kernel = RelaxKernel(device_index, fluid_count + wall_count, cells, fluid_count, constants)
+    volumes = _relax_volumes(fluid_count, wall_count, fluid_volume, wall_volume, wall_volumes)
+    kernel = RelaxKernel(device_index, fluid_count + wall_count, cells, fluid_count, constants,
+                         shader_name=WALL_VOLUME_SHADER if shift_wall_volume else None)
     result = RelaxResult(positions=fluid, moving=moving, iterations=0, converged=False, gain=gain,
                          device_name=kernel.context.device_name)
     timing = {"sort": 0.0, "write": 0.0, "step": 0.0, "guard": 0.0}

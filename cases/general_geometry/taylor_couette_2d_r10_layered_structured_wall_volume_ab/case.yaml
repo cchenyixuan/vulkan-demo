@@ -59,7 +59,7 @@ numerics:
         wall_layout: layered
         layer_corner: round
         layer_seeding: structured
-        wall_volume: spacing
+        wall_volume: local
         fluid_fill: flush
         fluid_relax: on
 

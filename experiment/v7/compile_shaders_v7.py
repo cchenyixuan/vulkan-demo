@@ -219,8 +219,10 @@ SHADER_VARIANTS = (
     *SHIFT_CORRECTION_VARIANTS,
     # general geometry phase 2 round 6: triangle meshes (MESH_VARIANTS above)
     *MESH_VARIANTS,
-    # general geometry phase 2 round 6: the wall-volume experiment (WALL_VOLUME_VARIANTS above)
+    # general geometry phase 2 round 6: the wall-volume experiment (WALL_VOLUME_VARIANTS above), and the fluid
+    # relaxation's shift with every neighbour's own volume (fluid_relax_v7.WALL_VOLUME_SHADER)
     *WALL_VOLUME_VARIANTS,
+    ("fluid_relax_wall_volume", "fluid_relax.comp", ("FLUID_RELAX_WALL_VOLUME_SHIFT",)),
 )
 
 

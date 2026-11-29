@@ -198,9 +198,10 @@ class LatticeFill:
     # _correct_layer_counts); "off" (the default: round 1's walls)
     layer_count_correction: str = "off"
     # phase 2, round 6, the wall-volume experiment (off by default): the wall particles' volume, "uniform" (the wall
-    # material's, as always) or "spacing" (2-D, wall_layout layered with layer_seeding structured: the material's
+    # material's, as always) or "local" (2-D, wall_layout layered with layer_seeding structured: the material's
     # volume x the particle's spacing along its layer / dx, i.e. spacing x dx with the material's calibration kept;
-    # wall_store_v7.spacing_wall_volumes, applied by the loader)
+    # wall_store_v7.local_wall_volumes, computed by the loader before the fluid relaxation and given to it and to the
+    # wall source)
     wall_volume: str = "uniform"
     # phase 2, round 3 (第三轮): with wall_layout layered, how the layers are seeded: "lattice" (rounds 1-2: the fill
     # lattice's points by depth) or "poisson" (a jittered half-spacing lattice, picked layer by layer at a minimum
@@ -285,7 +286,7 @@ LATTICE_FILL_KEYS = frozenset({"fluid_material", "wall_material", "spacing", "or
                                "wall_layout", "hole_fill", "fluid_fill", "tie_tolerance", "fluid_relax",
                                "layer_corner", "layer_count_correction", "layer_seeding", "layer_relaxation",
                                "wall_volume"})
-WALL_VOLUMES = ("uniform", "spacing")
+WALL_VOLUMES = ("uniform", "local")
 # round 9: the keys the default rule gives when the case does not write them (resolve_lattice_fill_defaults)
 DEFAULT_RULE_KEYS = ("wall_layout", "hole_fill", "fluid_fill", "fluid_relax")
 
@@ -535,8 +536,8 @@ def parse_wall_geometry(mapping: dict, dimension: int, base_directory=None) -> W
         if lattice.wall_volume not in WALL_VOLUMES:
             raise ValueError(f"lattice_fill.wall_volume: {lattice.wall_volume!r}, expected one of "
                              f"{', '.join(WALL_VOLUMES)}")
-        if lattice.wall_volume == "spacing" and dimension != 2:
-            raise ValueError("lattice_fill.wall_volume spacing: 2-D only (the spacing along a layer's line)")
+        if lattice.wall_volume == "local" and dimension != 2:
+            raise ValueError("lattice_fill.wall_volume local: 2-D only (the spacing along a layer's line)")
         if lattice.layer_relaxation not in LAYER_RELAXATIONS:
             raise ValueError(f"lattice_fill.layer_relaxation: {lattice.layer_relaxation!r}, expected one of "
                              f"{', '.join(LAYER_RELAXATIONS)}")

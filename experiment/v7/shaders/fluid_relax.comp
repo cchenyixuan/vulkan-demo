@@ -169,9 +169,17 @@ void main() {
                     float crowding_term = crowding_ratio * crowding_ratio;
                     crowding_term *= crowding_term;
                     float main_scalar = 1.0 - disorder + 0.1 * kernel_sum + 0.2 * crowding_term;
-                    particle_shift_main += -PST_BASE_FACTOR * main_scalar * kernel_gradient_corrected * VOLUME_UNIFORM;
+                    // (phase 2 round 6, the wall-volume experiment: the fluid_relax_wall_volume build takes the
+                    // neighbour's own volume here, a wall's from its record-to-be; the plain build the fluid's for
+                    // every neighbour, as before, and compiles to the same bytes)
+#ifdef FLUID_RELAX_WALL_VOLUME_SHIFT
+#define RELAX_SHIFT_VOLUME particles[slot].w
+#else
+#define RELAX_SHIFT_VOLUME VOLUME_UNIFORM
+#endif
+                    particle_shift_main += -PST_BASE_FACTOR * main_scalar * kernel_gradient_corrected * RELAX_SHIFT_VOLUME;
                     float anti_scalar = (distance / DELTA_X) * PST_ANTI_SHIFT_COEFFICIENT;
-                    particle_shift_anti += PST_BASE_FACTOR * anti_scalar * kernel_gradient_corrected * VOLUME_UNIFORM;
+                    particle_shift_anti += PST_BASE_FACTOR * anti_scalar * kernel_gradient_corrected * RELAX_SHIFT_VOLUME;
                 }
             }
         }
