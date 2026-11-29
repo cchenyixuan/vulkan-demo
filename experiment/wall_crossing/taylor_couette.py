@@ -99,6 +99,18 @@ def run(arguments) -> int:
     expected = int(case.initial.positions.shape[0])
     history = []
     averaged = {"samples": 0, "first": None}
+    # phase 2 round 7 (claude/thesis_check_report.md 3.11): with --windows L the same bin sums over every window
+    # ((k - 1) L, k L] of the whole run, written to windows.npz at the end of each window (a long run that dies keeps
+    # its finished windows)
+    window_keys = ("velocity", "pressure", "count", "exact_velocity", "exact_pressure", "radius", "inverse_radius")
+    windows = []
+
+    def write_windows(finished: int) -> None:
+        if finished <= 0:
+            return
+        np.savez(out / "windows.npz", length=arguments.windows, edges=edges,
+                 samples=np.array([window["samples"] for window in windows[:finished]]),
+                 **{key: np.stack([window[key] for window in windows[:finished]]) for key in window_keys})
     start_average = arguments.time - arguments.average
 
     with LoggedRun(kind="taylor_couette", case=str(case_path).replace("\\", "/")) as log:
@@ -139,6 +151,18 @@ def run(arguments) -> int:
             sample_exact = np.bincount(index, weights=analytic(radius, rest_density)[0], minlength=bins) / sample_count
             row["velocity_l2_particles_sample"] = float(np.sqrt(np.mean((sample_velocity - sample_exact) ** 2))
                                                         / np.sqrt(np.mean(sample_exact ** 2)))
+            if arguments.windows > 0.0:
+                number = int(max(step * timestep - 1e-9, 0.0) // arguments.windows)
+                while len(windows) <= number:
+                    write_windows(len(windows))
+                    windows.append({**{key: np.zeros(bins) for key in window_keys}, "samples": 0})
+                window = windows[number]
+                exact_now = analytic(radius, rest_density)
+                for key, weights in (("velocity", azimuthal), ("pressure", state["pressures"]), ("count", None),
+                                     ("exact_velocity", exact_now[0]), ("exact_pressure", exact_now[1]),
+                                     ("radius", radius), ("inverse_radius", 1.0 / radius)):
+                    window[key] += np.bincount(index, weights=weights, minlength=bins)
+                window["samples"] += 1
             history.append(row)
             if state["alive"] != expected or not np.isfinite(speed).all():
                 raise RuntimeError(f"step {step}: alive {state['alive']} of {expected}, finite "
@@ -162,6 +186,7 @@ def run(arguments) -> int:
                             expected_uuids=arguments.uuid or None, application_name="taylor_couette")
         elapsed = time.perf_counter() - started
         log.record["gpu_uuids"] = outcome["device_uuids"]
+    write_windows(len(windows))
 
     count = np.maximum(sums["count"], 1)
     centres = 0.5 * (edges[:-1] + edges[1:])
@@ -365,6 +390,8 @@ def main() -> int:
     run_parser.add_argument("--time", type=float, default=40.0)
     run_parser.add_argument("--average", type=float, default=5.0)
     run_parser.add_argument("--sample-time", type=float, default=0.1)
+    run_parser.add_argument("--windows", type=float, default=0.0,
+                            help="also the bin sums of every window of this length over the whole run (windows.npz)")
     run_parser.add_argument("--name", default=None)
     run_parser.add_argument("--case", default=None, help="another case file (a variant of the ratio's case)")
     commands.add_parser("table")
