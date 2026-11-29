@@ -1525,6 +1525,11 @@ def write_phase2_round5(force: bool) -> None:
     # 2.3
     write("hydrostatic_3d_hexagonal_prism", hexagonal_prism_text(True), force)
     write("hydrostatic_3d_hexagonal_prism_default", hexagonal_prism_text(False), force)
+    # 2.3, added after the lattice control blew up (t = 0.72): rule 2's walls, where the non-right polyhedra went
+    # before rule 6
+    fill_variant("hydrostatic_3d_hexagonal_prism", "hydrostatic_3d_hexagonal_prism_fitted_flush_relax",
+                 FITTED_DEFAULT_KEYS, "rule 2's walls (fitted, the hole fill, flush, the fluid relaxation): the walls the "
+                 "non-right polyhedra had before rule 6", force, round_label=ROUND5_LABEL)
     # thesis check 3.3
     for source in ("hydrostatic_2d_square30", "hydrostatic_2d_box_half_spaces"):
         fill_variant(source, f"{source}_fitted_flush_relax", FITTED_DEFAULT_KEYS,

@@ -245,8 +245,10 @@ PHASE2_ROUND5_STATE_ROOT = "logs/geometry_p2/round5/regression/box_run/box_run"
 PHASE2_ROUND5_STATES = tuple(
     (f"p2r5_{label}", case, step) for label, case, step in (
         ("hexagon_rule7", "general_geometry/hydrostatic_2d_hexagon_default_rule7", 33000),
-        ("prism_lattice", "general_geometry/hydrostatic_3d_hexagonal_prism", 8000),
+        # the lattice control blows up at t ~ 0.7 (2.3): its state at t = 0.48
+        ("prism_lattice", "general_geometry/hydrostatic_3d_hexagonal_prism", 4000),
         ("prism_rule6", "general_geometry/hydrostatic_3d_hexagonal_prism_default", 8000),
+        ("prism_fitted", "general_geometry/hydrostatic_3d_hexagonal_prism_fitted_flush_relax", 8000),
         ("square30_fitted", "general_geometry/hydrostatic_2d_square30_fitted_flush_relax", 33000),
         ("box_fitted", "general_geometry/hydrostatic_2d_box_half_spaces_fitted_flush_relax", 33000),
         ("couette_r10_cfl0p075", "general_geometry/taylor_couette_2d_r10_fitted_flush_relax_cfl0p075", 5000),
@@ -254,7 +256,9 @@ PHASE2_ROUND5_STATES = tuple(
         ("couette_r40_cfl0p075", "general_geometry/taylor_couette_2d_r40_fitted_flush_relax_cfl0p075", 20000),
         ("n250_pst0p05", "lid_driven_cavity_2d_n250_xi0p001_eps0p0025_crossing_pst0p05", 33000),
         ("n250_pst0p02", "lid_driven_cavity_2d_n250_xi0p001_eps0p0025_crossing_pst0p02", 33000),
-        ("n250_pst0p01", "lid_driven_cavity_2d_n250_xi0p001_eps0p0025_crossing_pst0p01", 33000)))
+        # pst_main 0.01 loses its particles by t = 0.18 here and overflows a voxel at t = 0.39 on the remote (thesis
+        # check 3.9): its state at t = 0.09
+        ("n250_pst0p01", "lid_driven_cavity_2d_n250_xi0p001_eps0p0025_crossing_pst0p01", 3000)))
 for _label, _case, _step in PHASE2_ROUND5_STATES:
     COVERAGE_STATES[_label] = (f"cases/{_case}/case.yaml",
                                f"{PHASE2_ROUND5_STATE_ROOT}/state_{_label}/checkpoints/c{_step:010d}.npz")
