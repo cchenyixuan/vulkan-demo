@@ -185,7 +185,7 @@ def layer_area(geometry, depth: float):
     from experiment.v7.utils.wall_geometry_v7 import PRIMITIVE_HALF_SPACE
     primitives = geometry.primitives
     if len(primitives) == 6 and all(primitive.kind == PRIMITIVE_HALF_SPACE for primitive in primitives):
-        normals = np.array([primitive.normal for primitive in primitives])
+        normals = np.array([primitive.direction for primitive in primitives])
         points = np.array([primitive.point for primitive in primitives])
         sides = []
         used = set()
@@ -204,7 +204,7 @@ def layer_area(geometry, depth: float):
     if len(cylinders) == 2 and len(planes) == 2:
         radii = sorted(float(primitive.radius) for primitive in cylinders)
         inner, outer = radii
-        height = abs(float(np.dot(np.asarray(planes[1].point) - np.asarray(planes[0].point), planes[0].normal)))
+        height = abs(float(np.dot(np.asarray(planes[1].point) - np.asarray(planes[0].point), planes[0].direction)))
         d = depth
         return (2.0 * np.pi * (inner - d) * height + 2.0 * np.pi * (outer + d) * height
                 + 2.0 * np.pi * (outer ** 2 - inner ** 2)
@@ -289,6 +289,286 @@ def generation(arguments) -> int:
     return 0
 
 
+def generation_table(arguments) -> int:
+    from experiment.wall_crossing import geometry_p2_round1 as round1
+    old = json.loads((round1.CACHE / "generation.json").read_text(encoding="utf-8"))
+    label_of_source = {source: label for label, source in round1.GENERATION.items()}
+    lines = ["| 几何 | 撒种 | 最近邻最小 / Δx（≥ 0.8） | 最大空隙 / Δx（2-D ≤ 0.8，3-D ≤ 0.9） | 每层点数最大偏差（≤ 3 %） | "
+             "2-D 最差的一个闭合环 | 壁面松弛次数 | 壁面粒子 | 判定 |", "|---|---|---|---|---|---|---|---|---|"]
+    verdicts = {}
+    for source, label in GENERATION_LABELS.items():
+        path = CACHE / f"generation_{source}_layered_poisson.json"
+        if not path.exists():
+            lines.append(f"| {label} | poisson | 没算 | | | | | | |")
+            verdicts[source] = False
+            continue
+        entry = json.loads(path.read_text(encoding="utf-8"))
+        gap_limit = 0.8 if entry["dimension"] == 2 else 0.9
+        layer_maximum = entry["counts"]["maximum"]
+        passed = (entry["nearest_minimum"] >= 0.8 and entry["gap_maximum"] <= gap_limit
+                  and layer_maximum is not None and layer_maximum <= 0.03)
+        if source != "hydrostatic_2d_triangle":     # acute: out of the supported range, reported only
+            verdicts[source] = passed
+        failed = [item for item, ok in (("最近邻", entry["nearest_minimum"] >= 0.8),
+                                        ("空隙", entry["gap_maximum"] <= gap_limit),
+                                        ("层点数", layer_maximum is not None and layer_maximum <= 0.03)) if not ok]
+        loop = entry["counts"]["loop_maximum"]
+        lines.append(f"| {label} | **poisson** | {entry['nearest_minimum']:.3f} | {entry['gap_maximum']:.3f} | "
+                     + ("—" if layer_maximum is None else f"{100 * layer_maximum:.1f} %") + " | "
+                     + ("—" if loop is None else f"{100 * loop:.1f} %") + f" | {entry['iterations']} | {entry['walls']:,} | "
+                     + ("过" if passed else "**没过**（" + "、".join(failed) + "）")
+                     + ("（锐角，不计）" if source == "hydrostatic_2d_triangle" else "") + " |")
+        # the old seeding: round 1's 4.1 numbers; the layer counts of the two comparisons (computed this round)
+        lattice_path = CACHE / f"generation_{source}_layered_round.json"
+        old_entry = old.get(f"{label_of_source.get(source, '')}|round")
+        if lattice_path.exists():
+            lattice = json.loads(lattice_path.read_text(encoding="utf-8"))
+            lines.append(f"| | lattice（本轮算） | {lattice['nearest_minimum']:.3f} | {lattice['gap_maximum']:.3f} | "
+                         + f"{100 * lattice['counts']['maximum']:.1f} % | "
+                         + ("—" if lattice["counts"]["loop_maximum"] is None else
+                            f"{100 * lattice['counts']['loop_maximum']:.1f} %")
+                         + f" | {lattice['iterations']} | {lattice['walls']:,} | |")
+        elif old_entry:
+            lines.append(f"| | lattice（第一轮 4.1） | {old_entry['nearest_minimum']:.3f} | {old_entry['gap_maximum']:.3f} | "
+                         f"没算 | | {old_entry['iterations']} | {old_entry['walls']:,} | |")
+    all_passed = all(verdicts.values())
+    write_table("generation.md", lines + [
+        "", f"**4.1 的要求{'全部满足' if all_passed else '没有全部满足'}**（正三角形是锐角，不在支持范围，只列不判）。",
+        "全部 `layered` + `round` + `flush` + 松弛，完整加载（不推进时间）。最大空隙：第七轮的量法（Ω 外离 Ω ≤ (K − ½)Δx 的带，"
+        "2-D Δx/8、3-D Δx/3 的网格采样）。每层点数：2-D 是每层所有闭合环的点数之和对环长之和 / Δx（环长 = 绕环折线长，"
+        "`wall_layers_v7.layer_loops`），另列最差的一个环；3-D 是每层点数对解析面积 / Δx²（立方体：S + 2π(a + b + c)d + 4πd²；"
+        "圆柱加端板：两个圆柱面、两块端板的环、四段四分之一圆环面）。旧撒种：45° 方腔和 Taylor–Couette R1/h = 10 本轮重算"
+        "（任务书 4.1 的对照），其余是第一轮 4.1 的数（第一轮没算层点数）。"])
+    save("generation_verdict.json", {"verdicts": verdicts, "all": all_passed})
+    return 0
+
+
+# ------------------------------------------------------------------------------------------------ 4.2 runs
+ROUND8 = REPOSITORY_ROOT / "logs" / "general_geometry" / "round8"
+ROUND7_LOGS = REPOSITORY_ROOT / "logs" / "general_geometry" / "round7"
+REMOTE_CAVITY = ROUND / "remote" / "cavity"
+
+
+def analyse(root: pathlib.Path, name: str, resolution: int, window: str):
+    from experiment.wall_crossing import geometry_p2_round1 as round1
+    saved = round1.CACHE
+    if "round3" in str(root):
+        round1.CACHE = CACHE
+    try:
+        entry = round1.analyse(root, name, resolution, window)
+    finally:
+        round1.CACHE = saved
+    return None if entry is None or "missing" in entry else entry
+
+
+def full(arguments) -> int:
+    from experiment.wall_crossing import general_geometry_round6 as round6
+    from experiment.wall_crossing import general_geometry_round7 as round7
+    from experiment.wall_crossing import geometry_p2_round1 as round1
+    round4 = round6._round4()
+    quantities, symbols = round4.QUANTITIES, round4.SYMBOLS
+    rows, verdicts, record = [], {}, {}
+    # Taylor-Couette R1/h = 10
+    mine = [entry for entry in (round7.couette_run(ROUND / "couette", f"r10_poisson_r{run}") for run in (1, 2, 3)) if entry]
+    reference = [entry for entry in (round7.couette_run(ROUND8 / "couette", f"r10_relax_r{run}") for run in (1, 2, 3))
+                 if entry]
+    if mine and reference:
+        velocity = np.array([entry["velocity"] for entry in mine])
+        base = np.array([entry["velocity"] for entry in reference])
+        torque = np.array([entry["torque"] for entry in mine])
+        test = round1.welch(base, velocity)
+        torque_ok = bool(np.all(np.abs(torque) <= 0.0005))
+        velocity_ok = test["p"] > 0.05 or velocity.mean() < base.mean()
+        conserved = all(entry["alive_constant"] for entry in mine)
+        verdicts["couette_r10"] = torque_ok and velocity_ok and conserved
+        record["couette_r10"] = {"velocity": velocity.tolist(), "reference": base.tolist(), "torque": torque.tolist(),
+                                 "welch": test}
+        rows.append(f"| Taylor–Couette R1/h = 10（{len(mine)} 次） | 力矩 \\|误差\\| ≤ 0.05 %；v_θ 对第一期贴体 + flush + 松弛 "
+                    f"({1e4 * base.mean():.2f} ± {1e4 * base.std(ddof=1):.2f}) × 10⁻⁴：p > 0.05 或均值更小 | 力矩 "
+                    + "、".join(f"{100 * value:+.3f} %" for value in torque) + f"；v_θ ({1e4 * velocity.mean():.2f} ± "
+                    f"{1e4 * (velocity.std(ddof=1) if velocity.size > 1 else 0):.2f}) × 10⁻⁴（各次 "
+                    + "、".join(f"{1e4 * value:.2f}" for value in velocity) + f"），差 {1e4 * test['difference']:+.2f}，"
+                    f"Welch p = {test['p']:.2g}；粒子数{'守恒' if conserved else '**不守恒**'} | "
+                    + ("过" if verdicts["couette_r10"] else "**没过**") + " |")
+    else:
+        rows.append("| Taylor–Couette R1/h = 10 | | 没跑完 | 没判 |")
+    # hexagon hydrostatics
+    groups = {"hexagon": ("hexagon", "layered（round，poisson）",
+                          [ROUND / "hydrostatic" / f"hexagon_poisson_r{run}" for run in (1, 2, 3)])}
+    hydro_lines, hydro = round1.hydrostatic_rows(groups, round1.GEOMETRY_LABEL)
+    entry = round1.hydrostatic_group(groups["hexagon"][2])
+    lattice = round1.hydrostatic_group(round1.LATTICE_HYDROSTATIC["hexagon"])
+    if entry:
+        verdicts["hexagon"] = hydro["hexagon"]
+        rows.append(f"| 正六边形静水，到 t = 10（{len(entry['runs'])} 次） | rms 中位数 ≤ 1.2 倍、最大中位数 ≤ 1.5 倍点阵 | "
+                    f"rms {entry['rms_median'] / lattice['rms_median']:.2f} 倍、最大 {entry['max_median'] / lattice['max_median']:.2f}"
+                    " 倍（各次 rms " + "、".join(f"{run['rms']:.2e}" for run in entry["runs"]) + "，最大 "
+                    + "、".join(f"{run['max']:.2e}" for run in entry["runs"]) + "） | "
+                    + ("过" if hydro["hexagon"] else "**没过**") + " |")
+    else:
+        rows.append("| 正六边形静水 | | 没跑完 | 没判 |")
+    # 3-D Taylor-Couette
+    smokes = [round1.smoke_entry(ROUND / "smoke" / "box_run" / f"couette3d_poisson_r{run}") for run in (1, 2)]
+    if all(smokes):
+        kept = all(entry["kept"] and entry["time"] >= 9.99 for entry in smokes)
+        verdicts["couette_3d"] = kept
+        rows.append("| 3-D Taylor–Couette，到 t = 10（2 次） | 不丢粒子 | "
+                    + "；".join(f"到 t = {entry['time']:.2f}，粒子数{'守恒' if entry['kept'] else '变了 ' + str(entry['alive'])}"
+                               f"，离墙最小 {entry['wall']:+.3f}Δx" for entry in smokes) + " | "
+                    + ("过" if kept else "**没过**") + " |")
+    else:
+        rows.append("| 3-D Taylor–Couette | | 没跑完 | 没判 |")
+    # smooth lids, 30 and 45 degrees, against the axis-aligned 250^2 (rounds 4-8's reference and windows)
+    axis_group = round7.smooth_groups()["axis_250"]
+    for degrees, name in ((30, "smooth30_poisson"), (45, "smooth45_poisson")):
+        largest, cells = 0.0, []
+        complete = True
+        for window in ("80-100", "90-110"):
+            axis = [analyse(root, run, 250, window) for root, run in axis_group[3]]
+            axis = [entry for entry in axis if entry]
+            mine_entry = analyse(REMOTE_CAVITY, name, 250, window)
+            if not axis or mine_entry is None:
+                complete = False
+                continue
+            differences = {key: 100.0 * (abs(mine_entry["values"][key]) - np.mean([abs(entry["values"][key]) for entry in axis]))
+                           / np.mean([abs(entry["values"][key]) for entry in axis]) for key in quantities}
+            largest = max(largest, max(abs(value) for value in differences.values()))
+            cells.append(f"{window}：" + "、".join(f"{symbols[key]} {value:+.3f}" for key, value in differences.items()))
+            record[f"smooth{degrees}_{window}"] = differences
+        if complete:
+            verdicts[f"smooth_{degrees}"] = largest <= 0.1
+            rows.append(f"| 旋转方腔 {degrees}°，光滑盖速，250²（1 次，远端） | 与轴对齐之差 ≤ 0.1 % | " + "；".join(cells)
+                        + f"（%）；最大 \\|差\\| {largest:.3f} % | " + ("过" if largest <= 0.1 else "**没过**") + " |")
+        else:
+            rows.append(f"| 旋转方腔 {degrees}°，光滑盖速，250² | 与轴对齐之差 ≤ 0.1 % | 没跑完 | 没判 |")
+    # uniform lid translation
+    pair = [analyse(REMOTE_CAVITY, name, 250, round1.UNIFORM_WINDOW) for name in ("uniform_poisson_00",
+                                                                                 "uniform_poisson_x1of3")]
+    if all(pair):
+        first, second = ({key: float(entry["deviation"][key]) for key in quantities} for entry in pair)
+        difference = {key: second[key] - first[key] for key in quantities}
+        largest = max(abs(value) for value in difference.values())
+        verdicts["translation"] = largest <= 0.2
+        record["translation"] = {"first": first, "second": second, "difference": difference}
+        rows.append("| 旋转方腔 30°，均匀盖速，250²，平移 (0, 0)、(Δx/3, 0)（远端） | 平移差 ≤ 0.2 pp | 对 Marchi："
+                    + "；".join(f"{label} " + "、".join(f"{symbols[key]} {values[key]:+.3f}" for key in quantities)
+                               for label, values in (("(0, 0)", first), ("(Δx/3, 0)", second)))
+                    + "；差 " + "、".join(f"{symbols[key]} {value:+.3f}" for key, value in difference.items())
+                    + f"；最大 \\|差\\| {largest:.3f} pp | " + ("过" if largest <= 0.2 else "**没过**") + " |")
+    else:
+        rows.append("| 旋转方腔 30°，均匀盖速，平移对 | 平移差 ≤ 0.2 pp | 没跑完 | 没判 |")
+    # the cube
+    axis_rows = round7.series(ROUND7_LOGS / "smoke" / "box_run" / "cube50_axis")
+    cube_rows = round7.series(ROUND / "smoke" / "box_run" / "cube50_poisson")
+    if axis_rows and cube_rows and float(cube_rows[-1]["time"]) >= 9.99:
+        differences = {moment: 100.0 * (round7.at_time(cube_rows, "kinetic_energy", moment)
+                                        / round7.at_time(axis_rows, "kinetic_energy", moment) - 1.0) for moment in (5.0, 10.0)}
+        conserved = len({int(row["alive"]) for row in cube_rows}) == 1
+        verdicts["cube"] = all(abs(value) <= 2.0 for value in differences.values()) and conserved
+        record["cube"] = differences
+        rows.append("| 3-D 旋转立方体 N = 50，到 t = 10（1 次） | 动能与轴对齐之差 ≤ 2 % | "
+                    + "、".join(f"t = {moment:g}：{value:+.2f} %" for moment, value in differences.items())
+                    + f"；粒子数{'守恒' if conserved else '**不守恒**'} | " + ("过" if verdicts["cube"] else "**没过**") + " |")
+    else:
+        rows.append("| 3-D 旋转立方体 N = 50 | | 没跑完 | 没判 |")
+    timing_path = CACHE / "generation_cavity3d_n100_rot30_walls_layered_poisson.json"
+    if timing_path.exists():
+        timing = json.loads(timing_path.read_text(encoding="utf-8"))
+        rows.append(f"| 生成用时，3-D N = 100 | 只报告 | 壁面 {timing['wall_seconds']:.1f} s + 流体松弛 "
+                    f"{timing.get('fluid_seconds', 0.0):.1f} s = {timing['wall_seconds'] + timing.get('fluid_seconds', 0.0):.1f} s"
+                    f"（整个加载 {timing['load_seconds']:.1f} s；第二轮 lattice 撒种 69.9 s） | — |")
+    write_table("full.md", ["| 检验 | 通过线 | 本轮（`layered` + `round` + `poisson` + `flush` + 松弛） | 判读 |",
+                            "|---|---|---|---|"] + rows + [
+        "", "Taylor–Couette：R1 = 0.5、R2 = 1、Re 20、c0 = 20，到 t = 40，平均 35–40（同第六、八、九轮）。静水：点阵 = 第六轮的点阵"
+            "壁面，rms = 末 1/5 段 |v| 均方根的时间平均，最大 = 同段最大 |v|。光滑盖速：差 = (|本组| − |轴对齐|) / |轴对齐|，%，窗口"
+            " 80–100、90–110，轴对齐 = 第四轮的两次。均匀盖速：截在 t = 100.05，窗口 80.05–100.05，对 Marchi 的偏差（pp）。立方体：轴对齐"
+            " = 第七轮的 `cube50_axis`。"])
+    save("full.json", {"verdicts": verdicts, "record": record})
+    return 0
+
+
+# ------------------------------------------------------------------------------------------------ figure
+FIGURE_HALF_LENGTH = 12.0     # dx: the window along the wall, each side of its centre
+
+
+def figure_panels() -> list:
+    """(title, seeding, s / dx, depth / dx, layer) of the four panels: the 45-degree cavity's bottom wall at its middle
+    (turned back by -45 degrees) and Taylor-Couette R1/h = 10's inner cylinder around the polar angle 45 degrees (s
+    along the arc), old (lattice) and new (poisson) seeding, after the wall relaxation."""
+    panels = []
+    for seeding, case in (("lattice", "cavity_2d_n250_rot45_walls_layered_round"),
+                          ("poisson", "cavity_2d_n250_rot45_walls_layered_poisson")):
+        walls, layers, spacing = np.load(CACHE / f"walls_{case}.npy"), np.load(CACHE / f"layers_{case}.npy"), 0.004
+        angle = np.radians(-45.0)
+        turned = walls[:, :2] @ np.array([[np.cos(angle), np.sin(angle)], [-np.sin(angle), np.cos(angle)]])
+        along, depth = turned[:, 0] / spacing, (-0.502 - turned[:, 1]) / spacing
+        inside = (np.abs(along) <= FIGURE_HALF_LENGTH) & (depth > -0.5) & (depth < 6.0)
+        panels.append(("45° 平墙（方腔底边中段）", seeding, along[inside], depth[inside], layers[inside]))
+    for seeding, case in (("lattice", "taylor_couette_2d_r10_layered_round"),
+                          ("poisson", "taylor_couette_2d_r10_layered_poisson")):
+        walls, layers, spacing, radius = (np.load(CACHE / f"walls_{case}.npy"), np.load(CACHE / f"layers_{case}.npy"),
+                                          0.01, 0.5)
+        r = np.hypot(walls[:, 0], walls[:, 1])
+        theta = np.arctan2(walls[:, 1], walls[:, 0]) - np.radians(45.0)
+        along, depth = radius * theta / spacing, (radius - r) / spacing
+        inside = (np.abs(along) <= FIGURE_HALF_LENGTH) & (depth > -0.5) & (depth < 6.0)
+        panels.append(("圆环 R1/h = 10 的内圆柱，极角 45° 附近", seeding, along[inside], depth[inside], layers[inside]))
+    return panels
+
+
+def figure(arguments) -> int:
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from matplotlib import font_manager
+    from scipy.spatial import cKDTree
+    for name in ("Microsoft YaHei", "SimHei", "Noto Sans CJK SC"):
+        if any(name in font.name for font in font_manager.fontManager.ttflist):
+            plt.rcParams["font.family"] = name
+            break
+    plt.rcParams["axes.unicode_minus"] = False
+    panels = figure_panels()
+    figure_, axes = plt.subplots(2, 2, figsize=(11.0, 5.1), sharex=True, sharey=True)
+    shades = plt.get_cmap("Blues")(np.linspace(0.45, 0.95, 5))
+    rows = []
+    for axis, (title, seeding, along, depth, layers) in zip(axes.ravel(), panels):
+        points = np.column_stack([along, depth])
+        pairs = cKDTree(points).query_pairs(0.8, output_type="ndarray")
+        for first, second in pairs:
+            axis.plot(points[[first, second], 0], points[[first, second], 1], color="#d95f02", linewidth=2.0, zorder=1)
+        for k in range(5):
+            mask = layers == k
+            axis.scatter(along[mask], depth[mask], s=26, color=shades[k], edgecolor="white", linewidth=0.6, zorder=2,
+                         label=f"第 {k} 层" if axis is axes[0, 0] else None)
+        nearest, _ = cKDTree(points).query(points, k=2)
+        counts = [int((layers == k).sum()) for k in range(5)]
+        axis.set_title(f"{title}：{seeding}\n窗口里各层点数 {counts}（每层应 ≈ {2 * FIGURE_HALF_LENGTH:.0f}），"
+                       f"最近邻最小 {nearest[:, 1].min():.2f}Δx", fontsize=9)
+        axis.axhline(0.0, color="#555555", linewidth=0.8)
+        axis.set_xlim(-FIGURE_HALF_LENGTH - 0.6, FIGURE_HALF_LENGTH + 0.6)
+        axis.set_ylim(5.4, -0.9)
+        axis.set_aspect("equal")
+        axis.grid(color="#e6e6e6", linewidth=0.5)
+        for along_value, depth_value, layer in zip(along, depth, layers):
+            rows.append(f"{title},{seeding},{along_value:.6f},{depth_value:.6f},{int(layer)}")
+    for axis in axes[1]:
+        axis.set_xlabel("沿墙 / Δx")
+    for axis in axes[:, 0]:
+        axis.set_ylabel("墙后深度 / Δx")
+    handles, labels = axes[0, 0].get_legend_handles_labels()
+    handles.append(plt.Line2D([], [], color="#d95f02", linewidth=2.0))
+    labels.append("< 0.8Δx 的对")
+    figure_.legend(handles, labels, loc="lower center", ncol=6, frameon=False, fontsize=9)
+    figure_.suptitle("壁面松弛之后：旧撒种（lattice，左）与新撒种（poisson，右）", fontsize=11)
+    figure_.tight_layout(rect=(0, 0.06, 1, 0.95), h_pad=1.8)
+    FIGURES.mkdir(parents=True, exist_ok=True)
+    figure_.savefig(FIGURES / "seeding_45deg.png", dpi=160)
+    (FIGURES / "seeding_45deg.csv").write_text("panel,seeding,along_over_dx,depth_over_dx,layer\n" + "\n".join(rows) + "\n",
+                                              encoding="utf-8", newline="\n")
+    print(f"wrote {FIGURES / 'seeding_45deg.png'}", flush=True)
+    return 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -298,8 +578,11 @@ def main() -> int:
     generation_parser = commands.add_parser("generation")
     generation_parser.add_argument("--cases", nargs="*", default=None)
     generation_parser.add_argument("--cached", action="store_true", help="skip the cases with a record")
+    for name in ("generation-table", "full", "figure"):
+        commands.add_parser(name)
     arguments = parser.parse_args()
-    return {"calibrate": calibrate, "generation": generation}[arguments.command](arguments)
+    return {"calibrate": calibrate, "generation": generation, "generation-table": generation_table,
+            "full": full, "figure": figure}[arguments.command](arguments)
 
 
 if __name__ == "__main__":

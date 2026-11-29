@@ -1693,6 +1693,7 @@ class FillDefaults:
     margin: Optional[float]               # the smallest distance of a sigma > 0 lattice point to a face of the extent
                                           # among those closer than h (inf: none)
     angles: Optional["CornerAngles"] = None   # phase 2 round 2: the corner check (None: not run)
+    geometry_class: Optional[str] = None      # phase 2 round 3: geometry_class() of a closed region (None: not run)
 
     @property
     def warning(self) -> Optional[str]:
@@ -1711,7 +1712,8 @@ class FillDefaults:
         if self.rule is None:
             return f"lattice_fill: {settings}; the default rule not needed (every key written in the case)"
         line = (f"lattice_fill defaults (round 9{'; rule 5: phase 2 round 2' if self.rule == 5 else ''}): "
-                f"rule {self.rule}, {self.rule_description} -> {settings}")
+                + (f"geometry class: {GEOMETRY_CLASSES[self.geometry_class]}; " if self.geometry_class else "")
+                + f"rule {self.rule}, {self.rule_description} -> {settings}")
         if self.rule == 3 and any(self.sources[key] == "rule 3" for key in ("wall_layout",)):
             line += f"; the lattice because {DEFAULT_RULE_3_REASON}"
         if self.rule == 4:
@@ -1720,6 +1722,32 @@ class FillDefaults:
         if self.rule == 5:
             line += f"; {self.angles.text()}; the lattice because {DEFAULT_RULE_5_REASON}"
         return line
+
+
+# phase 2, round 3 (claude/general_geometry_phase2_report.md 第三轮, section 5): the class of a closed, full region,
+# printed with the rule. The rules' values did not change in round 3 (the report's P3.6): the class only names what
+# the rule decided on.
+#   box      half-spaces only and every two faces that meet on the boundary at a right angle
+#   smooth   no two primitives meet on the boundary (rings, circles, spheres)
+#   other    the rest without an acute corner (non-right corners, curved-flat edges, a cylinder in a box)
+#   acute    a fluid angle below ACUTE_ANGLE_DEGREES (rule 5)
+GEOMETRY_CLASSES = {"box": "box (half-spaces only, every two meeting faces at a right angle)",
+                    "smooth": "no corners or edges (no two primitives meet on the boundary)",
+                    "other": "other (non-right corners or curved-flat edges, none acute)",
+                    "acute": "acute (a fluid angle below 85 degrees)"}
+RIGHT_ANGLE_TOLERANCE = 1.0e-4         # degrees
+
+
+def geometry_class(geometry: WallGeometry, angles: "CornerAngles") -> str:
+    """box | smooth | other | acute (see GEOMETRY_CLASSES), from fluid_corner_angles."""
+    if angles.acute:
+        return "acute"
+    if angles.minimum is None:
+        return "smooth"
+    if (all(primitive.kind == PRIMITIVE_HALF_SPACE for primitive in geometry.primitives)
+            and all(abs(value - 90.0) <= RIGHT_ANGLE_TOLERANCE for value in angles.per_pair.values())):
+        return "box"
+    return "other"
 
 
 def fill_region_closed(geometry: WallGeometry, spacing: float, support: float, lower, upper) -> tuple:
@@ -1766,13 +1794,14 @@ def resolve_lattice_fill_defaults(geometry: WallGeometry, spacing: float, suppor
             values["fluid_fill"], sources["fluid_fill"] = "flush", "implied by fluid_relax on"
         elif "fluid_threshold" in written:
             values["fluid_fill"], sources["fluid_fill"] = "standoff", "implied by the DIAGNOSTIC fluid_threshold"
-    rule, description, closed, margin, angles = None, "", None, None, None
+    rule, description, closed, margin, angles, kind = None, "", None, None, None, None
     if any(key not in values for key in ("wall_layout", "fluid_fill", "fluid_relax")):
         closed, margin = fill_region_closed(geometry, spacing, support, fill.extent_lower, fill.extent_upper)
         curved = any(primitive.kind != PRIMITIVE_HALF_SPACE for primitive in geometry.primitives)
         flat = any(primitive.kind == PRIMITIVE_HALF_SPACE for primitive in geometry.primitives)
         if closed:
             angles = fluid_corner_angles(geometry, fill.extent_lower, fill.extent_upper)
+            kind = geometry_class(geometry, angles)
         if not closed:
             rule = 4
         elif angles.acute:
@@ -1812,7 +1841,7 @@ def resolve_lattice_fill_defaults(geometry: WallGeometry, spacing: float, suppor
     check_lattice_fill_combination(resolved, decided=DEFAULT_RULE_KEYS)
     return (dataclasses.replace(geometry, lattice_fill=resolved),
             FillDefaults(rule=rule, rule_description=description, values=values, sources=sources, closed=closed,
-                         margin=margin, angles=angles))
+                         margin=margin, angles=angles, geometry_class=kind))
 
 
 # ------------------------------------------------------------------------------------------------ the check

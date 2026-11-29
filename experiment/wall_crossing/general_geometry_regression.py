@@ -189,6 +189,35 @@ PHASE2_ROUND2_STATES = (("p2r2_fitted_flush_relax", "cavity_2d_n250_rot30_walls_
 for _label, _case, _step in PHASE2_ROUND2_STATES:
     COVERAGE_STATES[_label] = (f"cases/general_geometry/{_case}/case.yaml",
                                f"{PHASE2_ROUND2_STATE_ROOT}/state_{_label}/checkpoints/c{_step:010d}.npz")
+# phase 2, round 3 (第三轮, 4.3 item 4): every new case of the round (the poisson variants, the 45-degree geometries,
+# the 45-degree cavity with the old seeding), box_run.py to t ~ 1 (N = 100: 0.24)
+# (logs/geometry_p2/round3/regression/states.sh)
+PHASE2_ROUND3_STATE_ROOT = "logs/geometry_p2/round3/regression/box_run/box_run"
+PHASE2_ROUND3_STATES = tuple(
+    (f"p2r3_{label}", case, step) for label, case, step in (
+        ("n250_box_poisson", "cavity_2d_n250_box_lattice_layered_poisson", 33000),
+        ("n250_rot30_poisson", "cavity_2d_n250_rot30_walls_layered_poisson", 33000),
+        ("n250_rot30_x1of3_poisson", "cavity_2d_n250_rot30_walls_translated_x1of3_layered_poisson", 33000),
+        ("n250_rot30_smooth_poisson", "cavity_2d_n250_rot30_walls_smooth_lid_layered_poisson", 33000),
+        ("n250_rot45", "cavity_2d_n250_rot45_walls", 33000),
+        ("n250_rot45_smooth", "cavity_2d_n250_rot45_walls_smooth_lid", 33000),
+        ("n250_rot45_round", "cavity_2d_n250_rot45_walls_layered_round", 33000),
+        ("n250_rot45_poisson", "cavity_2d_n250_rot45_walls_layered_poisson", 33000),
+        ("n250_rot45_smooth_poisson", "cavity_2d_n250_rot45_walls_smooth_lid_layered_poisson", 33000),
+        ("hexagon_poisson", "hydrostatic_2d_hexagon_layered_poisson", 33000),
+        ("triangle_poisson", "hydrostatic_2d_triangle_layered_poisson", 33000),
+        ("circle_poisson", "hydrostatic_2d_circle_layered_poisson", 33000),
+        ("box_cylinder_poisson", "hydrostatic_2d_box_cylinder_layered_poisson", 33000),
+        ("couette_r10_poisson", "taylor_couette_2d_r10_layered_poisson", 2500),
+        ("couette_r20_poisson", "taylor_couette_2d_r20_layered_poisson", 5000),
+        ("n50_3d_rot30_poisson", "cavity3d_n50_rot30_walls_layered_poisson", 8000),
+        ("n50_3d_rot45", "cavity3d_n50_rot45_walls", 8000),
+        ("n50_3d_rot45_poisson", "cavity3d_n50_rot45_walls_layered_poisson", 8000),
+        ("n100_3d_poisson", "cavity3d_n100_rot30_walls_layered_poisson", 4000),
+        ("couette_3d_poisson", "taylor_couette_3d_layered_poisson", 1500)))
+for _label, _case, _step in PHASE2_ROUND3_STATES:
+    COVERAGE_STATES[_label] = (f"cases/general_geometry/{_case}/case.yaml",
+                               f"{PHASE2_ROUND3_STATE_ROOT}/state_{_label}/checkpoints/c{_step:010d}.npz")
 for _label, _case, _step in ROUND9_STATES:
     COVERAGE_STATES[_label] = (f"cases/general_geometry/{_case}/case.yaml",
                                f"{ROUND9_STATE_ROOT}/state_{_label}/checkpoints/c{_step:010d}.npz")
