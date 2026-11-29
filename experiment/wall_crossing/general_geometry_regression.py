@@ -262,6 +262,42 @@ PHASE2_ROUND5_STATES = tuple(
 for _label, _case, _step in PHASE2_ROUND5_STATES:
     COVERAGE_STATES[_label] = (f"cases/{_case}/case.yaml",
                                f"{PHASE2_ROUND5_STATE_ROOT}/state_{_label}/checkpoints/c{_step:010d}.npz")
+# phase 2, round 6 (第六轮, section 4 item 4): every new case of the round (triangle meshes: the mesh regions, the
+# texture copies of analytic cases, and their analytic references), box_run.py to t ~ 1 or ~ 0.5
+# (logs/geometry_p2/round6/regression/states.sh); the state is the run's newest checkpoint
+PHASE2_ROUND6_STATE_ROOT = "logs/geometry_p2/round6/regression/box_run/box_run"
+PHASE2_ROUND6_CASES = (
+    "cavity_2d_n250_rot30_walls_smooth_lid_layered_structured_sdf_level2",
+    "cavity_2d_n250_rot30_walls_smooth_lid_layered_structured_sdf_level3",
+    "cavity_2d_n250_rot30_walls_smooth_lid_layered_structured_sdf_level3_texel_half",
+    "cavity_2d_n250_rot30_walls_smooth_lid_mesh", "hydrostatic_2d_hexagon_mesh",
+    "taylor_couette_2d_r5_layered_structured", "taylor_couette_2d_r20_layered_structured",
+    "taylor_couette_2d_r5_layered_structured_cfl0p075", "taylor_couette_2d_r5_layered_structured_cfl0p075_sdf_level2",
+    "taylor_couette_2d_r5_layered_structured_cfl0p075_sdf_level3",
+    "taylor_couette_2d_r10_layered_structured_cfl0p075", "taylor_couette_2d_r10_layered_structured_cfl0p075_sdf_level2",
+    "taylor_couette_2d_r10_layered_structured_cfl0p075_sdf_level3", "taylor_couette_2d_r10_mesh",
+    "taylor_couette_2d_r20_layered_structured_cfl0p075", "taylor_couette_2d_r20_layered_structured_cfl0p075_sdf_level2",
+    "taylor_couette_2d_r20_layered_structured_cfl0p075_sdf_level3",
+    "taylor_couette_2d_r10_fitted_flush_relax_cfl0p0375", "taylor_couette_2d_r20_fitted_flush_relax_cfl0p0375",
+    "hydrostatic_3d_sphere_layered_poisson_per_layer", "hydrostatic_3d_sphere_layered_poisson_per_layer_sdf_level2",
+    "hydrostatic_3d_sphere_layered_poisson_per_layer_sdf_level3",
+    "cavity3d_n50_rot30_walls_layered_poisson_per_layer_sdf_level2",
+    "cavity3d_n50_rot30_walls_layered_poisson_per_layer_sdf_level3", "cavity3d_n50_rot30_walls_mesh",
+    "taylor_couette_3d_layered_poisson_per_layer_sdf_level2", "taylor_couette_3d_layered_poisson_per_layer_sdf_level3",
+    "taylor_couette_3d_layered_poisson_per_layer_sdf_all", "taylor_couette_3d_mesh",
+    "cavity3d_n100_rot30_walls_layered_poisson_sdf_level2", "cavity3d_n100_rot30_walls_layered_poisson_sdf_level3",
+    "cavity3d_n100_rot30_walls_layered_poisson_sdf_all", "hydrostatic_3d_torus_mesh",
+    # the added diagnostic copies (7a5534f): level 3 for every pair
+    "cavity_2d_n250_rot30_walls_smooth_lid_layered_structured_sdf_all",
+    "taylor_couette_2d_r5_layered_structured_cfl0p075_sdf_all", "taylor_couette_2d_r10_layered_structured_cfl0p075_sdf_all",
+    "taylor_couette_2d_r20_layered_structured_cfl0p075_sdf_all",
+    "cavity3d_n50_rot30_walls_layered_poisson_per_layer_sdf_all")
+PHASE2_ROUND6_STATES = tuple((f"p2r6_{_case}", _case) for _case in PHASE2_ROUND6_CASES)
+for _label, _case in PHASE2_ROUND6_STATES:
+    _checkpoints = sorted((REPOSITORY_ROOT / PHASE2_ROUND6_STATE_ROOT / f"state_{_label}" / "checkpoints").glob("c*.npz"))
+    COVERAGE_STATES[_label] = (f"cases/general_geometry/{_case}/case.yaml",
+                               f"{PHASE2_ROUND6_STATE_ROOT}/state_{_label}/checkpoints/"
+                               + (_checkpoints[-1].name if _checkpoints else "none.npz"))
 for _label, _case, _step in ROUND9_STATES:
     COVERAGE_STATES[_label] = (f"cases/general_geometry/{_case}/case.yaml",
                                f"{ROUND9_STATE_ROOT}/state_{_label}/checkpoints/c{_step:010d}.npz")

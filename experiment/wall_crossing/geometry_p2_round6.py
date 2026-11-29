@@ -5,7 +5,11 @@ meshes, round 1. Tables and figures in claude/general_geometry_phase2/round6/.
     python -m experiment.wall_crossing.geometry_p2_round6 texture [--device 1]     G1: the texture against the exact sigma
     python -m experiment.wall_crossing.geometry_p2_round6 pairs [--device 1]       G2: s0, s1 against the exact crossing
     python -m experiment.wall_crossing.geometry_p2_round6 generation               B1: mesh against analytic generation
-    python -m experiment.wall_crossing.geometry_p2_round6 prism                    2.1: the lattice prism's table
+    python -m experiment.wall_crossing.geometry_p2_round6 registers [--device 1]   the near-wall pipelines' registers
+    python -m experiment.wall_crossing.geometry_p2_round6 cavity | couette | cube  A1 / A2 / A3: the runs' tables
+    python -m experiment.wall_crossing.geometry_p2_round6 rest                     B2: hexagon, torus, 3-D Taylor-Couette
+    python -m experiment.wall_crossing.geometry_p2_round6 cost | dual | regression the cost table, two cards, section 4
+    python -m experiment.wall_crossing.geometry_p2_round6 prism                    2.1: the prism without the volume constraint
 
 The G tests run the solver's own shader functions (shaders/_test_wall_mesh.comp includes wall_boundary.glsl's
 WALL_CROSSING_MESH section) on a real device, with the texture the solver would upload.
@@ -337,7 +341,11 @@ def texture_test(arguments) -> int:
                           if analytic else None)
             entry = {"texels": [int(count) for count in grid.counts], "bytes": grid.bytes, "mesh_error": mesh_error,
                      "use": use_region, "groups": {}}
-            for name, mask in (("离特征棱超过 h", feature > support), ("离特征棱不到 h", feature <= support)):
+            # the third group (outside the task's two): sigma has a kink on the surface at equal distance from the two
+            # faces of an edge, which reaches h / sin(half the fluid angle) from the edge (1.41 h at 90 degrees, 1.48 h
+            # at the smallest supported 85), one texel more in the interpolation: beyond 2 h none of it is left
+            for name, mask in (("离特征棱超过 h", feature > support), ("离特征棱不到 h", feature <= support),
+                               ("其中：离特征棱超过 2 h（任务书之外加的一组）", feature > 2.0 * support)):
                 if not mask.any():
                     lines.append(f"| {label} | {grid.counts[0]} × {grid.counts[1]} × {grid.counts[2]} | {name} | 0 | — | — | — | "
                                  f"{'—' if mesh_error is None else f'{mesh_error:.2e}'} | — |")
@@ -364,7 +372,9 @@ def texture_test(arguments) -> int:
     write_table("texture.md", lines + [
         "", f"每个几何 {arguments.points:,} 个随机点（|σ| < h），纹理的格点值是精确 σ（float32），texel = Δx，覆盖网格的包围盒外扩 h + 2Δx。"
             "“设备”= 求解器的着色器函数在 RTX 5090 上用硬件线性插值取的值（`_test_wall_mesh.comp`）；“主机”= 同一张纹理用 float64 权重的线性插值。"
-            "两者的差来自硬件插值权重的位数。精确 σ = 到三角形 / 线段的精确带符号距离。最后一列前的“网格 − 解析”是网格（折线）本身对解析形状的误差。"])
+            "两者的差来自硬件插值权重的位数。精确 σ = 到三角形 / 线段的精确带符号距离。最后一列前的“网格 − 解析”是网格（折线）本身对解析形状的误差。"
+            "线只判“离特征棱超过 h”这一组；“超过 2 h”一组是任务书之外加的：σ 在到一条棱的两个面等距的面上有折（从棱沿角平分面伸到 h / sin(流体角 / 2)，"
+            "90° 时 1.41 h），折落在“超过 h”这一组里。"])
     save("texture.json", record)
     return 0
 
@@ -405,12 +415,20 @@ def pair_test(arguments) -> int:
     """G2: every near-wall pair of a real case (3-D: the pairs of a random part of the near-wall fluid): s0 (level 2)
     and s1 (level 3) from the solver's shader function on the device against the exact crossing of the analytic
     geometry, as a length |s - s_exact| |r_j - r_i| / dx; by the wall's flag; and the flagged share against R_flag."""
+    import dataclasses
     from scipy.spatial import cKDTree
+    from experiment.v7.utils.wall_mesh_v7 import build_signed_distance_grid
     kernel = MeshKernel(arguments.device)
     rng = np.random.default_rng(SEED)
     lines = ["| 算例 | 组 | 对数 | s₀（二级）的误差 / Δx：中位数 / 95 % / 99 % / 最大 | s₁（三级）的误差 / Δx：中位数 / 95 % / 99 % / 最大 | "
              "默认（带标记的对走三级）：99 % / 最大 |", "|---|---|---|---|---|---|"]
-    share_lines = ["| 算例 | 壁面粒子 | 离特征棱不到 h | " + " | ".join(
+    # the second table: the coefficient 1 + d / max(phi, floor) the pair's ghost values are built with (the shader's
+    # depth ratio) against 1 / s_exact (capped as the floor caps it), relative; and the same with a texel of dx / 2
+    modes = (("二级", "s0"), ("默认", "default"), ("全部对走三级", "s1"), ("全部对走三级，texel = Δx/2", "half"))
+    coefficient_lines = ["| 算例 | 组 | 对数（占比） | " + " | ".join(
+        f"{label}：系数的相对误差 中位数 / 95 % / 99 %；误差 > 10 % 的对占全部对的比例" for label, _ in modes) + " |",
+        "|---|---|---|" + "---|" * len(modes)]
+    share_lines = ["| 算例 | 量 | 个数 | " + " | ".join(
         f"R_flag = {radius:g} h" if radius else "只按特征棱" for radius in FLAG_RADII) + " |",
         "|---|---|---|" + "---|" * len(FLAG_RADII)]
     record = {}
@@ -449,10 +467,19 @@ def pair_test(arguments) -> int:
             pairs[:, 1, :3] = walls[second]
             exact = exact_crossing(geometry, pairs[:, 0, :3].astype(np.float64), pairs[:, 1, :3].astype(np.float64))
             length = np.linalg.norm(pairs[:, 1, :3].astype(np.float64) - pairs[:, 0, :3].astype(np.float64), axis=1)
-            errors = {}
-            for key, refine in (("s0", 0), ("s1", 2), ("default", 1)):
-                crossing = kernel.run(source.sdf, pairs, dimension, floor, refine)[:, 1, 1].astype(np.float64)
+            errors, coefficient_errors = {}, {}
+            cap = 1.0 + support / floor
+            exact_coefficient = np.minimum(1.0 / np.maximum(exact, 1.0e-12), cap)
+            everything = np.concatenate([walls, fluid])
+            half_geometry = dataclasses.replace(geometry, mesh=dataclasses.replace(geometry.mesh, texture_spacing=0.5))
+            half_grid = build_signed_distance_grid(half_geometry, everything.min(axis=0), everything.max(axis=0), spacing,
+                                                   support)
+            for key, refine, grid in (("s0", 0, source.sdf), ("s1", 2, source.sdf), ("default", 1, source.sdf),
+                                      ("half", 2, half_grid)):
+                result = kernel.run(grid, pairs, dimension, floor, refine)
+                crossing = result[:, 1, 1].astype(np.float64)
                 errors[key] = np.abs(crossing - exact) * length / spacing
+                coefficient_errors[key] = np.abs(1.0 + result[:, 0, 3].astype(np.float64) - exact_coefficient) / exact_coefficient
             flagged = (identity & 16) != 0
             surface = geometry.mesh.surface()
             fluid_feature = surface.feature_distance(fluid[first], geometry.mesh.feature_angle_degrees) < support
@@ -470,13 +497,30 @@ def pair_test(arguments) -> int:
                 lines.append(f"| {label} | {group} | {int(mask.sum()):,}（{100.0 * mask.mean():.1f} %） | "
                              f"{quantiles(errors['s0'][mask])} | {quantiles(errors['s1'][mask])} | "
                              + (f"{np.percentile(default, 99):.4f} / {default.max():.4f}" if mask.any() else "—") + " |")
+                if mask.any():
+                    cells = []
+                    entry["groups"][group]["coefficient"] = {}
+                    for _, key in modes:
+                        value = coefficient_errors[key][mask]
+                        share = float((coefficient_errors[key][mask] > 0.1).sum() / mask.size)
+                        entry["groups"][group]["coefficient"][key] = {
+                            "median": float(np.median(value)), "p95": float(np.percentile(value, 95)),
+                            "p99": float(np.percentile(value, 99)), "share_above_10_percent": share}
+                        cells.append(f"{100 * np.median(value):.2f} % / {100 * np.percentile(value, 95):.1f} % / "
+                                     f"{100 * np.percentile(value, 99):.1f} %；{100 * share:.2f} %")
+                    coefficient_lines.append(f"| {label} | {group} | {int(mask.sum()):,}（{100.0 * mask.mean():.1f} %） | "
+                                             + " | ".join(cells) + " |")
             # the flagged share of the walls against R_flag
             feature = surface.feature_distance(walls, geometry.mesh.feature_angle_degrees) < support
             radius = source.sdf.curvature_radius(np.asarray(source.nearest_points, dtype=np.float64))
             shares = [float((feature | (radius < value * support)).mean()) for value in FLAG_RADII]
+            pair_shares = [float((feature | (radius < value * support))[second].mean()) for value in FLAG_RADII]
             entry["flag_share"] = dict(zip([str(value) for value in FLAG_RADII], shares))
+            entry["flag_pair_share"] = dict(zip([str(value) for value in FLAG_RADII], pair_shares))
             entry["feature_share"] = float(feature.mean())
-            share_lines.append(f"| {label} | {walls.shape[0]:,} | {100.0 * feature.mean():.1f} % | "
+            share_lines.append(f"| {label} | 带标记的对占全部近壁对 | {first.size:,} 对 | "
+                               + " | ".join(f"{100.0 * share:.1f} %" for share in pair_shares) + " |")
+            share_lines.append(f"| {label} | 带标记的壁面粒子占全部壁面粒子 | {walls.shape[0]:,} 个 | "
                                + " | ".join(f"{100.0 * share:.1f} %" for share in shares) + " |")
             record[name] = entry
     finally:
@@ -486,8 +530,690 @@ def pair_test(arguments) -> int:
             "s₀ = 只用第 2 步，s₁ = 所有对都再做第 3 步（诊断开关），“默认” = 只有带标记的壁面粒子的对做第 3 步；都由求解器的着色器函数在设备上算"
             "（`_test_wall_mesh.comp`，同一张纹理）。精确的 s = 连线离开解析区域 Ω 的位置（对 min_k σ_k 二分）。误差 = |s − s 精确| · |r_j − r_i| / Δx。"
             "圆和球的纹理来自折线 / 网格，所以误差里含折线本身对圆的偏差。"]
-        + [""] + share_lines + ["", "带标记的壁面粒子所占的比例（离特征棱不到 h，或最近壁面点处的曲率半径 < R_flag；默认 R_flag = 5 h）。"])
+        + [""] + share_lines + ["", "带标记的对（它的壁面粒子带标记）和带标记的壁面粒子所占的比例随 R_flag 的变化（标记 = 离特征棱不到 h，或最近壁面点处的曲率半径 < R_flag；"
+                                "默认 R_flag = 5 h；曲率半径由纹理的二阶差分得到，所以 R 正好等于 R_flag 的圆上只有一部分粒子带标记）。"])
+    write_table("pairs_coefficient.md", coefficient_lines + [
+        "", "同一批对。系数 = 1 + d / max(φ, 0.25Δx)，就是着色器用来外推壁面粒子的速度、压力的那个数（测试着色器返回的 depth ratio 加 1）；"
+            "精确值取 1 / s 精确（上限 1 + h / 下限，与下限的作用相同）。相对误差 = |系数 − 精确| / 精确。每格最后一个数是这一组里误差超过 10 % 的对"
+            "占**全部**对的比例，所以各组可以相加。最后一栏的纹理 texel = Δx/2（标记不变）。"])
     save("pairs.json", record)
+    return 0
+
+
+# ------------------------------------------------------------------------------------------------ B1 generation
+GENERATION_PAIRS = (   # (label, the mesh case, the analytic case with wall_layout layered)
+    ("旋转 30° 的方腔 250²（折线 4 段）", "cavity_2d_n250_rot30_walls_smooth_lid_mesh",
+     "cavity_2d_n250_rot30_walls_smooth_lid_layered_structured"),
+    ("圆环 R₁/h = 10（折线，段长约 Δx）", "taylor_couette_2d_r10_mesh", "taylor_couette_2d_r10_layered_structured_cfl0p075"),
+    ("正六边形（折线 6 段；任务书外加的）", "hydrostatic_2d_hexagon_mesh", "hydrostatic_2d_hexagon_default_rule7"),
+    ("旋转 30° 的立方体 N = 50（12 个三角形）", "cavity3d_n50_rot30_walls_mesh",
+     "cavity3d_n50_rot30_walls_layered_poisson_per_layer"),
+    ("圆柱加端板（15,072 个三角形）", "taylor_couette_3d_mesh", "taylor_couette_3d_layered_poisson_per_layer"),
+)
+
+
+def generation_one(name: str) -> dict:
+    """One full load (no time step): counts, |Omega| as the loader prints it, the nearest neighbours, the largest gap
+    of the wall band (random points with -L dx < sigma < 0, the distance to the nearest wall) and the walls per
+    layer; sigma is the case's own exact region distance (the mesh's, or the primitives')."""
+    import re
+    import time
+    from scipy.spatial import cKDTree
+    from experiment.v7.utils.case_loader_v7 import load_case_v7
+    from experiment.v7.utils.wall_geometry_v7 import signed_distance
+    buffer = io.StringIO()
+    started = time.perf_counter()
+    with contextlib.redirect_stdout(buffer):
+        case = load_case_v7(CASES / name / "case.yaml")
+    seconds = time.perf_counter() - started
+    text = buffer.getvalue()
+    geometry = case.numerics.wall_crossing.geometry
+    _, support, spacing, dimension = case_geometry(name)
+    walls = case.wall_source.positions[:, :3].astype(np.float64)
+    fluid = np.asarray(case.initial.positions, dtype=np.float64)[:, :3]
+    lower, upper = walls.min(axis=0), walls.max(axis=0)
+    scale = float(np.linalg.norm((upper - lower)[:dimension]))
+    reach = support + 2.0 * spacing
+
+    def sigma(points: np.ndarray) -> np.ndarray:
+        return np.concatenate([signed_distance(geometry, block, reach, scale)
+                               for block in np.array_split(points, max(1, points.shape[0] // 200_000))])
+    depth = -sigma(walls)
+    layer = np.floor(depth / spacing).astype(np.int64)
+    layer_count = int(layer.max()) + 1
+    wall_tree = cKDTree(walls[:, :dimension])
+    wall_nearest = wall_tree.query(walls[:, :dimension], k=2)[0][:, 1]
+    fluid_nearest = cKDTree(fluid[:, :dimension]).query(fluid[:, :dimension], k=2)[0][:, 1]
+    fluid_wall = wall_tree.query(fluid[:, :dimension])[0]
+    rng = np.random.default_rng(SEED)
+    band = np.zeros((0, 3))
+    wanted = 1_500_000 if dimension == 2 else 3_000_000
+    while band.shape[0] < wanted:
+        trial = lower + rng.random((wanted, 3)) * (upper - lower)
+        if dimension == 2:
+            trial[:, 2] = 0.0
+        value = sigma(trial)
+        band = np.concatenate([band, trial[(value < 0.0) & (value > -layer_count * spacing)]])[:wanted]
+    gap = wall_tree.query(band[:, :dimension])[0]
+    volume = re.search(r"against the region's ([0-9.eE+-]+) \(([^)]*)\)", text)
+    out = {"case": name, "dimension": dimension, "walls": int(walls.shape[0]), "fluid": int(fluid.shape[0]),
+           "layers": [int((layer == index).sum()) for index in range(layer_count)],
+           "depth_error": float(np.abs(depth - (layer + 0.5) * spacing).max() / spacing),
+           "volume": float(volume.group(1)) if volume else None, "volume_method": volume.group(2) if volume else "",
+           "fluid_volume": float(fluid.shape[0] * spacing ** dimension),
+           "wall_nearest_minimum": float(wall_nearest.min() / spacing),
+           "wall_nearest_mean": float(wall_nearest.mean() / spacing),
+           "fluid_nearest_minimum": float(fluid_nearest.min() / spacing),
+           "fluid_wall_minimum": float(fluid_wall.min() / spacing), "gap_maximum": float(gap.max() / spacing),
+           "gap_samples": int(band.shape[0]), "load_seconds": seconds}
+    CACHE.mkdir(parents=True, exist_ok=True)
+    np.savez(CACHE / f"generation_walls_{name}.npz", walls=walls, layer=layer)
+    save(f"generation_{name}.json", out)
+    return out
+
+
+def generation(arguments) -> int:
+    """B1: the mesh (polyline) against the analytic primitives with wall_layout layered, the same shape."""
+    from experiment.wall_crossing.geometry_p2_round4 import matched
+    lines = ["| 几何 | 来源 | 壁面粒子（各层） | 流体粒子 | \\|Ω\\|（方法） | N Δx^D − \\|Ω\\| | 壁面最近邻：最小 / 平均（Δx） | 流体最近邻最小 / 流–壁最小（Δx） | "
+             "壁面带里的最大空隙（Δx） | 壁面离自己那层（Δx） | 网格对解析：壁面位置的最大差（Δx） | 加载（s） |",
+             "|---|---|---|---|---|---|---|---|---|---|---|---|"]
+    record = {}
+    for label, mesh_case, analytic_case in GENERATION_PAIRS:
+        if arguments.only and mesh_case not in arguments.only:
+            continue
+        results = {}
+        for source, name in (("解析", analytic_case), ("网格", mesh_case)):
+            cached = CACHE / f"generation_{name}.json"
+            results[source] = (json.loads(cached.read_text(encoding="utf-8"))
+                               if cached.exists() and not arguments.force else generation_one(name))
+        first = np.load(CACHE / f"generation_walls_{analytic_case}.npz")["walls"]
+        second = np.load(CACHE / f"generation_walls_{mesh_case}.npz")["walls"]
+        spacing = (results["解析"]["fluid_volume"] / results["解析"]["fluid"]) ** (1.0 / results["解析"]["dimension"])
+        difference = matched(first, second) / spacing
+        record[mesh_case] = {"results": results, "difference": difference}
+        for source in ("解析", "网格"):
+            row = results[source]
+            lines.append(
+                f"| {label} | {source} | {row['walls']:,}（{'、'.join(f'{count:,}' for count in row['layers'])}） | "
+                f"{row['fluid']:,} | {row['volume']:.8g}（{row['volume_method']}） | "
+                f"{100.0 * (row['fluid_volume'] / row['volume'] - 1.0):+.4f} % | "
+                f"{row['wall_nearest_minimum']:.3f} / {row['wall_nearest_mean']:.3f} | "
+                f"{row['fluid_nearest_minimum']:.3f} / {row['fluid_wall_minimum']:.3f} | {row['gap_maximum']:.3f} | "
+                f"{row['depth_error']:.1e} | "
+                + ("—" if source == "解析" else ("个数不同，不比" if not np.isfinite(difference) else f"{difference:.2e}"))
+                + f" | {row['load_seconds']:.0f} |")
+            print(lines[-1], flush=True)
+    write_table("generation.md", lines + [
+        "", "各算例完整加载一次（不跑时间步）。层 = floor(深度 / Δx)，深度 = −σ，σ 用各自的精确带符号距离（网格：到三角形 / 线段；解析：图元）。"
+            "最大空隙：壁面带（−LΔx < σ < 0，L = 层数）里 150 万（2-D）/ 300 万（3-D）个随机点到最近壁面粒子的距离的最大值。"
+            "“壁面位置的最大差”= 两组壁面粒子互相找最近点的最大距离（个数相同时）；3-D 的 `poisson` 撒点两边各自随机，位置不逐点对应，只比统计量。"])
+    save("generation.json", record)
+    return 0
+
+
+# ------------------------------------------------------------------------------------------------ registers
+REGISTER_CASES = (   # (label, case)
+    ("2-D 方腔 250² 转 30°：解析", "cavity_2d_n250_rot30_walls_smooth_lid_layered_structured"),
+    ("2-D 方腔 250² 转 30°：二级", "cavity_2d_n250_rot30_walls_smooth_lid_layered_structured_sdf_level2"),
+    ("2-D 方腔 250² 转 30°：三级", "cavity_2d_n250_rot30_walls_smooth_lid_layered_structured_sdf_level3"),
+    ("2-D Taylor–Couette R₁/h = 10（转动物体）：解析", "taylor_couette_2d_r10_layered_structured_cfl0p075"),
+    ("2-D Taylor–Couette R₁/h = 10：三级", "taylor_couette_2d_r10_layered_structured_cfl0p075_sdf_level3"),
+    ("3-D 立方体 N = 100 转 30°：解析", "cavity3d_n100_rot30_walls_layered_poisson"),
+    ("3-D 立方体 N = 100 转 30°：二级", "cavity3d_n100_rot30_walls_layered_poisson_sdf_level2"),
+    ("3-D 立方体 N = 100 转 30°：三级", "cavity3d_n100_rot30_walls_layered_poisson_sdf_level3"),
+    ("3-D 立方体 N = 100 转 30°：全部对走三级（诊断）", "cavity3d_n100_rot30_walls_layered_poisson_sdf_all"),
+    ("3-D 圆柱加端板（转动物体）：解析", "taylor_couette_3d_layered_poisson_per_layer"),
+    ("3-D 圆柱加端板：二级", "taylor_couette_3d_layered_poisson_per_layer_sdf_level2"),
+    ("3-D 圆柱加端板：三级", "taylor_couette_3d_layered_poisson_per_layer_sdf_level3"),
+    ("3-D 圆柱加端板：全部对走三级（诊断）", "taylor_couette_3d_layered_poisson_per_layer_sdf_all"),
+)
+
+
+def registers(arguments) -> int:
+    """The register count of the near-wall pipelines (VK_KHR_pipeline_executable_properties through
+    pipeline_statistics.py; nothing dispatched), the mesh builds next to the analytic ones."""
+    from experiment.wall_crossing.wall_store_check import theoretical_occupancy
+    out = ROUND / "registers"
+    out.mkdir(parents=True, exist_ok=True)
+    environment = {**os.environ, "OPENBLAS_NUM_THREADS": "1", "PYTHONIOENCODING": "utf-8",
+                   "V7_WALL_CROSSING_SPLIT_DISPATCH": "1", "V7_FLUID_RELAX_DEVICE": str(arguments.device)}
+    wanted = (("correction_density_all_split_near_wall", "融合遍 近壁"), ("force_all_split_near_wall", "受力 近壁"),
+              ("correction_density_all_split_interior", "融合遍 内部"), ("force_all_split_interior", "受力 内部"))
+    lines = ["| 算例 | " + " | ".join(f"{label}：寄存器 / 理论占用率" for _, label in wanted) + " |",
+             "|---|" + "---|" * len(wanted)]
+    summary = {}
+    for label, case in REGISTER_CASES:
+        path = out / f"{case}.json"
+        if not path.exists() or arguments.force:
+            result = subprocess.run([sys.executable, str(REPOSITORY_ROOT / "experiment" / "wall_crossing" /
+                                                         "pipeline_statistics.py"), "--case",
+                                     f"cases/general_geometry/{case}/case.yaml", "--device", str(arguments.device),
+                                     "--filter", "correction_density,force", "--out", str(path)],
+                                    env=environment, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                                    cwd=str(REPOSITORY_ROOT))
+            if result.returncode != 0:
+                raise RuntimeError(result.stdout[-2000:] + result.stderr[-2000:])
+        report = json.loads(path.read_text(encoding="utf-8"))
+        cells = []
+        summary[case] = {}
+        for pipeline, _ in wanted:
+            entry = report["pipelines"].get(pipeline)
+            if not entry:
+                cells.append("—")
+                continue
+            count = int(entry[0]["statistics"]["Register Count"])
+            summary[case][pipeline] = count
+            cells.append(f"{count} / {100 * theoretical_occupancy(count):.1f} %")
+        lines.append(f"| {label} | " + " | ".join(cells) + " |")
+        print(lines[-1], flush=True)
+    write_table("registers.md", lines + [
+        "", "`pipeline_statistics.py`（VK_KHR_pipeline_executable_properties，不派发），`V7_WALL_CROSSING_SPLIT_DISPATCH=1` 下的近壁 / 内部管线；"
+            "占用率按 `wall_store_check.theoretical_occupancy`（GB202：寄存器按 8 取整，工作组 4 个 warp，每个 SM 48 个 warp）。"
+            "“全部对走三级”与“带标记的走三级”是同一个模块、不同的 spec 常量 154，驱动按常量各编一份。"])
+    save("registers.json", summary)
+    return 0
+
+
+# ------------------------------------------------------------------------------------------------ A and B: the runs
+MODES = (("analytic", "解析"), ("level2", "二级"), ("level3", "三级（默认：带标记的壁面粒子再取一次）"),
+         ("all", "全部对走三级（诊断开关；任务书外加跑）"))
+A2_LOCAL = ROUND / "couette_a2"
+A2_REMOTE = ROUND / "remote" / "couette_a2"
+A2_RUNS = {5: 2, 10: 3, 20: 2}
+
+
+def couette_runs(ratio: int, mode: str) -> list:
+    from experiment.wall_crossing import thesis_check
+    entries = []
+    for run in range(1, A2_RUNS[ratio] + 1):
+        for root in (A2_LOCAL, A2_REMOTE):
+            entry = thesis_check.couette_entry(root, f"r{ratio}_{mode}_r{run}")
+            if entry:
+                entry["where"] = "远端" if root == A2_REMOTE else "本机"
+                entries.append(entry)
+                break
+    return entries
+
+
+def couette_table(arguments) -> int:
+    """A2: Taylor-Couette R1/h = 5, 10, 20, CFL 0.075, the same particles (wall_layout layered, structured), the pair
+    geometry analytic / level 2 / level 3 (+ the added level 3 for every pair). The line (R1/h >= 10), level 3 against
+    analytic: |torque difference| <= 0.01 pp, and v_theta indistinguishable (Welch p > 0.05) or <= 1.2 x."""
+    from scipy import stats
+    lines = ["| R₁/h | 交点 | 次数 | v_θ 的 L2 误差 ×10⁻⁴（各次） | 平均 ± 标准差 | 力矩误差 %（各次） | 平均 | 压力 L2 ×10⁻³（平均） | "
+             "粒子数守恒 | 对解析：力矩差（pp） | v_θ 误差之比 | Welch p（v_θ） | 线 |", "|---|" + "---|" * 12]
+    record, verdicts = {}, {}
+    for ratio in (5, 10, 20):
+        groups = {mode: couette_runs(ratio, mode) for mode, _ in MODES}
+        reference = groups["analytic"]
+        for mode, label in MODES:
+            runs = groups[mode]
+            if not runs:
+                lines.append(f"| {ratio} | {label} | 0 | 没跑完 |" + " |" * 9)
+                continue
+            velocity = np.array([1.0e4 * run["velocity"] for run in runs])
+            torque = np.array([100.0 * run["torque"] for run in runs])
+            pressure = np.array([1.0e3 * run["pressure"] for run in runs])
+            entry = {"runs": len(runs), "velocity": velocity.tolist(), "torque": torque.tolist(),
+                     "alive": all(run["alive_constant"] for run in runs), "where": sorted({run["where"] for run in runs})}
+            cells = ["—", "—", "—", "—"]
+            if mode != "analytic" and reference:
+                reference_velocity = np.array([1.0e4 * run["velocity"] for run in reference])
+                reference_torque = np.array([100.0 * run["torque"] for run in reference])
+                difference = float(torque.mean() - reference_torque.mean())
+                ratio_value = float(velocity.mean() / reference_velocity.mean())
+                p_value = (float(stats.ttest_ind(velocity, reference_velocity, equal_var=False).pvalue)
+                           if len(velocity) > 1 and len(reference_velocity) > 1 else float("nan"))
+                passed = abs(difference) <= 0.01 and (p_value > 0.05 or ratio_value <= 1.2)
+                entry.update({"torque_difference": difference, "velocity_ratio": ratio_value, "welch_p": p_value,
+                              "passed": passed})
+                verdict = ("过" if passed else "**没过**") if ratio >= 10 else ("（不设线）" + ("过" if passed else "没过"))
+                if mode == "level3" and ratio >= 10:
+                    verdicts[ratio] = passed
+                cells = [f"{difference:+.4f}", f"{ratio_value:.2f}", f"{p_value:.3f}", verdict]
+            record[f"{ratio}_{mode}"] = entry
+            lines.append(
+                f"| {ratio} | {label} | {len(runs)}（{'、'.join(entry['where'])}） | "
+                + "、".join(f"{value:.2f}" for value in velocity) + " | "
+                + (f"{velocity.mean():.2f} ± {velocity.std(ddof=1):.2f}" if len(runs) > 1 else f"{velocity.mean():.2f}")
+                + " | " + "、".join(f"{value:+.4f}" for value in torque) + f" | {torque.mean():+.4f} | "
+                + f"{pressure.mean():.2f} | {'是' if entry['alive'] else '**否**'} | " + " | ".join(cells) + " |")
+    write_table("couette.md", lines + [
+        "", "2-D Taylor–Couette，R₂ = 2R₁，Re 100，CFL 0.075，到 t = 40，平均窗口 35–40；同一组粒子（解析图元生成，`layered` + `structured`），"
+            "纹理来自两个圆的折线（段长约 Δx）。误差对粒子自己所在的半径算（`*_particles`）。线（R₁/h ≥ 10，三级对解析）："
+            "力矩误差之差 ≤ 0.01 pp，且 v_θ 分不出（Welch p > 0.05）或不超过解析的 1.2 倍。R_flag = 5 h 时 R₁/h = 10、20 的圆没有带标记的壁面粒子，"
+            "那里“三级”与“二级”算的是同一样东西（差别只是各次之间的涨落）；“全部对走三级”是任务书之外加跑的。"])
+    save("couette.json", {"rows": record, "verdicts": verdicts})
+    return 0
+
+
+A1_RUNS = (("analytic", "解析", ROUND / "remote" / "cavity", "a1_analytic"),
+           ("level2", "二级", ROUND / "remote" / "cavity", "a1_level2"),
+           ("level3", "三级", ROUND / "remote" / "cavity", "a1_level3"),
+           ("level3_texel_half", "三级，texel = Δx/2", ROUND / "a1" / "cavity", "a1_level3_texel_half"),
+           ("all", "全部对走三级（任务书外加跑）", ROUND / "a1" / "cavity", "a1_all"))
+
+
+def cavity_table(arguments) -> int:
+    """A1: the turned 250^2 cavity (walls only, smooth lid), one run each; the four quantities over the windows
+    80-100 and 90-110 (rounds 4-8's analysis); the line: level 3 against analytic within 0.05 % in all four."""
+    from experiment.wall_crossing import geometry_p2_round1 as round1
+    from experiment.wall_crossing import general_geometry_round4 as general4
+    quantities, symbols = general4.QUANTITIES, general4.SYMBOLS
+
+    def analyse(root, name, window):
+        saved = round1.CACHE
+        round1.CACHE = CACHE
+        try:
+            entry = round1.analyse(root, name, 250, window)
+        finally:
+            round1.CACHE = saved
+        return None if entry is None or "missing" in entry else entry
+    lines = ["| 交点 | 窗口 | " + " | ".join(symbols[key] for key in quantities) + " | 对解析的差 %："
+             + "、".join(symbols[key] for key in quantities) + " | 最大 \\|差\\| % | 线（≤ 0.05 %） |",
+             "|---|---|" + "---|" * (len(quantities) + 3)]
+    record = {}
+    values = {}
+    for key, label, root, name in A1_RUNS:
+        for window in ("80-100", "90-110"):
+            entry = analyse(root, name, window)
+            if entry is None:
+                lines.append(f"| {label} | {window} | 没跑完 |" + " |" * (len(quantities) + 2))
+                continue
+            values[(key, window)] = {quantity: float(entry["values"][quantity]) for quantity in quantities}
+    for key, label, root, name in A1_RUNS:
+        largest_all = 0.0
+        for window in ("80-100", "90-110"):
+            mine, reference = values.get((key, window)), values.get(("analytic", window))
+            if mine is None:
+                continue
+            cells = " | ".join(f"{mine[quantity]:+.6f}" for quantity in quantities)
+            if key == "analytic" or reference is None:
+                lines.append(f"| {label} | {window} | {cells} | — | — | — |")
+                continue
+            differences = {quantity: 100.0 * (abs(mine[quantity]) - abs(reference[quantity])) / abs(reference[quantity])
+                           for quantity in quantities}
+            largest = max(abs(value) for value in differences.values())
+            largest_all = max(largest_all, largest)
+            record[f"{key}_{window}"] = {"values": mine, "differences": differences, "largest": largest}
+            lines.append(f"| {label} | {window} | {cells} | " + "、".join(f"{differences[quantity]:+.4f}" for quantity in quantities)
+                         + f" | {largest:.4f} | " + ("过" if largest <= 0.05 else "**没过**") + " |")
+        if key != "analytic" and any(f"{key}_{window}" in record for window in ("80-100", "90-110")):
+            record[key] = {"largest": largest_all, "passed": largest_all <= 0.05}
+    write_table("cavity.md", lines + [
+        "", "旋转 30° 的方腔 250²，只转墙，光滑盖速，Re 1000；同一组粒子（`layered` + `structured` + `flush` + 松弛），`cavity_run.py` 到 t = 110，"
+            "各 1 次。四个量和两个窗口同第四–八轮；差 = (|量| − |解析的量|) / |解析的量|。解析、二级、三级在远端的 5090 上跑（三个同时），"
+            "texel = Δx/2 和“全部对走三级”在本机的 5090 上跑。"])
+    save("cavity.json", record)
+    return 0
+
+
+def series_rows(directory: pathlib.Path):
+    import csv
+    path = directory / "series.csv"
+    if not path.exists():
+        return None
+    with open(path, encoding="utf-8") as handle:
+        return list(csv.DictReader(handle))
+
+
+def cube_table(arguments) -> int:
+    """A3: the turned N = 50 cube cavity (walls only), box_run to t = 10, one run each; the kinetic energy at the end
+    and its mean over t in [8, 10]; the line: level 3 against analytic within 0.2 %."""
+    lines = ["| 交点 | 到 t | 动能（末） | 对解析 % | 动能（t = 8–10 的平均） | 对解析 % | 粒子数 | 最大速度 | 离墙最小距离 / Δx | 回退 / 溢出 | "
+             "步 / 秒 | 线（末动能差 ≤ 0.2 %） |", "|---|" + "---|" * 11]
+    record = {}
+    reference = None
+    for mode, label in MODES:
+        directory = ROUND / "a3" / "box_run" / f"cube_{mode}"
+        rows = series_rows(directory)
+        if not rows or not (directory / "summary.json").exists():
+            lines.append(f"| {label} | 没跑完 |" + " |" * 10)
+            continue
+        summary = json.loads((directory / "summary.json").read_text(encoding="utf-8"))
+        time = np.array([float(row["time"]) for row in rows])
+        energy = np.array([float(row["kinetic_energy"]) for row in rows])
+        alive = sorted({int(row["alive"]) for row in rows})
+        entry = {"time": float(time[-1]), "final": float(energy[-1]), "mean": float(energy[time >= 8.0].mean()),
+                 "alive": alive, "speed": max(float(row["speed_maximum"]) for row in rows),
+                 "wall": min(float(row["wall_distance_minimum_over_spacing"]) for row in rows),
+                 "fallbacks": max(int(row["gradient_fallbacks"]) for row in rows),
+                 "overflow": max(int(row["overflow"]) for row in rows), "rate": float(summary["steps_per_second"])}
+        if mode == "analytic":
+            reference = entry
+        cells = ["—", "—", "—"]
+        if reference is not None and mode != "analytic":
+            entry["final_difference"] = 100.0 * (entry["final"] / reference["final"] - 1.0)
+            entry["mean_difference"] = 100.0 * (entry["mean"] / reference["mean"] - 1.0)
+            entry["passed"] = abs(entry["final_difference"]) <= 0.2
+            cells = [f"{entry['final_difference']:+.3f}", f"{entry['mean_difference']:+.3f}",
+                     "过" if entry["passed"] else "**没过**"]
+        record[mode] = entry
+        lines.append(f"| {label} | {entry['time']:.2f} | {entry['final']:.4f} | {cells[0]} | {entry['mean']:.4f} | {cells[1]} | "
+                     f"{'、'.join(f'{count:,}' for count in alive)} | {entry['speed']:.3f} | {entry['wall']:.3f} | "
+                     f"{entry['fallbacks']} / {entry['overflow']} | {entry['rate']:.0f} | {cells[2]} |")
+    write_table("cube.md", lines + [
+        "", "3-D 立方体方腔 N = 50，只转墙 30°，均匀盖速；同一组粒子（`layered` + `poisson` + 按层松弛 + `flush` + 松弛），纹理来自同一个立方体的"
+            " 12 个三角形；`box_run.py` 到 t = 10，各 1 次，本机的无显示 5090。"])
+    save("cube.json", record)
+    return 0
+
+
+HEXAGON_REFERENCE = [REPOSITORY_ROOT / "logs" / "geometry_p2" / "round4" / "hydrostatic" / f"hexagon_structured_r{run}"
+                     for run in (1, 2, 3)]
+COUETTE_3D_REFERENCE = [REPOSITORY_ROOT / "logs" / "geometry_p2" / "round4" / "smoke" / "box_run" / f"couette3d_per_layer_r{run}"
+                        for run in (1, 2)]
+
+
+def rest_table(arguments) -> int:
+    """B2: the hexagon from a polyline (hydrostatic, 2 runs; the line: rms and max <= 1.2 x rule 7's), the 3-D
+    Taylor-Couette from a mesh (2 runs, no particle lost), the torus (hydrostatic to t = 10, 2 runs, no loss)."""
+    from experiment.wall_crossing import general_geometry_round7 as round7
+    from experiment.wall_crossing import geometry_p2_round1 as round1
+    lines = ["| 算例 | 来源 | 次数 | 到 t | \\|v\\| 最大 / √(gH)（各次） | 中位数 | \\|v\\| rms（各次） | 中位数 | 压力误差 rms / ρgH | 粒子数（末 / 初） | "
+             "离墙最小距离 / Δx | 线 |", "|---|" + "---|" * 11]
+    record = {}
+
+    def hydrostatic_runs(paths):
+        out = []
+        for path in paths:
+            summary_path = path / "summary.json"
+            entry = round7.hydrostatic_summary(summary_path)
+            if entry is None:
+                continue
+            summary = json.loads(summary_path.read_text(encoding="utf-8"))
+            entry["alive"] = summary.get("alive_at_last_sample")
+            entry["particles"] = summary.get("particles")
+            out.append(entry)
+        return out
+
+    def row(label, source, runs):
+        done = [run for run in runs if not run["failed"]]
+        if not done:
+            return f"| {label} | {source} | {len(runs)} | 没跑完 / 失败 |" + " |" * 7, None
+        maximum = float(np.median([run["max"] for run in done]))
+        rms = float(np.median([run["rms"] for run in done]))
+        alive = "、".join("?" if run.get("alive") is None else f"{run['alive']:,} / {run['particles']:,}" for run in done)
+        text = (f"| {label} | {source} | {len(done)}" + (f"（另有 {len(runs) - len(done)} 次失败）" if len(done) < len(runs) else "")
+                + f" | {min(run['time'] for run in done):.2f} | " + "、".join(f"{run['max']:.2e}" for run in done)
+                + f" | {maximum:.2e} | " + "、".join(f"{run['rms']:.2e}" for run in done) + f" | {rms:.2e} | "
+                + "、".join(f"{100 * run['pressure']:.3f} %" for run in done) + f" | {alive} | "
+                + f"{min(run['wall_distance'] for run in done):.3f} | ")
+        return text, {"max": maximum, "rms": rms, "runs": done}
+    reference_text, reference = row("正六边形，静水", "解析图元，规则 7（第四轮的 `structured`，3 次）", hydrostatic_runs(HEXAGON_REFERENCE))
+    lines.append(reference_text + "— |")
+    mesh_text, mesh = row("正六边形，静水", "折线（6 段）", hydrostatic_runs([ROUND / "b2" / "hydrostatic" / f"hexagon_mesh_r{run}" for run in (1, 2)]))
+    if mesh and reference:
+        ratios = (mesh["max"] / reference["max"], mesh["rms"] / reference["rms"])
+        passed = max(ratios) <= 1.2
+        record["hexagon"] = {"max_ratio": ratios[0], "rms_ratio": ratios[1], "passed": passed, "mesh": mesh, "reference": reference}
+        lines.append(mesh_text + f"最大 {ratios[0]:.2f} 倍、rms {ratios[1]:.2f} 倍规则 7（线 ≤ 1.2 倍）：" + ("过" if passed else "**没过**") + " |")
+    else:
+        lines.append(mesh_text + "没判 |")
+    torus_text, torus = row("圆环面 R = 1.6、r = 0.4，静水", "网格（158,508 个三角形）",
+                            hydrostatic_runs([ROUND / "b2" / "hydrostatic" / f"torus_mesh_r{run}" for run in (1, 2)]))
+    if torus:
+        kept = all(run.get("alive") == run.get("particles") for run in torus["runs"])
+        record["torus"] = {"kept": kept, **{key: torus[key] for key in ("max", "rms")}, "runs": torus["runs"]}
+        lines.append(torus_text + "粒子不丢：" + ("过" if kept and len(torus["runs"]) == 2 else "**没过**") + " |")
+    else:
+        lines.append(torus_text + "没判 |")
+    write_table("rest.md", lines + ["", "`hydrostatic.py` 到 t = 10；|v| 取最后五分之一时间段，√(gH) 用区域在重力方向的高度。"])
+    couette_lines = ["| 来源 | 次 | 到 t | 粒子数（全程出现过的值） | 动能（末） | 最大速度 | 离墙最小距离 / Δx | 回退 / 溢出 | 线（粒子不丢） |",
+                     "|---|" + "---|" * 8]
+    for source, paths in (("解析图元（第四轮，`layered` + `poisson` + 按层松弛）", COUETTE_3D_REFERENCE),
+                          ("网格（15,072 个三角形）", [ROUND / "b2" / "box_run" / f"couette3d_mesh_r{run}" for run in (1, 2)])):
+        for index, path in enumerate(paths, 1):
+            entry = round1.smoke_entry(path)
+            if entry is None:
+                couette_lines.append(f"| {source} | {index} | 没跑完 |" + " |" * 6)
+                continue
+            record[f"couette3d_{'mesh' if '网格' in source else 'analytic'}_{index}"] = entry
+            couette_lines.append(f"| {source} | {index} | {entry['time']:.2f} | {'、'.join(f'{count:,}' for count in entry['alive'])} | "
+                                 f"{entry['ke']:.4f} | {entry['speed']:.3f} | {entry['wall']:.3f} | {entry['fallbacks']} / {entry['overflow']} | "
+                                 + ("—" if "解析" in source else ("过" if entry["kept"] else "**没过**")) + " |")
+    write_table("couette3d.md", couette_lines + ["", "3-D 圆柱加端板（内筒转动），`box_run.py` 到 t = 10。"])
+    save("rest.json", record)
+    return 0
+
+
+def flagged_pair_share(name: str, limit: int = 20_000) -> dict:
+    """The share of the fluid-wall pairs within h whose wall is flagged, in the case's initial particles (the pairs of
+    a random part of the near-wall fluid)."""
+    from scipy.spatial import cKDTree
+    case = load_case(name)
+    source = case.wall_source
+    support = float(source.smoothing_length)
+    fluid = np.asarray(case.initial.positions, dtype=np.float64)[:, :3]
+    walls = source.positions[:, :3].astype(np.float64)
+    tree = cKDTree(walls)
+    near = np.flatnonzero(tree.query(fluid, k=1)[0] < support)
+    rng = np.random.default_rng(SEED)
+    chosen = near if near.size <= limit else np.sort(rng.choice(near, limit, replace=False))
+    second = np.concatenate([np.asarray(items, dtype=np.int64)
+                             for items in tree.query_ball_point(fluid[chosen], support * (1.0 - 1e-9))])
+    flagged = (source.plane_ids[second].astype(np.uint32) & 16) != 0
+    return {"fluid": int(fluid.shape[0]), "walls": int(walls.shape[0]), "near_wall_fluid": int(near.size),
+            "pair_share": float(flagged.mean()), "wall_share": float(((source.plane_ids.astype(np.uint32) & 16) != 0).mean()),
+            "texels": [int(count) for count in source.sdf.counts], "bytes": int(source.sdf.bytes)}
+
+
+COST_SETS = (("cube", "3-D 立方体 N = 100（转 30°）", "cavity3d_n100_rot30_walls_layered_poisson"),
+             ("couette", "3-D 圆柱加端板", "taylor_couette_3d_layered_poisson_per_layer"))
+COST_MODES = (("analytic", "解析", ""), ("level2", "二级", "_sdf_level2"), ("level3", "三级（默认）", "_sdf_level3"),
+              ("all", "全部对走三级（诊断）", "_sdf_all"))
+
+
+def timing_rows(log: pathlib.Path) -> dict:
+    """label -> {column: (median, minimum, maximum)} from kernel_timing's table at the end of its log."""
+    import re
+    if not log.exists():
+        return {}
+    table = [line for line in log.read_text(encoding="utf-8", errors="replace").splitlines() if line.startswith("|")]
+    if len(table) < 3:
+        return {}
+    header = [cell.strip() for cell in table[0].strip("|").split("|")]
+    out = {}
+    for line in table[2:]:
+        cells = [cell.strip() for cell in line.strip("|").split("|")]
+        values = {}
+        for name, cell in zip(header[1:], cells[1:]):
+            match = re.match(r"([0-9.]+) \(([0-9.]+)-([0-9.]+)\)", cell)
+            if match:
+                values[name] = tuple(float(match.group(index)) for index in (1, 2, 3))
+        out[cells[0]] = values
+    return out
+
+
+def cost_table(arguments) -> int:
+    """The cost: the per-step GPU time of the four pair geometries on the same particles (kernel_timing, 3 rounds
+    interleaved), the flagged pairs' share, the texture's memory and the near-wall pipelines' registers. The line:
+    level 3 at most 5 % slower than analytic over the whole step."""
+    registers_path = CACHE / "registers.json"
+    register_counts = json.loads(registers_path.read_text(encoding="utf-8")) if registers_path.exists() else {}
+    timing = ROUND / "timing"
+    lines = ["| 算例 | 交点 | 每步（µs）：三轮的中位数（最小–最大） | 对解析 | 带标记的对 / 带标记的壁面粒子 | 纹理（texel 数，显存） | "
+             "近壁管线的寄存器：融合遍 / 受力 | 线（三级比解析慢 ≤ 5 %） |", "|---|" + "---|" * 7]
+    record = {}
+    for key, label, base in COST_SETS:
+        steps = timing_rows(timing / f"{key}_step.log")
+        share_path = CACHE / f"flag_share_{key}.json"
+        if share_path.exists():
+            share = json.loads(share_path.read_text(encoding="utf-8"))
+        else:
+            share = flagged_pair_share(base + "_sdf_level3")
+            save(share_path.name, share)
+        reference = steps.get("analytic", {}).get("step_total")
+        for mode, mode_label, suffix in COST_MODES:
+            value = steps.get(mode, {}).get("step_total")
+            counts = register_counts.get(base + suffix, {})
+            registers_cell = (f"{counts.get('correction_density_all_split_near_wall', '?')} / "
+                              f"{counts.get('force_all_split_near_wall', '?')}") if counts else "—"
+            if value is None:
+                lines.append(f"| {label} | {mode_label} | 没测 | | | | {registers_cell} | |")
+                continue
+            ratio = value[0] / reference[0] if reference else float("nan")
+            record[f"{key}_{mode}"] = {"step": value, "ratio": ratio}
+            flagged = ("—" if mode == "analytic" else
+                       {"level2": "0（都不取）", "all": "100 %（都取）"}.get(
+                           mode, f"{100 * share['pair_share']:.1f} % / {100 * share['wall_share']:.1f} %"))
+            texture = ("—" if mode == "analytic" else
+                       f"{share['texels'][0]} × {share['texels'][1]} × {share['texels'][2]}，{share['bytes'] / 2 ** 20:.2f} MiB")
+            verdict = ""
+            if mode == "level3":
+                verdict = "过" if ratio <= 1.05 else "**没过**"
+            lines.append(f"| {label} | {mode_label} | {value[0]:.1f}（{value[1]:.1f}–{value[2]:.1f}） | "
+                         + ("—" if mode == "analytic" else f"{100 * (ratio - 1):+.1f} %")
+                         + f" | {flagged} | {texture} | {registers_cell} | {verdict} |")
+        kernels = timing_rows(timing / f"{key}_kernel.log")
+        if kernels:
+            record[f"{key}_kernels"] = kernels
+            names = [name for name in next(iter(kernels.values())) if name not in ("step_total", "frame_total")]
+            lines.append(f"| {label} | 分核（µs，另一趟，按核打点） | " + "；".join(
+                f"{mode_label}：" + "、".join(f"{name} {kernels[mode][name][0]:.0f}" for name in names if name in kernels.get(mode, {}))
+                for mode, mode_label, _ in COST_MODES if mode in kernels) + " | | | | | |")
+    write_table("cost.md", lines + [
+        "", "`kernel_timing.py`（一张卡，按步打点，三轮交错，各轮重新加载）；立方体 2000 步（前 1000 步不计），圆柱 4000 步（前 2000 步不计）。"
+            "同一组粒子（解析图元生成），只换交点的算法。带标记的对：初始粒子里随机 2 万个近壁流体粒子的所有距离 < h 的流–壁对中，壁面粒子带标记的比例。"])
+    save("cost.json", record)
+    return 0
+
+
+def dual_table(arguments) -> int:
+    """The two-card run: the turned N = 50 cube from a mesh (box_run to t = 2), one card against two (K = 2)."""
+    directory = ROUND / "dual" / "box_run"
+    lines = ["| 运行 | 卡 | 到 t | 动能（末） | 粒子数（全程出现过的值） | 各溢出计数的全程最大值 | 回退 | 步 / 秒 |", "|---|" + "---|" * 7]
+    energies = {"single": [], "dual": []}
+    record = {}
+    for path in sorted(directory.glob("*_r*")):
+        rows = series_rows(path)
+        if not rows or not (path / "summary.json").exists():
+            continue
+        summary = json.loads((path / "summary.json").read_text(encoding="utf-8"))
+        kind = path.name.split("_")[0]
+        overflow = max(int(float(row[key])) for row in rows for key in row if key.startswith("overflow"))
+        alive = sorted({int(row["alive"]) for row in rows})
+        energy = float(rows[-1]["kinetic_energy"])
+        energies[kind].append(energy)
+        record[path.name] = {"energy": energy, "alive": alive, "overflow": overflow,
+                             "rate": float(summary["steps_per_second"])}
+        lines.append(f"| {path.name} | {'两张（K = 2）' if kind == 'dual' else '一张（无显示的 5090）'} | {float(rows[-1]['time']):.2f} | "
+                     f"{energy:.5f} | {'、'.join(f'{count:,}' for count in alive)} | {overflow} | "
+                     f"{max(int(row['gradient_fallbacks']) for row in rows)} | {summary['steps_per_second']:.0f} |")
+    single, dual = np.array(energies["single"]), np.array(energies["dual"])
+    notes = []
+    if single.size > 1 and dual.size > 0:
+        spread = 100.0 * (single.max() - single.min()) / single.mean()
+        deviation = 100.0 * (dual - single.mean()) / single.mean()
+        record["summary"] = {"single_mean": float(single.mean()), "single_std": float(single.std(ddof=1)),
+                             "single_range_percent": float(spread), "dual_deviation_percent": deviation.tolist(),
+                             "dual_mean_deviation_percent": float(100.0 * (dual.mean() - single.mean()) / single.mean())}
+        notes = ["", f"单卡 {single.size} 次：动能 {single.mean():.5f} ± {single.std(ddof=1):.5f}（标准差），最大 − 最小 = {spread:.3f} %。"
+                     f"双卡 {dual.size} 次对单卡均值：" + "、".join(f"{value:+.3f} %" for value in deviation)
+                     + f"；双卡均值对单卡均值 {record['summary']['dual_mean_deviation_percent']:+.4f} %。"
+                     + (f"以单卡的标准差计，双卡各次偏离 " + "、".join(f"{abs(value) / (100.0 * single.std(ddof=1) / single.mean()):.1f} σ"
+                                                                    for value in deviation) + "。")]
+    write_table("dual.md", lines + notes + [
+        "", "`cavity3d_n50_rot30_walls_mesh`（网格定区域，12 个三角形），`box_run.py` 到 t = 2；双卡是 `--device 0,1`，"
+            "每个分块的模拟器各建一张纹理（日志里有两行 `signed-distance texture`）。跑的时候两张卡上还有别的运行（不影响结果，只影响速度）。"])
+    save("dual.json", record)
+    return 0
+
+
+def regression_table(arguments) -> int:
+    """Section 4 items 1-4 from logs/geometry_p2/round6/regression."""
+    from experiment.wall_crossing.general_geometry_regression import PHASE2_ROUND6_STATES
+    out = ROUND / "regression"
+    round5 = REPOSITORY_ROOT / "logs" / "geometry_p2" / "round5" / "regression"
+    lines = ["| 项 | 内容 | 结果 | 判读 |", "|---|---|---|---|"]
+    ok = True
+    spirv = json.loads((out / "spirv.json").read_text(encoding="utf-8")) if (out / "spirv.json").exists() else None
+    if spirv:
+        same = spirv["changed"] == 0 and spirv["gone"] == 0
+        ok &= same
+        lines.append(f"| 1 | SPIR-V 对起点（30416e5 的工作树，着色器与 13b8efe 相同） | 相同 {spirv['identical']}（simple / adami 的 "
+                     f"{spirv['identical_non_crossing']} 个在内），改 {spirv['changed']}、少 {spirv['gone']}、新 {spirv['new']}"
+                     "（12 个 `_mesh` 模块） | " + ("过" if same else "**没过**") + " |")
+
+    def compare(first_path, second_path):
+        first, second = np.load(first_path), np.load(second_path)
+        different = [key for key in first.files if key not in second.files or first[key].dtype != second[key].dtype
+                     or first[key].shape != second[key].shape or first[key].tobytes() != second[key].tobytes()]
+        extra = sorted(set(second.files) - set(first.files))
+        return len({key.split("|")[0] for key in first.files}), len(first.files), different, extra
+    for label, first, second in (
+            ("以前各轮的点阵填充算例（第五轮回归的 185 个），第五轮的最终代码（0b55565，到 13b8efe 没有改 `experiment/v7` 的代码）"
+             "与 d758364 各加载一次", round5 / "dumps_final.npz", out / "dumps_run.npz"),
+            ("第五轮的 12 个新算例，同上", round5 / "dumps_round5_final.npz", out / "dumps_round5_run.npz"),
+            ("本轮 30416e5 的 2 个算例（CFL 0.0375），30416e5 与 d758364 各加载一次", out / "dumps_first_base.npz",
+             out / "dumps_first_run.npz"),
+            ("本轮的新算例（网格、纹理和它们的解析参照），跑实验的 d758364 与最终代码各加载一次", out / "dumps_round6_run.npz",
+             out / "dumps_round6_final.npz")):
+        if not (first.exists() and second.exists()):
+            lines.append(f"| 2 | {label} | 没做 | 没判 |")
+            ok = False
+            continue
+        cases, arrays, different, extra = compare(first, second)
+        passed = not different and not extra
+        ok &= passed
+        lines.append(f"| 2 | {label} | {cases} 个算例、{arrays:,} 个数组，逐字节相同 {arrays - len(different):,}，不同 {len(different)}"
+                     + (f"：{', '.join(different[:6])}" if different else "") + (f"；多出 {len(extra)}" if extra else "")
+                     + " | " + ("过" if passed else "**没过**") + " |")
+    frozen = json.loads((out / "frozen.json").read_text(encoding="utf-8")) if (out / "frozen.json").exists() else None
+    if frozen:
+        rows = {label: sum(field["rows"] for comparison in entry.values() for field in comparison.values())
+                for label, entry in frozen.items()}
+        passed = all(value == 0 for value in rows.values())
+        ok &= passed
+        lines.append("| 3 | 旧写法盒子的冻结状态（基准两次、本轮两次、基准对本轮，五个场） | "
+                     + "；".join(f"{label}：不同的行 {value}" for label, value in rows.items()) + " | "
+                     + ("过" if passed else "**没过**") + " |")
+    results = []
+    for label, case in PHASE2_ROUND6_STATES:
+        path = out / f"coverage_{label}.out"
+        text = path.read_text(encoding="utf-8", errors="replace") if path.exists() else ""
+        rows = [line for line in text.splitlines() if line.startswith("| |")]
+        passed = (len(rows) == 3 and all(" 0, 0, 0 |" in row for row in rows[:2])
+                  and all(row.rstrip().endswith("逐位相同 |") for row in rows))
+        results.append((label, case, passed, len(rows) == 3))
+    done = [entry for entry in results if entry[3]]
+    covered = all(passed for _, _, passed, _ in results)
+    ok &= covered
+    lines.append(f"| 4 | 本轮新算例的覆盖检查 {len(results)} 个（拆分、只近墙各 3 次不漏行且逐位相同；整个冻结评估 2 次逐位相同） | "
+                 f"做完 {len(done)} 个，其中 {sum(passed for _, _, passed, _ in done)} 个过"
+                 + ("" if len(done) == len(results) else "；没做完：" + "、".join(f"`{case}`" for _, case, _, finished in results if not finished))
+                 + ("" if all(passed for _, _, passed, _ in done) else "；**没过**：" + "、".join(f"`{case}`" for _, case, passed, finished in results if finished and not passed))
+                 + " | " + ("过" if covered else ("**没过**" if any(not passed for _, _, passed, _ in done) else "没做完")) + " |")
+    write_table("regression.md", lines)
+    save("regression.json", {"ok": bool(ok), "coverage": [(case, passed, finished) for _, case, passed, finished in results]})
+    return 0 if ok else 1
+
+
+def prism_table(arguments) -> int:
+    """2.1, the added run: the lattice-walled hexagonal prism with the volume constraint off, sampled every 100 steps
+    (logs/geometry_p2/round6/prism_check/run3.sh): the mean pressure after the start."""
+    directory = ROUND / "prism_check" / "box_run" / "prism_no_constraint_fine"
+    rows = series_rows(directory)
+    if not rows:
+        print("no series")
+        return 1
+    scale = 1000.0 * 10.0 * 0.5 * math.sqrt(3.0)          # rho g H, H = the hexagon's width across the flats
+    lines = ["| t | 平均压力（Pa） | ÷ ρgH | 负压粒子的比例 | 平均密度 − ρ₀ | 在下限以内 / 在 Ω 之外的粒子 | 粒子数 |", "|---|---|---|---|---|---|---|"]
+    record = []
+    for index, row in enumerate(rows):
+        entry = {"time": float(row["time"]), "pressure": float(row["pressure_mean"]),
+                 "negative": float(row["pressure_negative_fraction"]), "density": float(row["density_mean"]) - 1000.0,
+                 "below": int(row["below_floor_count"]), "outside": int(row["outside_box_count"]), "alive": int(row["alive"])}
+        record.append(entry)
+        if index % 4 == 0 or index >= len(rows) - 2:
+            lines.append(f"| {entry['time']:.3f} | {entry['pressure']:.0f} | {entry['pressure'] / scale:+.3f} | "
+                         f"{100 * entry['negative']:.1f} % | {entry['density']:+.4f} | {entry['below']} / {entry['outside']} | "
+                         f"{entry['alive']:,} |")
+    write_table("prism_pressure.md", lines + [
+        "", "`hydrostatic_3d_hexagonal_prism`（点阵 + `standoff`、不松弛）关掉体积约束，`box_run.py`，每 100 步取一次样（表里每 4 个取 1 个）。"
+            "ρgH 用六边形对边的距离 H = 0.866。最后一个样本之后（第 5,100–5,200 步，t ≈ 0.61–0.62）粒子丢失，运行停下。"])
+    save("prism_pressure.json", record)
     return 0
 
 
@@ -502,8 +1228,19 @@ def main() -> int:
     sub.add_argument("--device", type=int, default=1)
     sub.add_argument("--fluid", type=int, default=30_000, help="at most this many near-wall fluid particles per case")
     sub.add_argument("--only", nargs="*", default=[])
+    sub = commands.add_parser("generation")
+    sub.add_argument("--only", nargs="*", default=[])
+    sub.add_argument("--force", action="store_true")
+    sub = commands.add_parser("registers")
+    sub.add_argument("--device", type=int, default=1)
+    sub.add_argument("--force", action="store_true")
+    for name in ("couette", "cavity", "cube", "rest", "cost", "dual", "regression", "prism"):
+        commands.add_parser(name)
     arguments = parser.parse_args()
-    return {"texture": texture_test, "pairs": pair_test}[arguments.command](arguments)
+    return {"texture": texture_test, "pairs": pair_test, "generation": generation, "registers": registers,
+            "couette": couette_table, "cavity": cavity_table, "cube": cube_table, "rest": rest_table,
+            "cost": cost_table, "dual": dual_table, "regression": regression_table,
+            "prism": prism_table}[arguments.command](arguments)
 
 
 if __name__ == "__main__":

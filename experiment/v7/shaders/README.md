@@ -289,6 +289,11 @@ General geometry (branch `v7-crossing-general-geometry`, `claude/general_geometr
 | 150 | `SHIFT_CORRECTION_MODE` | `numerics.shift_correction` (only in the `*_shift_correction` modules): 1 directional (A), 2 gradient (B); **off (the default) runs the modules without the code** |
 | 151 | `SHIFT_CORRECTION_PRESCRIBED_SHIFT` | unit tests: the displacement given by the host (`V7_SHIFT_CORRECTION_PRESCRIBED=1`) |
 | 152 | (predict) | `predict_shift_correction`'s apply-only build (the defrag command adds the pending correction) |
+| 143 = 2 | `WALL_CROSSING_GEOMETRY` | phase 2 round 6, only in the `*_mesh` modules (macro `WALL_CROSSING_MESH`): the geometry is a triangle mesh / polyline (`geometry.mesh`); the pair geometry comes from a signed-distance texture (`sampler3D` at **set 1 binding 15**, R32_SFLOAT, one slice in 2-D, linear filter, clamp to edge) and the wall record's layer number. The primitive table is not read (146, 147, 149 stay at their defaults) |
+| 154 | `WALL_CROSSING_SDF_REFINE` | `geometry.mesh.refine`: the extra sample at the first crossing estimate and one regula-falsi step for **0 no pair (`none`, "level 2")**, **1 the pairs of a flagged wall (`flagged`, the default, "level 3")**, 2 every pair (`all`, diagnostic) |
+| 155-157 | `WALL_CROSSING_SDF_ORIGIN_X/Y/Z` | the position of texture coordinate 0 (the first texel's centre less half a texel) |
+| 158-160 | `WALL_CROSSING_SDF_SCALE_X/Y/Z` | 1 / (texel count x texel size) along each axis |
+| 161 | `WALL_CROSSING_SDF_LAYER_SPACING` | dx: a wall of layer k has sigma_j = -(k + 1/2) dx. In a mesh case the wall record's identity bits 0-3 hold k and bit 4 the flag (within h of a feature edge, or radius of curvature < `flag_radius` h) instead of the plane ids |
 | 153 | `WALL_CROSSING_VELOCITY_PROFILE` | round 4, **0 off (the default: the code is left out)**; 1 a body's `velocity_profile`: v_b(x) = V_b 16 s²(1 − s)² on [0, 1] (0 outside), s = (x − p0)·t/L, t = V_b/\|V_b\|, at x_c (the smooth lid; translating bodies only). The host keeps 1/(L\|V_b\|) and −(p0·t)/L in the w of body rows 0 and 2 |
 
 The particle generation of the general geometry's lattice fill has switches of its own that change **no** shader and

@@ -96,6 +96,10 @@ class WallCrossingSettings:
     split_dispatch: bool = WALL_CROSSING_DEFAULT_SPLIT_DISPATCH
     split_dispatch_explicit: bool = False
     split_order: Optional[str] = None
+    # phase 2 round 6 (an experiment, off by default): the volume force's wall segment takes in the particle shifting,
+    # "fluid" (the fluid particle's own, as the fluid pairs: the default) or "wall" (the wall record's volume; the
+    # *_wall_volume builds of force_lean.comp)
+    wall_shift_volume: str = "fluid"
     # general geometry (branch v7-crossing-general-geometry; utils/wall_geometry_v7.py): numerics.wall_crossing.geometry
     # resolved, or None for the axis-aligned box (the box's own path, spec const 143 = 0). With a geometry the box above
     # is only the fluid's bounding box (the partition's face sizing), not a wall.
@@ -197,8 +201,8 @@ def parse_wall_crossing_settings(numerics_mapping: dict, dimension: Optional[int
     mapping = numerics_mapping.get("wall_crossing") or {}
     if not isinstance(mapping, dict):
         raise ValueError(f"numerics.wall_crossing: expected a mapping, got {mapping!r}")
-    known = ({"distance_floor_factor", "box", "rule_set", "split_dispatch", "split_order", "geometry"}
-             | set(WALL_CROSSING_LEGACY_KEYS))
+    known = ({"distance_floor_factor", "box", "rule_set", "split_dispatch", "split_order", "geometry",
+              "wall_shift_volume"} | set(WALL_CROSSING_LEGACY_KEYS))
     unknown = sorted(set(mapping) - known)
     if unknown:
         raise ValueError(f"numerics.wall_crossing: unknown keys {unknown} (known: {', '.join(sorted(known))})")
@@ -220,6 +224,9 @@ def parse_wall_crossing_settings(numerics_mapping: dict, dimension: Optional[int
             raise ValueError("numerics.wall_crossing: continuity_wall_component normal contradicts rule_set "
                              f"{rule_set}")
         rule_set = "continuity_normal"
+    wall_shift_volume = str(mapping.get("wall_shift_volume", "fluid"))
+    if wall_shift_volume not in ("fluid", "wall"):
+        raise ValueError(f"numerics.wall_crossing.wall_shift_volume: {wall_shift_volume!r}, expected fluid or wall")
     split_order = mapping.get("split_order")
     if split_order is not None and split_order not in ("interior_first", "near_wall_first"):
         raise ValueError(f"numerics.wall_crossing.split_order: {split_order!r}, expected interior_first or "
@@ -256,7 +263,7 @@ def parse_wall_crossing_settings(numerics_mapping: dict, dimension: Optional[int
     return WallCrossingSettings(distance_floor_factor=distance_floor_factor, box_lower=box_lower,
                                 box_upper=box_upper, box_from_case=box is not None, rule_set=rule_set,
                                 split_dispatch=split_dispatch, split_dispatch_explicit=split_dispatch_explicit,
-                                split_order=split_order, geometry=geometry)
+                                split_order=split_order, geometry=geometry, wall_shift_volume=wall_shift_volume)
 
 
 def resolve_general_geometry_box(settings: WallCrossingSettings, fluid_positions: np.ndarray, spacing: float,

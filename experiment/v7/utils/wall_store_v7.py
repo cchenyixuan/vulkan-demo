@@ -225,6 +225,29 @@ def build_wall_source(positions: np.ndarray, velocities: np.ndarray, material_gr
                       smoothing_length=float(smoothing_length), dimension=int(dimension))
 
 
+def spacing_wall_volumes(positions: np.ndarray, depth: np.ndarray, spacing: float, volumes: np.ndarray) -> tuple:
+    """Phase 2 round 6, the wall-volume experiment (lattice_fill.wall_volume spacing; 2-D layered walls): every wall's
+    volume x (its spacing along its layer / dx). The layer is floor(depth / dx); the spacing is half the sum of the
+    distances to the two nearest walls of the same layer when they lie on opposite sides of the wall, else (the end
+    of an open line) the nearest distance. Returns (volumes float32, spacing / dx)."""
+    from scipy.spatial import cKDTree
+    positions = np.asarray(positions, dtype=np.float64)[:, :2]
+    layer = np.floor(np.asarray(depth, dtype=np.float64) / float(spacing)).astype(np.int64)
+    along = np.full(positions.shape[0], float(spacing))
+    for index in np.unique(layer):
+        rows = np.flatnonzero(layer == index)
+        if rows.size < 3:
+            continue
+        points = positions[rows]
+        distance, neighbor = cKDTree(points).query(points, k=3)
+        first = points[neighbor[:, 1]] - points
+        second = points[neighbor[:, 2]] - points
+        opposite = np.einsum("ij,ij->i", first, second) < 0.0
+        along[rows] = np.where(opposite, 0.5 * (distance[:, 1] + distance[:, 2]), distance[:, 1])
+    ratio = along / float(spacing)
+    return (np.asarray(volumes, dtype=np.float64) * ratio).astype(np.float32), ratio
+
+
 def build_general_wall_source(geometry, positions: np.ndarray, material_groups: np.ndarray, materials: list,
                               fluid_positions: np.ndarray, smoothing_length: float, dimension: int,
                               rule_set: str = WALL_STORE_DEFAULT_RULE_SET, scale: Optional[float] = None,

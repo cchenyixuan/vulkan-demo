@@ -174,6 +174,16 @@ MESH_VARIANTS = (
       for items in ((), ("zero_z",)) for factored in (False, True) for lanes in (False, True)),
 )
 
+# General geometry phase 2 round 6, the wall-volume experiment (numerics.wall_crossing.wall_shift_volume wall): force's
+# builds whose wall segment takes the wall record's volume in the particle shifting (macro
+# WALL_CROSSING_WALL_VOLUME_SHIFT; without it the source compiles to the same bytes as before)
+WALL_VOLUME_SUFFIX = "_wall_volume"
+WALL_VOLUME_VARIANTS = tuple(
+    (wall_crossing_module_name("force", items, factored=factored, lanes=lanes) + WALL_VOLUME_SUFFIX, "force_lean.comp",
+     ("WALL_CROSSING", *(LEAN_ITEM_MACROS[item] for item in items), *(("LEAN_FORCE_FACTORED",) if factored else ()),
+      *(("WALL_CROSSING_NEAR_WALL_LANES",) if lanes else ()), "WALL_CROSSING_WALL_VOLUME_SHIFT"))
+    for items in ((), ("zero_z",)) for factored in (False, True) for lanes in (False, True))
+
 # E39 B4: (output name, source, preprocessor macros): a source compiled a
 # second time with -D<macro> into spv/<output name>.comp.spv. The variant's code
 # sits in the source behind #ifdef, so the plain build of the source (no macro)
@@ -209,6 +219,8 @@ SHADER_VARIANTS = (
     *SHIFT_CORRECTION_VARIANTS,
     # general geometry phase 2 round 6: triangle meshes (MESH_VARIANTS above)
     *MESH_VARIANTS,
+    # general geometry phase 2 round 6: the wall-volume experiment (WALL_VOLUME_VARIANTS above)
+    *WALL_VOLUME_VARIANTS,
 )
 
 

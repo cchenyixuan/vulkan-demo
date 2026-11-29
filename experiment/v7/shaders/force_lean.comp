@@ -635,6 +635,14 @@ void process_particle(uint self_particle_id) {
 #endif
 
                         // ==== Particle shifting (PST): the fluid pair's expressions
+                        // (phase 2 round 6, the wall-volume experiment: the *_wall_volume builds take the wall
+                        // record's volume here, WALL_SHIFT_VOLUME; the other builds the fluid particle's own, as
+                        // before, and compile to the same bytes)
+#ifdef WALL_CROSSING_WALL_VOLUME_SHIFT
+#define WALL_SHIFT_VOLUME neighbor_volume
+#else
+#define WALL_SHIFT_VOLUME volume_ij_uniform
+#endif
                         if (FORCE_USE_PST) {
                             float distance_ratio = (distance - delta_x_uniform) / delta_x_uniform;
                             float disorder =
@@ -651,16 +659,16 @@ void process_particle(uint self_particle_id) {
                                 1.0 - disorder + 0.1 * self_kernel_sum + 0.2 * crowding_term;
 #ifdef LEAN_FORCE_FACTORED
                             float anti_scalar = (distance / delta_x_uniform) * PST_ANTI_SHIFT_COEFFICIENT;
-                            shift_raw_sum += (pst_base_factor * volume_ij_uniform
+                            shift_raw_sum += (pst_base_factor * WALL_SHIFT_VOLUME
                                               * ((1.0 - shift_blend_weight) * anti_scalar
                                                  - shift_blend_weight * main_scalar))
                                            * kernel_gradient_raw;
 #else
                             particle_shift_main +=
-                                -pst_base_factor * main_scalar * kernel_gradient_corrected * volume_ij_uniform;
+                                -pst_base_factor * main_scalar * kernel_gradient_corrected * WALL_SHIFT_VOLUME;
                             float anti_scalar = (distance / delta_x_uniform) * PST_ANTI_SHIFT_COEFFICIENT;
                             particle_shift_anti +=
-                                pst_base_factor * anti_scalar * kernel_gradient_corrected * volume_ij_uniform;
+                                pst_base_factor * anti_scalar * kernel_gradient_corrected * WALL_SHIFT_VOLUME;
 #endif
                         }
                     }

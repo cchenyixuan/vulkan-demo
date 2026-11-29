@@ -197,6 +197,11 @@ class LatticeFill:
     # whose mean spacing is more than 5 % off dx to round(length / dx) and relaxes again (wall_layers_v7,
     # _correct_layer_counts); "off" (the default: round 1's walls)
     layer_count_correction: str = "off"
+    # phase 2, round 6, the wall-volume experiment (off by default): the wall particles' volume, "uniform" (the wall
+    # material's, as always) or "spacing" (2-D, wall_layout layered with layer_seeding structured: the material's
+    # volume x the particle's spacing along its layer / dx, i.e. spacing x dx with the material's calibration kept;
+    # wall_store_v7.spacing_wall_volumes, applied by the loader)
+    wall_volume: str = "uniform"
     # phase 2, round 3 (第三轮): with wall_layout layered, how the layers are seeded: "lattice" (rounds 1-2: the fill
     # lattice's points by depth) or "poisson" (a jittered half-spacing lattice, picked layer by layer at a minimum
     # distance; wall_layers_v7.poisson_seeds). The value used when unwritten: LatticeFill.layer_seeding here (the
@@ -278,7 +283,9 @@ FLUID_RELAXES = ("off", "on")
 LATTICE_FILL_KEYS = frozenset({"fluid_material", "wall_material", "spacing", "origin", "rotation_degrees",
                                "rotation_axis", "extent", "fluid_threshold", "boundary_points", "wall_lattice",
                                "wall_layout", "hole_fill", "fluid_fill", "tie_tolerance", "fluid_relax",
-                               "layer_corner", "layer_count_correction", "layer_seeding", "layer_relaxation"})
+                               "layer_corner", "layer_count_correction", "layer_seeding", "layer_relaxation",
+                               "wall_volume"})
+WALL_VOLUMES = ("uniform", "spacing")
 # round 9: the keys the default rule gives when the case does not write them (resolve_lattice_fill_defaults)
 DEFAULT_RULE_KEYS = ("wall_layout", "hole_fill", "fluid_fill", "fluid_relax")
 
@@ -513,6 +520,7 @@ def parse_wall_geometry(mapping: dict, dimension: int, base_directory=None) -> W
                          else str(fill.get("fluid_relax", "off"))),
             written=frozenset(key for key in fill if key in LATTICE_FILL_KEYS),
             layer_corner=str(fill.get("layer_corner", "round")),
+            wall_volume=str(fill.get("wall_volume", "uniform")),
             layer_count_correction=({True: "on", False: "off"}[fill["layer_count_correction"]]
                                     if isinstance(fill.get("layer_count_correction"), bool)
                                     else str(fill.get("layer_count_correction", "off"))),
@@ -524,6 +532,11 @@ def parse_wall_geometry(mapping: dict, dimension: int, base_directory=None) -> W
                     dimension, str(fill.get("layer_corner", "round")),
                     _on_off(fill.get("layer_count_correction", "off")), "layer_relaxation" in fill)))))))
         from experiment.v7.utils.wall_layers_v7 import LAYER_CORNERS, LAYER_RELAXATIONS, LAYER_SEEDINGS
+        if lattice.wall_volume not in WALL_VOLUMES:
+            raise ValueError(f"lattice_fill.wall_volume: {lattice.wall_volume!r}, expected one of "
+                             f"{', '.join(WALL_VOLUMES)}")
+        if lattice.wall_volume == "spacing" and dimension != 2:
+            raise ValueError("lattice_fill.wall_volume spacing: 2-D only (the spacing along a layer's line)")
         if lattice.layer_relaxation not in LAYER_RELAXATIONS:
             raise ValueError(f"lattice_fill.layer_relaxation: {lattice.layer_relaxation!r}, expected one of "
                              f"{', '.join(LAYER_RELAXATIONS)}")

@@ -54,7 +54,32 @@ def main() -> int:
     from experiment.v7.utils.simulator_v7 import SphSimulatorV7
     from experiment.v7.utils.vulkan_context_v7 import VulkanContextV7
 
-    case = load_case_v7(pathlib.Path(arguments.case).resolve())
+    # FROZEN_EVALUATE_CASE_CACHE=<directory> (phase 2 round 6: the coverage check calls this tool nine times per case, and
+    # a mesh case's load takes minutes): the loaded case is pickled there once and read back by the later calls. The
+    # evaluation is of the simulator on a frozen state; the particles of the load are not used (the state replaces
+    # them), so a cached load changes nothing that is compared. Unset: every call loads the case (as before).
+    case_cache = os.environ.get("FROZEN_EVALUATE_CASE_CACHE", "")
+    case_path = pathlib.Path(arguments.case).resolve()
+    cache_file = None
+    case = None
+    if case_cache:
+        import hashlib
+        import pickle
+        pathlib.Path(case_cache).mkdir(parents=True, exist_ok=True)
+        cache_file = pathlib.Path(case_cache) / (hashlib.sha256(str(case_path).encode("utf-8")).hexdigest()[:24] + ".pickle")
+        if cache_file.exists():
+            with open(cache_file, "rb") as handle:
+                case = pickle.load(handle)
+    if case is None:
+        case = load_case_v7(case_path)
+        if cache_file is not None:
+            temporary = cache_file.with_suffix(f".{os.getpid()}.tmp")
+            try:
+                with open(temporary, "wb") as handle:
+                    pickle.dump(case, handle, protocol=pickle.HIGHEST_PROTOCOL)
+                os.replace(temporary, cache_file)
+            except Exception as error:   # not picklable: keep loading every time
+                print(f"[frozen_evaluate] case cache not written ({type(error).__name__}: {error})", flush=True)
     with np.load(arguments.state) as archive:
         state = {name: archive[name] for name in archive.files if not name.startswith("_")}
         stored_offset = float(archive["_stored_density_offset"])

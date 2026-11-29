@@ -28,20 +28,23 @@ What lives here:
 The search (built once at the first query, kept): every element whose longest edge exceeds acceleration_length is cut
 into search elements no longer than it (a parent element index is kept), so every search element has a bounded radius
 (the largest distance from its centroid to its corners; r_max the largest of them). A cKDTree holds the centroids.
-For a point: the exact distance to the element of the nearest centroid is an upper bound d1 of the distance; the
-nearest element then has a search element with its centroid within d1 + r_max, so the search elements whose centroid
-lies in that ball are the candidates (their number from a ball query, the candidates themselves from a k-nearest
-query that returns flat arrays). A candidate is dropped when a lower bound of its distance (the distance to the disc
-of its radius in its plane; for a segment the distance to the search segment itself) exceeds d1; the exact
-point-triangle (Ericson's regions) or point-segment distance to the parent elements of the others decides, the lowest
-element id on a tie. The points go through in tasks of POINTS_PER_TASK on a thread pool (numpy and the tree release
-the interpreter lock) and the (point, candidate) pairs in blocks of at most PAIRS_PER_BLOCK, so the memory is bounded
-whatever the number of points. The result of a point does not depend on the tasks, the blocks, the number of threads
-or acceleration_length.
+For a point: the exact distance to the element of the nearest centroid is an upper bound d1 of the distance; an
+element at a smaller distance has a search element with its centroid within d1 + r_max, so the search elements whose
+centroid lies in that ball are the candidates (their number from a ball query; the candidates themselves from a
+k-nearest query, which returns flat arrays: the points are taken in the order of their candidate count). A candidate
+is dropped when a lower bound of its distance (the distance to the disc of its radius in its plane; for a segment the
+distance to the search segment) exceeds d1; the exact point-triangle (Ericson's regions) or point-segment distance to
+the parent elements of the others decides, the lowest element id on a tie.
+  Memory: the points go through in passes of POINTS_PER_PASS and the (point, neighbor) pairs in chunks of
+  PAIRS_PER_CHUNK, whatever the number of points.
+  Threads: the tree's queries run on `workers` threads; the arithmetic of a chunk runs in blocks of PAIRS_PER_BLOCK
+  pairs on a pool of POOL_WORKERS threads (numpy releases the interpreter lock; more threads did not help).
+  The result of a point does not depend on the passes, the chunks, the threads or acceleration_length.
 
-The cost of a point grows with the number of candidates, about 9 d / L + 3 for a point at the distance d of a mesh
-with elements of size L: points far from a fine mesh are expensive, and distance_bound (one nearest-centroid query)
-lets the caller leave them out.
+The cost of a point grows with its number of candidates, about 9 d / L + 3 for a point at the distance d of a mesh
+with elements of size L: points far from a fine mesh are expensive (and a point at the same distance of a whole
+curved wall, the centre of a sphere, has every element as a candidate). distance_bound (one nearest-centroid query)
+lets the caller leave such points out.
 """
 
 from __future__ import annotations
@@ -74,15 +77,17 @@ DEGENERATE_TOLERANCE = 1e-12
 # the automatic acceleration length: the larger of the median edge length and the bounding-box diagonal over this
 ACCELERATION_DIAGONAL_FRACTION = 64.0
 # the search: points per pass (the working arrays of a pass have one row per point), points per task of an exact
-# evaluation, (point, candidate) pairs per chunk (one k-nearest query) and per block (one task of the lower bounds
-# and the exact distances inside a chunk), the leaf size of the tree, and the threads of workers = -1 (the cores,
-# at most this many: beyond, the memory traffic binds)
+# evaluation, (point, neighbor) pairs per chunk (one k-nearest query) and per block (one task of the lower bounds
+# and the exact distances inside a chunk), the leaf size of the tree; the threads of the tree's queries with
+# workers = -1 (the cores, at most MAXIMUM_WORKERS) and the threads of the arithmetic (at most POOL_WORKERS: measured
+# on 32 cores, 4 to 6 are the fastest, more are slower)
 POINTS_PER_PASS = 1048576
 POINTS_PER_TASK = 16384
 PAIRS_PER_CHUNK = 4194304
 PAIRS_PER_BLOCK = 65536
 TREE_LEAF_SIZE = 32
 MAXIMUM_WORKERS = 32
+POOL_WORKERS = 4
 # the relative safety of the search's bounds (the radius of the search elements, the candidate ball, the lower
 # bound test): far above the rounding of a distance, far below anything that would add candidates
 SEARCH_SAFETY = 1e-9
@@ -231,7 +236,7 @@ def _subdivide_triangles(corners: np.ndarray, acceleration_length: float):
     """Triangles (P, 3, 3) cut until no edge exceeds acceleration_length: a triangle whose longest edge is too long is
     cut in two at the middle of that edge (the pieces tile it exactly; a long thin triangle is cut along its length
     only). Returns (search corners (S, 3, 3), parent (S,))."""
-    finished_corners, finished_parent = [], []
+    finished_corners, finished_parent = [corners[:0]], [np.zeros(0, dtype=np.int64)]
     parent = np.arange(len(corners), dtype=np.int64)
     while len(corners):
         edge_lengths = np.stack([_row_norm(corners[:, 1] - corners[:, 0]), _row_norm(corners[:, 2] - corners[:, 1]),
@@ -327,7 +332,8 @@ class _ElementSearch:
         parent = np.empty(count, dtype=np.int64)
         closest = np.empty((count, 3))
         region = np.empty(count, dtype=np.int8)
-        pool = concurrent.futures.ThreadPoolExecutor(max_workers=workers) if workers > 1 else None
+        pool_workers = min(workers, POOL_WORKERS)
+        pool = concurrent.futures.ThreadPoolExecutor(max_workers=pool_workers) if pool_workers > 1 else None
         try:
             for first_row in range(0, count, POINTS_PER_PASS):
                 rows = slice(first_row, first_row + POINTS_PER_PASS)
@@ -386,8 +392,8 @@ class _ElementSearch:
 
             def block_task(first_row: int) -> None:
                 block = slice(first_row, first_row + rows_per_block)
-                self._refine(points, rows[block], distance[block], search_index[block], radius, nearest_search,
-                             first_parent, best_squared, best_parent)
+                self._refine(points, rows[block], distance[block], search_index[block], first_parent, best_squared,
+                             best_parent)
 
             self._map(pool, block_task, range(0, len(rows), rows_per_block))
         changed = np.flatnonzero(best_parent != first_parent)
@@ -400,8 +406,7 @@ class _ElementSearch:
         return best_parent, closest, region
 
     def _refine(self, points: np.ndarray, rows: np.ndarray, distance: np.ndarray, search_index: np.ndarray,
-                radius: np.ndarray, nearest_search: np.ndarray, first_parent: np.ndarray, best_squared: np.ndarray,
-                best_parent: np.ndarray) -> None:
+                first_parent: np.ndarray, best_squared: np.ndarray, best_parent: np.ndarray) -> None:
         """One block of a chunk: the points rows with their nearest centroids (distance, search_index (n, K), every
         candidate of a row among them); best_squared / best_parent of those rows updated in place (no other block
         touches them)."""
@@ -434,11 +439,10 @@ class _ElementSearch:
             beyond *= beyond
             bound_squared = beyond
             bound_squared += across_squared
+        # (a neighbor beyond the row's ball needs no test of its own: its bound is at least its centroid distance
+        # less its radius, above the row's distance)
         limit = best_squared[rows] * (1.0 + 4.0 * SEARCH_SAFETY) + self.margin_squared
-        passing = bound_squared <= limit[:, None]
-        passing &= distance <= radius[rows][:, None]
-        passing &= search_index != nearest_search[rows][:, None]
-        block_row, column = np.nonzero(passing)
+        block_row, column = np.nonzero(bound_squared <= limit[:, None])
         candidate_parent = self.search_parent[search_index[block_row, column]]
         other = candidate_parent != first_parent[rows][block_row]          # the first parent is already measured
         block_row, candidate_parent = block_row[other], candidate_parent[other]
@@ -512,7 +516,7 @@ class MeshSurface:
     acceleration_length: the longest edge of a search element (None: the larger of the median edge length and the
     bounding-box diagonal / 64; it may be set at any time, the search is rebuilt at the next query).
     degenerate_dropped: the elements load_mesh left out because welding gave them a repeated vertex. workers: the
-    threads of a query (-1: the cores, at most MAXIMUM_WORKERS)."""
+    threads of a query (-1: the cores, at most MAXIMUM_WORKERS; 1: no thread at all)."""
     dimension: int
     vertices: np.ndarray
     elements: np.ndarray
@@ -890,9 +894,12 @@ class MeshSurface:
 
     def signed_distance(self, points) -> np.ndarray:
         """sigma (N,): the distance to the surface, positive in the fluid, negative in the solid, 0 on the surface:
-        -sign((p - closest) . pseudonormal) |p - closest| with the pseudonormal of the closest feature."""
+        -sign((p - closest) . pseudonormal) |p - closest| with the pseudonormal of the closest feature. +inf with
+        no element (no wall anywhere)."""
         query = self._query_points(points)
         nearest = self.nearest(query)
+        if len(query) and not np.isfinite(nearest.distance[0]):
+            return np.full(len(query), np.inf)
         side = np.sign(_row_dot(query - nearest.points, nearest.normal))
         return -side * nearest.distance
 

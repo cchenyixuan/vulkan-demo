@@ -211,6 +211,9 @@ _SHIFT_CORRECTION_SUFFIX = "_shift_correction"
 # general geometry phase 2 round 6 (triangle meshes): the WALL_CROSSING_MESH builds (compile_shaders_v7
 # MESH_VARIANTS), the modules of a crossing slab whose wall source carries a signed-distance grid
 _MESH_SUFFIX = "_mesh"
+# phase 2 round 6, the wall-volume experiment: numerics.wall_crossing.wall_shift_volume wall runs force's *_wall_volume
+# builds (compile_shaders_v7.WALL_VOLUME_VARIANTS; the fused pass has no particle shifting and keeps its module)
+_WALL_VOLUME_SUFFIX = "_wall_volume"
 SIGNED_DISTANCE_BINDING = 15            # set 1: the signed-distance texture (wall_boundary.glsl)
 SIGNED_DISTANCE_REFINE_NAMES = ("none (level 2 only)", "flagged walls", "every pair (DIAGNOSTIC)")
 _SHIFT_CORRECTION_PRESCRIBED = os.environ.get("V7_SHIFT_CORRECTION_PRESCRIBED", "0") == "1"
@@ -2880,7 +2883,22 @@ class SphSimulatorV7:
         timeline += _SHIFT_CORRECTION_SUFFIX if self._shift_correction_mode else ""
         timeline += self._mesh_module_suffix()                 # phase 2 round 6: the WALL_CROSSING_MESH builds
         return (_wall_crossing_lean_name("correction_density", items) + timeline,
-                _wall_crossing_lean_name("force", items) + timeline)
+                _wall_crossing_lean_name("force", items) + timeline + self._wall_volume_module_suffix())
+
+    def _wall_volume_module_suffix(self) -> str:
+        """Phase 2 round 6, the wall-volume experiment: "_wall_volume" on force's modules with
+        numerics.wall_crossing.wall_shift_volume wall (builds for the default items only; not with a mesh, the shift
+        correction or a debug / diagnostic build)."""
+        settings = getattr(self.case.numerics, "wall_crossing", None)
+        if not self._wall_crossing or getattr(settings, "wall_shift_volume", "fluid") != "wall":
+            return ""
+        unsupported = [item for item in self._wall_crossing_items() if item != "zero_z"]
+        if (_WALL_CROSSING_OLD_BUILD or _DISPATCH_TIMELINE or unsupported or self._shift_correction_mode
+                or _WALL_CROSSING_DIFFUSION_SUMMED or _WALL_CROSSING_REVERTED or self._wall_crossing_sdf is not None):
+            raise ValueError("numerics.wall_crossing.wall_shift_volume wall: no WALL_CROSSING_WALL_VOLUME_SHIFT build "
+                             "for the debug / diagnostic builds, numerics.shift_correction, a mesh geometry or the "
+                             f"items {unsupported} (compile_shaders_v7.WALL_VOLUME_VARIANTS)")
+        return _WALL_VOLUME_SUFFIX
 
     def _mesh_module_suffix(self) -> str:
         """Phase 2 round 6: "_mesh" on a slab with a signed-distance grid (the WALL_CROSSING_MESH builds exist for the
@@ -2920,7 +2938,7 @@ class SphSimulatorV7:
         timeline += _SHIFT_CORRECTION_SUFFIX if self._shift_correction_mode else ""   # round 3
         timeline += self._mesh_module_suffix()                 # phase 2 round 6
         force = (_wall_crossing_lean_name("force", items, factored=_WALL_CROSSING_FORCE_FACTORED, lanes=lanes)
-                 + timeline)
+                 + timeline + self._wall_volume_module_suffix())
         return _wall_crossing_lean_name("correction_density", items, lanes=lanes) + timeline, force
 
     def _fused_shader_module(self):

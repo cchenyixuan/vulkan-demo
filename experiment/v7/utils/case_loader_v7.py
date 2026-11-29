@@ -430,6 +430,22 @@ def _build_general_wall_store(wall_geometry, positions, is_wall, material_group,
     if check.errors and not allowed:
         raise ValueError("general geometry check failed (pass --allow-unresolved, or set "
                          "numerics.wall_crossing.geometry.allow_unresolved, to run anyway): " + "; ".join(check.errors))
+    if lattice_fill is not None and lattice_fill.wall_volume == "spacing":
+        # phase 2 round 6, the wall-volume experiment: structured walls take the spacing along their layer x dx
+        from experiment.v7.utils.wall_geometry_v7 import signed_distance
+        from experiment.v7.utils.wall_store_v7 import spacing_wall_volumes
+        if lattice_fill.wall_layout != "layered" or lattice_fill.layer_seeding != "structured":
+            raise ValueError("lattice_fill.wall_volume spacing: only with wall_layout layered and layer_seeding "
+                             f"structured (here {lattice_fill.wall_layout}, {lattice_fill.layer_seeding})")
+        wall_depth = -signed_distance(wall_geometry, source.positions.astype(np.float64), reach=h, scale=scale)
+        uniform = source.volumes.copy()
+        source.volumes, ratio = spacing_wall_volumes(source.positions, wall_depth, 2.0 * float(particle_radius), uniform)
+        source.masses = (source.densities.astype(np.float64) * source.volumes.astype(np.float64)).astype(np.float32)
+        print(f"[case_loader_v7] lattice_fill.wall_volume spacing: the walls' volume = the material's x the spacing "
+              f"along the layer / dx, which is {float(ratio.min()):.3f} to {float(ratio.max()):.3f} (mean "
+              f"{float(ratio.mean()):.4f}); {int((np.abs(ratio - 1.0) > 0.05).sum()):,} of {ratio.size:,} walls more "
+              f"than 5 % off the uniform volume; sum of the volumes {float(source.volumes.sum()):.6g} against "
+              f"{float(uniform.sum()):.6g}", flush=True)
     # the fluid's volume as the lattice gives it, N dx^D (the solver's particle volume is the material's, the
     # partition-of-unity calibrated 1 / sum W of physics.calibrate_volume, as on the box), against the region's
     spacing = 2.0 * float(particle_radius)
