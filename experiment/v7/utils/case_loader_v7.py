@@ -633,11 +633,20 @@ def load_case_v7(case_yaml_path: str | pathlib.Path) -> CaseV7:
         fill_spacing = float(lattice_fill.spacing) if lattice_fill.spacing else 2.0 * particle_radius
         if abs(fill_spacing - 2.0 * particle_radius) > 1e-12 * fill_spacing:
             raise ValueError(f"lattice_fill.spacing {fill_spacing} != 2 x physics.particle_radius {2 * particle_radius}")
+        # round 9 (claude/general_geometry_report.md 第九轮): the default rule gives the keys of wall_layout, hole_fill,
+        # fluid_fill and fluid_relax the case does not write (wall_geometry_v7.DEFAULT_RULES); from here on the
+        # geometry carries the decided values
+        from experiment.v7.utils.wall_geometry_v7 import resolve_lattice_fill_defaults
+        wall_geometry, fill_defaults = resolve_lattice_fill_defaults(wall_geometry, fill_spacing, h)
+        numerics.wall_crossing = dataclasses.replace(numerics.wall_crossing, geometry=wall_geometry)
+        lattice_fill = wall_geometry.lattice_fill
+        print(f"[case_loader_v7] {fill_defaults.text()}", flush=True)
         filled = fill_lattice(wall_geometry, fill_spacing, h, lattice_fill.extent_lower, lattice_fill.extent_upper)
         LAST_LATTICE_FILL.clear()
         LAST_LATTICE_FILL.update({"empty_count": filled.empty_count, "empty_positions": filled.empty_positions,
                                   "fluid_count": int(filled.fluid_positions.shape[0]),
-                                  "wall_candidates": int(filled.wall_positions.shape[0])})
+                                  "wall_candidates": int(filled.wall_positions.shape[0]),
+                                  "defaults": fill_defaults})
         if lattice_fill.fluid_fill != "standoff":
             # round 7 (claude/general_geometry_report.md 第七轮): the fluid's mass rho0 V f, f = |Omega| / (N_f dx^d),
             # and its start density rho0 f (see LatticeFill.fluid_fill)

@@ -1,5 +1,7 @@
 schema_version: 2
 
+# ROUND 9 (claude/general_geometry_report.md, 第九轮): written out from the old defaults: wall_layout lattice, fluid_fill standoff, fluid_relax off;
+# (the round-9 default rule leaves this case as it was).
 # GENERAL GEOMETRY round 6 (claude/general_geometry_report.md 第六轮): cavity3d_n50_rot30 (the 3-D N = 50 cavity
 # at Re 1000, h / dx = 4, turned 30 degrees about (1, 1, 1) / sqrt(3)) with the lattice NOT turned: the walls
 # cut the axis-aligned lattice (the 3-D 'walls only').
@@ -57,6 +59,9 @@ numerics:
         origin: [0.0, 0.0, 0.0]
         rotation_degrees: 0.0
         extent: {lower: [-0.94999999999999996, -0.94999999999999996, -0.94999999999999996], upper: [0.94999999999999996, 0.94999999999999996, 0.94999999999999996]}
+        wall_layout: lattice
+        fluid_fill: standoff
+        fluid_relax: off
 
 capacities:
   pool_size: auto

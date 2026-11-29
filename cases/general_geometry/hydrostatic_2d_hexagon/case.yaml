@@ -1,5 +1,7 @@
 schema_version: 2
 
+# ROUND 9 (claude/general_geometry_report.md, 第九轮): written out from the old defaults: wall_layout lattice, fluid_fill standoff, fluid_relax off;
+# (the round-9 default rule leaves this case as it was).
 # GENERAL GEOMETRY (claude/general_geometry_report.md 4.4): hydrostatic container, a regular hexagon of side 0.5 (120 degree concave corners), flat top and bottom;
 # full of fluid at rest, gravity -y (|g| = 10: |g| H / c0^2 = 1e-3 for H = 1), the dx, h and c0 of the 250^2
 # hydrostatic box (cases/wall_crossing/hydrostatic_2d_n250_gy_crossing), volume constraint on.
@@ -54,6 +56,9 @@ numerics:
         origin: [0.0, 0.0]
         rotation_degrees: 0.0
         extent: {lower: [-0.75, -0.75], upper: [0.75, 0.75]}
+        wall_layout: lattice
+        fluid_fill: standoff
+        fluid_relax: off
 
 capacities:
   pool_size: auto

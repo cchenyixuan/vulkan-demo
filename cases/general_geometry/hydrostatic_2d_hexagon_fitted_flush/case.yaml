@@ -1,5 +1,7 @@
 schema_version: 2
 
+# ROUND 9 (claude/general_geometry_report.md, 第九轮): written out from the old defaults: fluid_relax off;
+# (the round-9 default rule leaves this case as it was).
 # ROUND 7 (claude/general_geometry_report.md, 第七轮): hydrostatic_2d_hexagon_fitted with lattice_fill.fluid_fill flush
 # (the fluid on every lattice point with sigma >= 0, its mass x |Omega| / (N_f dx^d); it starts at rho0 x that factor; the volume constraint's target sum m / rho0 = |Omega|).
 # ROUND 6 (claude/general_geometry_report.md, 第六轮): hydrostatic_2d_hexagon with lattice_fill.wall_layout fitted
@@ -60,6 +62,7 @@ numerics:
         extent: {lower: [-0.75, -0.75], upper: [0.75, 0.75]}
         wall_layout: fitted
         fluid_fill: flush
+        fluid_relax: off
 
 capacities:
   pool_size: auto

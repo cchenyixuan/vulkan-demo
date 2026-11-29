@@ -1,5 +1,7 @@
 schema_version: 2
 
+# ROUND 9 (claude/general_geometry_report.md, 第九轮): written out from the old defaults: wall_layout lattice, fluid_fill standoff, fluid_relax off;
+# (the round-9 default rule leaves this case as it was).
 # GENERAL GEOMETRY (claude/general_geometry_report.md, round 2 section 6, timing): taylor_couette_2d_r20 at
 # R1 / h = 40 (h = 0.0125 = 5 dx, dx = 0.0025) with the CFL number 0.075 (0.15 blows up at the start:
 # a viscous time-step limit); the defrag cadence 2000 keeps cadence x dt <= 0.2.
@@ -51,6 +53,9 @@ numerics:
         origin: [0.00125, 0.00125]
         rotation_degrees: 0.0
         extent: {lower: [-1.0174999999999998, -1.0174999999999998], upper: [1.0174999999999998, 1.0174999999999998]}
+        wall_layout: lattice
+        fluid_fill: standoff
+        fluid_relax: off
 
 capacities:
   pool_size: auto

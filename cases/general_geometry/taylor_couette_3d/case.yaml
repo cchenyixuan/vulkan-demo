@@ -1,5 +1,7 @@
 schema_version: 2
 
+# ROUND 9 (claude/general_geometry_report.md, 第九轮): written out from the old defaults: wall_layout lattice, fluid_fill standoff, fluid_relax off;
+# (the round-9 default rule leaves this case as it was).
 # GENERAL GEOMETRY round 6 (claude/general_geometry_report.md 第六轮, 3.4): 3-D Taylor-Couette between the
 # cylinders R1 = 0.5 (Omega1 = 2 about z, Omega1 R1 = 1) and R2 = 1 (at rest), closed by plates at z = +-0.15
 # (at rest; height 0.3 = 3.75 h); Re = Omega1 R1 (R2 - R1) / nu = 20, dx 0.02, h = 0.08 = 4 dx (R1 / h = 6.25),
@@ -55,6 +57,9 @@ numerics:
         origin: [0.01, 0.01, 0.0]
         rotation_degrees: 0.0
         extent: {lower: [-1.1200000000000001, -1.1200000000000001, -0.26999999999999996], upper: [1.1200000000000001, 1.1200000000000001, 0.26999999999999996]}
+        wall_layout: lattice
+        fluid_fill: standoff
+        fluid_relax: off
 
 capacities:
   pool_size: auto

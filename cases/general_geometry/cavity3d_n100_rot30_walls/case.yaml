@@ -1,5 +1,7 @@
 schema_version: 2
 
+# ROUND 9 (claude/general_geometry_report.md, 第九轮): written out from the old defaults: wall_layout lattice, fluid_fill standoff, fluid_relax off;
+# (the round-9 default rule leaves this case as it was).
 # GENERAL GEOMETRY round 8 (claude/general_geometry_report.md 第八轮): the 3-D N = 100 cavity at Re 1000
 # (cases/cavity3d_re1000_n100_hdx4_crossing: box [-a, a]^3, a = 0.5 + dx / 2, dx = 0.01, h = 4 dx, its materials)
 # with the walls and the lid velocity turned 30 degrees about (1, 1, 1) / sqrt(3), the lattice not turned; for
@@ -58,6 +60,9 @@ numerics:
         origin: [0.0, 0.0, 0.0]
         rotation_degrees: 0.0
         extent: {lower: [-0.94999999999999996, -0.94999999999999996, -0.94999999999999996], upper: [0.94999999999999996, 0.94999999999999996, 0.94999999999999996]}
+        wall_layout: lattice
+        fluid_fill: standoff
+        fluid_relax: off
 
 capacities:
   pool_size: auto

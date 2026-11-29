@@ -137,6 +137,18 @@ ROUND8_STATES = (("hexagon_relax", "hydrostatic_2d_hexagon_fitted_flush_relax", 
 for _label, _case, _step in ROUND8_STATES:
     COVERAGE_STATES[_label] = (f"cases/general_geometry/{_case}/case.yaml",
                                f"{ROUND8_STATE_ROOT}/state_{_label}/checkpoints/c{_step:010d}.npz")
+# round 9: one case per row of the default rule (the cases that write none of wall_layout / fluid_fill / fluid_relax),
+# box_run.py to t ~ 1 (logs/general_geometry/round9/regression/regression.sh, free_surface.sh)
+ROUND9_STATE_ROOT = "logs/general_geometry/round9/regression/box_run/box_run"
+ROUND9_STATES = (("hexagon_default", "hydrostatic_2d_hexagon_default", 33000),             # rule 1
+                 ("n50_3d_default", "cavity3d_n50_rot30_walls_default", 8000),             # rule 2
+                 ("sphere_3d_default", "hydrostatic_3d_sphere_default", 8000),             # rule 2, curved only
+                 ("couette_3d_default", "taylor_couette_3d_default", 1500))                # rule 3
+# rule 4 (hydrostatic_2d_hexagon_free_surface) has no state: the free surface loses particles before box_run's first
+# checkpoint (step 1000, a defrag boundary), and box_run writes no checkpoint after a loss (R9.5)
+for _label, _case, _step in ROUND9_STATES:
+    COVERAGE_STATES[_label] = (f"cases/general_geometry/{_case}/case.yaml",
+                               f"{ROUND9_STATE_ROOT}/state_{_label}/checkpoints/c{_step:010d}.npz")
 HALF_SPACE_CASES = {
     # label: (the general-path case, the box half-width, the kernel support h)
     "n250": ("cases/general_geometry/cavity_2d_n250_box_half_spaces/case.yaml", 0.502, 0.02),

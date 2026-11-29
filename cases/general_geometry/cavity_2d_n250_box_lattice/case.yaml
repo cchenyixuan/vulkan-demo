@@ -1,5 +1,7 @@
 schema_version: 2
 
+# ROUND 9 (claude/general_geometry_report.md, 第九轮): written out from the old defaults: wall_layout lattice, fluid_fill standoff, fluid_relax off;
+# (the round-9 default rule leaves this case as it was).
 # GENERAL GEOMETRY: the 250^2 cavity box as four half-spaces, particles from the lattice fill (origin 0,
 # spacing 0.004): must give the OBJ particles of the main series (check of the fill).
 
@@ -52,6 +54,9 @@ numerics:
         origin: [0.0, 0.0]
         rotation_degrees: 0.0
         extent: {lower: [-0.75, -0.75], upper: [0.75, 0.75]}
+        wall_layout: lattice
+        fluid_fill: standoff
+        fluid_relax: off
 
 capacities:
   pool_size: auto

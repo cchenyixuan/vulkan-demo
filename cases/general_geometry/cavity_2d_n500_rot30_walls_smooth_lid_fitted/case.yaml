@@ -1,5 +1,7 @@
 schema_version: 2
 
+# ROUND 9 (claude/general_geometry_report.md, 第九轮): written out from the old defaults: fluid_fill standoff, fluid_relax off;
+# (the round-9 default rule leaves this case as it was).
 # ROUND 6 (claude/general_geometry_report.md, 第六轮): cavity_2d_n500_rot30_walls_smooth_lid with lattice_fill.wall_layout fitted
 # (the walls in layers (k + 1/2) dx behind every surface; the fluid from the lattice as before).
 # GENERAL GEOMETRY round 4 (claude/general_geometry_report.md 第四轮, diagnostic (b)): cavity_2d_n500_rot30_walls
@@ -60,6 +62,8 @@ numerics:
         rotation_degrees: 0.0
         extent: {lower: [-0.75, -0.75], upper: [0.75, 0.75]}
         wall_layout: fitted
+        fluid_fill: standoff
+        fluid_relax: off
 
 capacities:
   pool_size: auto

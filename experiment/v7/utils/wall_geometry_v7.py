@@ -21,7 +21,9 @@ What lives here (host only, float64; no Vulkan import):
   - the mirror point r' = 2 x* - r with its validity check (r' and the segment x* -> r' in the closure of Omega,
     16 points with sigma >= -1e-9 L) and the nearest-point fallback r' = x* (mirror_points);
   - the lattice fill of a case: fluid where sigma >= dx / 2, walls where -h < sigma < 0, nothing in between
-    (lattice_fill; a lattice point exactly on the boundary is a wall particle on the boundary by default);
+    (lattice_fill; a lattice point exactly on the boundary is a wall particle on the boundary by default); the fitted
+    walls (round 6), the hole fill (7), fluid_fill (7), and the default rule of wall_layout / hole_fill / fluid_fill /
+    fluid_relax for the keys a case does not write (round 9, resolve_lattice_fill_defaults);
   - the geometry check of the loader (geometry_check): radius / h of every solid bump (a cylinder or sphere with the
     fluid outside), the smallest distance between two surfaces facing each other across the fluid, the fallback
     walls, the distribution of the number of primitives a wall lies outside of;
@@ -38,6 +40,7 @@ An axis-aligned box's plane table (wall_store_v7.box_planes, both w = 0) reads a
 
 from __future__ import annotations
 
+import dataclasses
 import itertools
 import math
 from dataclasses import dataclass, field
@@ -180,6 +183,11 @@ class LatticeFill:
     # round 8: "on" relaxes the flush fluid before the run (experiment/v7/utils/fluid_relax_v7.py: the solver's PST,
     # positions only, walls fixed), then starts it at rho0; needs fluid_fill flush and a closed region. "off" (default).
     fluid_relax: str = "off"
+    # round 9 (claude/general_geometry_report.md 第九轮): the keys of lattice_fill the case writes. The values above are
+    # the parse's: the case's, else the old defaults (lattice, true, standoff, off). The loader replaces the unwritten
+    # ones of DEFAULT_RULE_KEYS by the default rule's (resolve_lattice_fill_defaults); a tool that calls lattice_fill on
+    # a parsed geometry without it gets the old defaults.
+    written: frozenset = frozenset()
 
     @property
     def separate_wall_lattice(self) -> bool:
@@ -239,6 +247,31 @@ JUNCTION_RULES = ("stationary", "crossed")
 WALL_LAYOUTS = ("lattice", "fitted")
 FLUID_FILLS = ("standoff", "standoff_scaled", "flush")
 FLUID_RELAXES = ("off", "on")
+LATTICE_FILL_KEYS = frozenset({"fluid_material", "wall_material", "spacing", "origin", "rotation_degrees",
+                               "rotation_axis", "extent", "fluid_threshold", "boundary_points", "wall_lattice",
+                               "wall_layout", "hole_fill", "fluid_fill", "tie_tolerance", "fluid_relax"})
+# round 9: the keys the default rule gives when the case does not write them (resolve_lattice_fill_defaults)
+DEFAULT_RULE_KEYS = ("wall_layout", "hole_fill", "fluid_fill", "fluid_relax")
+
+
+def check_lattice_fill_combination(fill: LatticeFill, decided) -> None:
+    """The combinations lattice_fill refuses, among the keys in decided (the parse: the keys the case writes; after the
+    default rule: all of them)."""
+    decided = set(decided)
+    layout_known = "wall_layout" in decided
+    if "tie_tolerance" in fill.written and layout_known and fill.wall_layout != "fitted":
+        raise ValueError("lattice_fill.tie_tolerance: only with wall_layout fitted (the ownership of the fitted walls)")
+    if "hole_fill" in fill.written and layout_known and fill.wall_layout != "fitted":
+        raise ValueError("lattice_fill.hole_fill: only with wall_layout fitted (the lattice's walls have no merge)")
+    if layout_known and fill.wall_layout == "fitted" and fill.separate_wall_lattice:
+        raise ValueError("lattice_fill: wall_layout fitted and the DIAGNOSTIC wall_lattice both lay out the walls; "
+                         "give one of them")
+    if {"fluid_relax", "fluid_fill"} <= decided and fill.fluid_relax == "on" and fill.fluid_fill != "flush":
+        raise ValueError("lattice_fill.fluid_relax on: needs fluid_fill flush (the relaxation starts from the flush "
+                         "fluid)")
+    if "fluid_fill" in decided and fill.fluid_fill != "standoff" and "fluid_threshold" in fill.written:
+        raise ValueError("lattice_fill: fluid_fill and the DIAGNOSTIC fluid_threshold both choose the fluid's lattice "
+                         "points; give one of them")
 
 
 def parse_wall_geometry(mapping: dict, dimension: int) -> WallGeometry:
@@ -259,10 +292,15 @@ def parse_wall_geometry(mapping: dict, dimension: int) -> WallGeometry:
         junction_rule: stationary | crossed                           (default stationary; WallGeometry)
         lattice_fill: {fluid_material: .., wall_material: .., spacing: .., origin: [..], rotation_degrees: ..,
                        rotation_axis: [..], extent: {lower: [..], upper: [..]},
-                       wall_layout: lattice | fitted,                     (round 6; default lattice; LatticeFill)
+                       wall_layout: lattice | fitted,                     (round 6; LatticeFill)
                        hole_fill: true | false,                           (round 7, fitted only; default true)
-                       fluid_fill: standoff | standoff_scaled | flush,    (round 7; default standoff; LatticeFill)
-                       wall_lattice: {origin: [..], rotation_degrees: ..}}   (DIAGNOSTIC, round 5: the walls' own lattice)"""
+                       fluid_fill: standoff | standoff_scaled | flush,    (round 7; LatticeFill)
+                       fluid_relax: off | on,                             (round 8, flush only; LatticeFill)
+                       tie_tolerance: <dx>,                               (round 8, fitted only; default 1e-6)
+                       wall_lattice: {origin: [..], rotation_degrees: ..}}   (DIAGNOSTIC, round 5: the walls' own lattice)
+    The defaults of wall_layout, hole_fill, fluid_fill and fluid_relax: the default rule (round 9, DEFAULT_RULES),
+    which the loader applies (resolve_lattice_fill_defaults); the parse keeps the old defaults (lattice, true, standoff,
+    off) for the keys the case does not write and records which it writes (LatticeFill.written)."""
     if not isinstance(mapping, dict):
         raise ValueError(f"numerics.wall_crossing.geometry: expected a mapping, got {mapping!r}")
     unknown = sorted(set(mapping) - GEOMETRY_KEYS)
@@ -365,9 +403,7 @@ def parse_wall_geometry(mapping: dict, dimension: int) -> WallGeometry:
     lattice = None
     if mapping.get("lattice_fill") is not None:
         fill = mapping["lattice_fill"]
-        extra = sorted(set(fill) - {"fluid_material", "wall_material", "spacing", "origin", "rotation_degrees",
-                                    "rotation_axis", "extent", "fluid_threshold", "boundary_points", "wall_lattice",
-                                    "wall_layout", "hole_fill", "fluid_fill", "tie_tolerance", "fluid_relax"})
+        extra = sorted(set(fill) - LATTICE_FILL_KEYS)
         if extra:
             raise ValueError(f"numerics.wall_crossing.geometry.lattice_fill: unknown keys {extra}")
         extent = fill.get("extent") or {}
@@ -397,32 +433,23 @@ def parse_wall_geometry(mapping: dict, dimension: int) -> WallGeometry:
             tie_tolerance=float(fill.get("tie_tolerance", 1.0e-6)),
             # YAML 1.1 reads a bare on / off as a boolean
             fluid_relax=({True: "on", False: "off"}[fill["fluid_relax"]] if isinstance(fill.get("fluid_relax"), bool)
-                         else str(fill.get("fluid_relax", "off"))))
+                         else str(fill.get("fluid_relax", "off"))),
+            written=frozenset(key for key in fill if key in LATTICE_FILL_KEYS))
         if not lattice.tie_tolerance >= 0.0:
             raise ValueError(f"lattice_fill.tie_tolerance: {lattice.tie_tolerance!r}, expected >= 0 (in dx; 0 = rounds 6-7)")
-        if "tie_tolerance" in fill and lattice.wall_layout != "fitted":
-            raise ValueError("lattice_fill.tie_tolerance: only with wall_layout fitted (the ownership of the fitted walls)")
         if lattice.fluid_relax not in FLUID_RELAXES:
             raise ValueError(f"lattice_fill.fluid_relax: {lattice.fluid_relax!r}, expected one of {', '.join(FLUID_RELAXES)}")
-        if lattice.fluid_relax == "on" and lattice.fluid_fill != "flush":
-            raise ValueError("lattice_fill.fluid_relax on: needs fluid_fill flush (the relaxation starts from the flush "
-                             "fluid)")
         if not isinstance(lattice.hole_fill, bool):
             raise ValueError(f"lattice_fill.hole_fill: {lattice.hole_fill!r}, expected true or false")
-        if "hole_fill" in fill and lattice.wall_layout != "fitted":
-            raise ValueError("lattice_fill.hole_fill: only with wall_layout fitted (the lattice's walls have no merge)")
         if lattice.fluid_fill not in FLUID_FILLS:
             raise ValueError(f"lattice_fill.fluid_fill: {lattice.fluid_fill!r}, expected one of {', '.join(FLUID_FILLS)}")
-        if lattice.fluid_fill != "standoff" and "fluid_threshold" in fill:
-            raise ValueError("lattice_fill: fluid_fill and the DIAGNOSTIC fluid_threshold both choose the fluid's lattice "
-                             "points; give one of them")
         if lattice.boundary_points not in ("empty", "wall"):
             raise ValueError(f"lattice_fill.boundary_points: {lattice.boundary_points!r}, expected empty or wall")
         if lattice.wall_layout not in WALL_LAYOUTS:
             raise ValueError(f"lattice_fill.wall_layout: {lattice.wall_layout!r}, expected one of {', '.join(WALL_LAYOUTS)}")
-        if lattice.wall_layout == "fitted" and lattice.separate_wall_lattice:
-            raise ValueError("lattice_fill: wall_layout fitted and the DIAGNOSTIC wall_lattice both lay out the walls; "
-                             "give one of them")
+        # the combinations: here when the case writes the keys involved, again once the default rule has given the rest
+        # (resolve_lattice_fill_defaults)
+        check_lattice_fill_combination(lattice, decided=lattice.written)
     junction_rule = str(mapping.get("junction_rule", "stationary"))
     if junction_rule not in JUNCTION_RULES:
         raise ValueError(f"numerics.wall_crossing.geometry.junction_rule: {junction_rule!r}, expected one of "
@@ -1485,6 +1512,147 @@ def fluid_fill_factor(geometry: WallGeometry, fluid_positions: np.ndarray, spaci
     factor = 1.0 if mode == "standoff" else 1.0 / ratio
     return FluidFill(mode=mode, fluid_count=count, region_volume=float(volume), method=method,
                      relative_error=float(error), lattice_ratio=float(ratio), factor=float(factor))
+
+
+# ------------------------------------------------------------------------------------------------ the default rule
+# Round 9 of claude/general_geometry_report.md (第九轮, 收尾): the general path's defaults of wall_layout, hole_fill,
+# fluid_fill and fluid_relax, by the range rounds 6-8 validated. Only for the keys a case does not write: a key the case
+# writes is the case's, always.
+#   rule 1  2-D, closed and full                                      fitted, hole fill on, flush, relax on
+#   rule 2  3-D, closed and full, half-spaces only (or curved only)   fitted, hole fill on, flush, relax on
+#   rule 3  3-D, closed and full, curved (cylinder / sphere) and      lattice, -, standoff, off
+#           half-spaces together
+#   rule 4  not closed inside the extent (a free surface, an open     lattice, -, standoff, off (as before round 9)
+#           region)
+# "Closed and full": no lattice point of the fill closer than h to a face of its extent has sigma > 0 - the test
+# fluid_fill flush refuses a case by (fluid_fill_factor). Rule 3 is conservative: a curved and a flat primitive together
+# choose the lattice without asking whether they meet within the wall band (the fitted rings and rows do not line up
+# along such an edge; round 8 lost a particle there, 3-D Taylor-Couette, R8.7).
+# A written key pulls what depends on it: hole_fill / tie_tolerance -> wall_layout fitted, the DIAGNOSTIC wall_lattice
+# -> lattice; fluid_relax on -> fluid_fill flush, the DIAGNOSTIC fluid_threshold -> standoff. The rule's flush and relax
+# come with its fitted walls only (rounds 7-8 validated them there): a closed 2-D case that writes wall_layout lattice
+# gets standoff and off.
+DEFAULT_RULES = {
+    1: ("2-D, closed and full",
+        {"wall_layout": "fitted", "hole_fill": True, "fluid_fill": "flush", "fluid_relax": "on"}),
+    2: ("3-D, closed and full, half-spaces only",
+        {"wall_layout": "fitted", "hole_fill": True, "fluid_fill": "flush", "fluid_relax": "on"}),
+    3: ("3-D, closed and full, curved primitives and half-spaces together",
+        {"wall_layout": "lattice", "hole_fill": True, "fluid_fill": "standoff", "fluid_relax": "off"}),
+    4: ("not closed inside the lattice fill's extent (a free surface or an open region)",
+        {"wall_layout": "lattice", "hole_fill": True, "fluid_fill": "standoff", "fluid_relax": "off"}),
+}
+DEFAULT_RULE_3_REASON = ("the fitted layout is not verified on the edges where a curved surface meets a plane (round 8 "
+                         "lost a particle there: 3-D Taylor-Couette, claude/general_geometry_report.md R8.7)")
+
+
+@dataclass(frozen=True)
+class FillDefaults:
+    """What resolve_lattice_fill_defaults decided."""
+    rule: Optional[int]                   # 1-4; None: the case writes (or implies) every key, the rule not consulted
+    rule_description: str
+    values: dict                          # DEFAULT_RULE_KEYS -> the value used
+    sources: dict                         # DEFAULT_RULE_KEYS -> "case" | "rule N" | "implied by <key>" | ...
+    closed: Optional[bool]                # the closedness test (None: not run)
+    margin: Optional[float]               # the smallest distance of a sigma > 0 lattice point to a face of the extent
+                                          # among those closer than h (inf: none)
+
+    def text(self) -> str:
+        def word(key: str) -> str:
+            value = self.values[key]
+            return ("on" if value else "off") if isinstance(value, bool) else str(value)
+        keys = [key for key in DEFAULT_RULE_KEYS if key != "hole_fill" or self.values["wall_layout"] == "fitted"]
+        settings = ", ".join(f"{key} {word(key)} ({self.sources[key]})" for key in keys)
+        if self.rule is None:
+            return f"lattice_fill: {settings}; the default rule not needed (every key written in the case)"
+        line = f"lattice_fill defaults (round 9): rule {self.rule}, {self.rule_description} -> {settings}"
+        if self.rule == 3 and any(self.sources[key] == "rule 3" for key in ("wall_layout",)):
+            line += f"; the lattice because {DEFAULT_RULE_3_REASON}"
+        if self.rule == 4:
+            line += (f" (the fluid comes within {self.margin:.6g} of the extent; the settings as before round 9)"
+                     if self.margin is not None and math.isfinite(self.margin) else " (the settings as before round 9)")
+        return line
+
+
+def fill_region_closed(geometry: WallGeometry, spacing: float, support: float, lower, upper) -> tuple:
+    """(closed, margin): is the fluid region closed inside the lattice fill's extent? Open when a lattice point closer
+    than h to a face of [lower, upper] has sigma > GEOMETRY_TOLERANCE L (fluid_fill flush's refusal, fluid_fill_factor);
+    margin = the smallest such distance (inf when closed). Only the points in that band get a signed distance."""
+    fill = geometry.lattice_fill
+    dimension = geometry.dimension
+    lower = np.asarray(lower, dtype=np.float64)
+    upper = np.asarray(upper, dtype=np.float64)
+    points = lattice_points(spacing, fill.origin, rotation_matrix(fill.rotation_degrees, fill.rotation_axis), lower,
+                            upper, dimension)
+    margin = np.minimum((points[:, :dimension] - lower[:dimension]).min(axis=1),
+                        (upper[:dimension] - points[:, :dimension]).min(axis=1))
+    band = margin < float(support)
+    scale = length_scale(geometry, lower, upper)
+    sigma = signed_distance(geometry, points[band], reach=support, scale=scale)
+    reaching = sigma > GEOMETRY_TOLERANCE * scale
+    if not reaching.any():
+        return True, float("inf")
+    return False, float(margin[band][reaching].min())
+
+
+def resolve_lattice_fill_defaults(geometry: WallGeometry, spacing: float, support: float) -> tuple:
+    """(geometry with every key of DEFAULT_RULE_KEYS decided, FillDefaults): the default rule (see the comment above
+    DEFAULT_RULES) for the keys the case does not write."""
+    fill = geometry.lattice_fill
+    written = fill.written
+    values, sources = {}, {}
+    for key in DEFAULT_RULE_KEYS:
+        if key in written:
+            values[key], sources[key] = getattr(fill, key), "case"
+    if "wall_layout" not in written:
+        pulling = [key for key in ("hole_fill", "tie_tolerance") if key in written]
+        if pulling:
+            values["wall_layout"], sources["wall_layout"] = "fitted", f"implied by {pulling[0]}"
+        elif "wall_lattice" in written:
+            values["wall_layout"], sources["wall_layout"] = "lattice", "implied by the DIAGNOSTIC wall_lattice"
+    if "fluid_fill" not in written:
+        if "fluid_relax" in written and fill.fluid_relax == "on":
+            values["fluid_fill"], sources["fluid_fill"] = "flush", "implied by fluid_relax on"
+        elif "fluid_threshold" in written:
+            values["fluid_fill"], sources["fluid_fill"] = "standoff", "implied by the DIAGNOSTIC fluid_threshold"
+    rule, description, closed, margin = None, "", None, None
+    if any(key not in values for key in ("wall_layout", "fluid_fill", "fluid_relax")):
+        closed, margin = fill_region_closed(geometry, spacing, support, fill.extent_lower, fill.extent_upper)
+        curved = any(primitive.kind != PRIMITIVE_HALF_SPACE for primitive in geometry.primitives)
+        flat = any(primitive.kind == PRIMITIVE_HALF_SPACE for primitive in geometry.primitives)
+        if not closed:
+            rule = 4
+        elif geometry.dimension == 2:
+            rule = 1
+        elif curved and flat:
+            rule = 3
+        else:
+            rule = 2
+        description, rule_set = DEFAULT_RULES[rule]
+        if rule == 2 and not flat:
+            description = "3-D, closed and full, curved primitives only (as half-spaces only)"
+        label = f"rule {rule}"
+        if "wall_layout" not in values:
+            values["wall_layout"], sources["wall_layout"] = rule_set["wall_layout"], label
+        with_rule_walls = values["wall_layout"] == rule_set["wall_layout"]
+        if "fluid_fill" not in values:
+            if with_rule_walls:
+                values["fluid_fill"], sources["fluid_fill"] = rule_set["fluid_fill"], label
+            else:
+                values["fluid_fill"], sources["fluid_fill"] = "standoff", f"{label}, with wall_layout {values['wall_layout']}"
+        if "fluid_relax" not in values:
+            if with_rule_walls and values["fluid_fill"] == rule_set["fluid_fill"]:
+                values["fluid_relax"], sources["fluid_relax"] = rule_set["fluid_relax"], label
+            else:
+                values["fluid_relax"], sources["fluid_relax"] = "off", f"{label}, with fluid_fill {values['fluid_fill']}"
+    if "hole_fill" not in values:
+        # the same under every rule (it is read with fitted walls only)
+        values["hole_fill"], sources["hole_fill"] = True, (f"rule {rule}" if rule is not None else "default")
+    resolved = dataclasses.replace(fill, **values)
+    check_lattice_fill_combination(resolved, decided=DEFAULT_RULE_KEYS)
+    return (dataclasses.replace(geometry, lattice_fill=resolved),
+            FillDefaults(rule=rule, rule_description=description, values=values, sources=sources, closed=closed,
+                         margin=margin))
 
 
 # ------------------------------------------------------------------------------------------------ the check

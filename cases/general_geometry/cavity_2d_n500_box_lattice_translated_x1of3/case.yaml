@@ -1,5 +1,7 @@
 schema_version: 2
 
+# ROUND 9 (claude/general_geometry_report.md, 第九轮): written out from the old defaults: wall_layout lattice, fluid_fill standoff, fluid_relax off;
+# (the round-9 default rule leaves this case as it was).
 # GENERAL GEOMETRY round 5 (claude/general_geometry_report.md 第五轮（诊断）): the axis-aligned 500^2 cavity (the
 # box [-0.501, 0.501]^2 as four half-spaces, the lattice fill, the uniform lid) translated by (dx/3, 0) against
 # the lattice: the lattice origin at (-0.00066666666666666664, 0) (round 4's 250^2 case at 500^2).
@@ -53,6 +55,9 @@ numerics:
         origin: [-0.00066666666666666664, 0.0]
         rotation_degrees: 0.0
         extent: {lower: [-0.75, -0.75], upper: [0.75, 0.75]}
+        wall_layout: lattice
+        fluid_fill: standoff
+        fluid_relax: off
 
 capacities:
   pool_size: auto

@@ -1,5 +1,7 @@
 schema_version: 2
 
+# ROUND 9 (claude/general_geometry_report.md, 第九轮): written out from the old defaults: wall_layout lattice, fluid_fill standoff, fluid_relax off;
+# (the round-9 default rule leaves this case as it was).
 # GENERAL GEOMETRY round 6 (claude/general_geometry_report.md 第六轮, 3.1): a sphere of radius 0.5 at the origin
 # full of fluid at rest (a concave curved wall in 3-D), gravity -y (|g| = 10), dx 0.02, h = 0.08 = 4 dx, c0 = 100,
 # volume constraint on.
@@ -50,6 +52,9 @@ numerics:
         origin: [0.0, 0.0, 0.0]
         rotation_degrees: 0.0
         extent: {lower: [-0.65000000000000002, -0.65000000000000002, -0.65000000000000002], upper: [0.65000000000000002, 0.65000000000000002, 0.65000000000000002]}
+        wall_layout: lattice
+        fluid_fill: standoff
+        fluid_relax: off
 
 capacities:
   pool_size: auto

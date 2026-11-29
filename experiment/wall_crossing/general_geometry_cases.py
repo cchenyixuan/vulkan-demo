@@ -354,6 +354,7 @@ def main() -> int:
     write_round6(force)
     write_round7(force)
     write_round8(force)
+    write_round9(force)
     return 0
 
 
@@ -462,7 +463,7 @@ def write_round2(force: bool) -> None:
     source = CASE_ROOT / "taylor_couette_2d_r10" / "case.yaml"
     directory = CASE_ROOT / "taylor_couette_2d_r10_cfl0p075"
     if force or not (directory / "case.yaml").exists():
-        text = source.read_text(encoding="utf-8")
+        text = without_round9(source.read_text(encoding="utf-8"))
         if text.count("  cfl: 0.15\n") != 1:
             raise ValueError(f"{source}: expected one 'cfl: 0.15'")
         text = (text.replace("  cfl: 0.15\n", "  cfl: 0.075\n")
@@ -482,7 +483,7 @@ def derive(source: str, name: str, comment: str, numerics_lines: dict, force: bo
     directory = CASE_ROOT / name
     if (directory / "case.yaml").exists() and not force:
         return
-    text = source_path.read_text(encoding="utf-8")
+    text = without_round9(source_path.read_text(encoding="utf-8"))
     for key, value in numerics_lines.items():
         lines = [line for line in text.split("\n") if line.startswith(f"  {key}:")]
         if len(lines) > 1:
@@ -691,7 +692,7 @@ def write_couette_sound_speed(ratio: int, speed_of_sound: float, force: bool) ->
     directory = CASE_ROOT / f"taylor_couette_2d_r{ratio}_c{speed_of_sound:g}"
     if (directory / "case.yaml").exists() and not force:
         return
-    text = source.read_text(encoding="utf-8")
+    text = without_round9(source.read_text(encoding="utf-8"))
     old_speed = f"  speed_of_sound: {TAYLOR_COUETTE['speed_of_sound']:g}\n"
     old_comment = f"c0 = {TAYLOR_COUETTE['speed_of_sound']:g}\n# (Mach {1.0 / TAYLOR_COUETTE['speed_of_sound']:g})"
     if old_speed not in text or old_comment not in text:
@@ -731,7 +732,7 @@ def write_simple_couette(ratio: int, force: bool) -> None:
             handle.write(f"v {corner[0]:.9f} {corner[1]:.9f} {corner[2]:.9f}\n")
     numerics = data["numerics"]
     pool = int(1.2 * everything.shape[0] / 128 + 1) * 128
-    text = (source.read_text(encoding="utf-8")
+    text = (without_round9(source.read_text(encoding="utf-8"))
             .split("numerics:", 1)[0].replace("schema_version: 2\n\n", "schema_version: 2\n\n# TIMING ONLY (claude/"
                                               "general_geometry_report.md 4.5): the particles of "
                                               f"taylor_couette_2d_r{ratio} with wall_boundary simple, static walls.\n"))
@@ -755,7 +756,7 @@ def fitted_variant(source: str, force: bool) -> None:
     directory = CASE_ROOT / f"{source}_fitted"
     if (directory / "case.yaml").exists() and not force:
         return
-    text = source_path.read_text(encoding="utf-8")
+    text = without_round9(source_path.read_text(encoding="utf-8"))
     if "wall_layout" in text or "wall_lattice" in text:
         raise ValueError(f"{source_path}: already lays out its walls (wall_layout / wall_lattice)")
     lines = text.split("\n")
@@ -881,7 +882,7 @@ def fluid_fill_variant(source: str, mode: str, force: bool) -> str:
     directory = CASE_ROOT / name
     if (directory / "case.yaml").exists() and not force:
         return name
-    text = source_path.read_text(encoding="utf-8")
+    text = without_round9(source_path.read_text(encoding="utf-8"))
     if "fluid_fill" in text or text.count("        wall_layout: fitted\n") != 1:
         raise ValueError(f"{source_path}: expected one 'wall_layout: fitted' line and no fluid_fill")
     text = text.replace("        wall_layout: fitted\n", f"        wall_layout: fitted\n        fluid_fill: {mode}\n")
@@ -968,7 +969,7 @@ def relax_variant(source: str, force: bool) -> str:
     directory = CASE_ROOT / name
     if (directory / "case.yaml").exists() and not force:
         return name
-    text = source_path.read_text(encoding="utf-8")
+    text = without_round9(source_path.read_text(encoding="utf-8"))
     if "        fluid_relax:" in text or text.count("        fluid_fill: flush\n") != 1:
         raise ValueError(f"{source_path}: expected one 'fluid_fill: flush' line and no fluid_relax")
     text = text.replace("        fluid_fill: flush\n", "        fluid_fill: flush\n        fluid_relax: on\n")
@@ -1017,6 +1018,130 @@ def write_round8(force: bool) -> None:
     fluid_fill_variant("cavity3d_n100_rot30_walls_fitted", "flush", force)
     for source in ROUND8_RELAX_SOURCES:
         relax_variant(source, force)
+
+
+# ------------------------------------------------------------------------------------------------ round 9
+# Round 9 of claude/general_geometry_report.md (第九轮, 收尾): the loader's default rule (wall_geometry_v7.DEFAULT_RULES)
+# gives wall_layout / fluid_fill / fluid_relax to a case that does not write them. Every case of rounds 1-8 gets the
+# values the old defaults gave it written out (lattice, standoff, off; hole_fill and tie_tolerance keep their defaults,
+# which the rule does not change), so it loads as before, bit for bit. The other writers keep producing the cases as
+# they did (a --force run writes them without the keys, and write_round9, last, adds them back); the variants read
+# their source without the round-9 lines (without_round9).
+ROUND9_OLD_DEFAULTS = (("wall_layout", "lattice"), ("fluid_fill", "standoff"), ("fluid_relax", "off"))
+ROUND9_COMMENT_START = "# ROUND 9 (claude/general_geometry_report.md, 第九轮): written out from the old defaults: "
+ROUND9_COMMENT_END = "# (the round-9 default rule leaves this case as it was).\n"
+# the cases that rely on the default rule (its four rows and the 3-D curved-only case of row 2): source, name, what
+ROUND9_DEFAULT_CASES = (
+    ("hydrostatic_2d_hexagon", "hydrostatic_2d_hexagon_default", "rule 1 (2-D, closed and full)"),
+    ("cavity3d_n50_rot30_walls", "cavity3d_n50_rot30_walls_default", "rule 2 (3-D, closed and full, half-spaces only)"),
+    ("hydrostatic_3d_sphere", "hydrostatic_3d_sphere_default", "rule 2 (3-D, closed and full, curved only)"),
+    ("taylor_couette_3d", "taylor_couette_3d_default", "rule 3 (3-D, closed and full, curved and half-spaces)"),
+    ("hydrostatic_2d_hexagon", "hydrostatic_2d_hexagon_free_surface", "rule 4 (a free surface)"))
+ROUND9_FREE_SURFACE_TOP = 0.202   # the extent's top: the fluid's top row y = 0.2 (dx 0.004, origin 0), half a dx below
+
+
+def without_round9(text: str) -> str:
+    """text without what explicit_defaults added (the comment and the keys it names)."""
+    if ROUND9_COMMENT_START not in text:
+        return text
+    start = text.index(ROUND9_COMMENT_START)
+    end = text.index(ROUND9_COMMENT_END, start) + len(ROUND9_COMMENT_END)
+    named = text[start + len(ROUND9_COMMENT_START):text.index("\n", start)].rstrip(";").split(", ")
+    text = text[:start] + text[end:]
+    for entry in named:
+        key, value = entry.split(" ")
+        line = f"        {key}: {value}\n"
+        if text.count(line) != 1:
+            raise ValueError(f"round 9 lines: expected one {line.strip()!r}")
+        text = text.replace(line, "", 1)
+    return text
+
+
+def explicit_defaults(name: str) -> list:
+    """cases/general_geometry/<name>: write the lattice_fill keys of ROUND9_OLD_DEFAULTS it does not write (each after
+    the key before it: extent, wall_layout, fluid_fill) and a comment naming them. Returns what it added."""
+    path = CASE_ROOT / name / "case.yaml"
+    text = path.read_text(encoding="utf-8")
+    if "      lattice_fill:\n" not in text or ROUND9_COMMENT_START in text:
+        return []
+    lines = text.split("\n")
+    added = []
+    previous = "extent"
+    for key, value in ROUND9_OLD_DEFAULTS:
+        present = [index for index, line in enumerate(lines) if line.startswith(f"        {key}: ")]
+        if not present:
+            anchor = [index for index, line in enumerate(lines) if line.startswith(f"        {previous}: ")]
+            if len(anchor) != 1:
+                raise ValueError(f"{path}: expected one '{previous}:' line in lattice_fill")
+            lines.insert(anchor[0] + 1, f"        {key}: {value}")
+            added.append(f"{key} {value}")
+        previous = key
+    if not added:
+        return []
+    text = "\n".join(lines)
+    if text.count("schema_version: 2\n\n") != 1:
+        raise ValueError(f"{path}: expected 'schema_version: 2' and a blank line")
+    text = text.replace("schema_version: 2\n\n", "schema_version: 2\n\n" + ROUND9_COMMENT_START + ", ".join(added)
+                        + ";\n" + ROUND9_COMMENT_END, 1)
+    path.write_text(text, encoding="utf-8", newline="\n")
+    print(f"[general_geometry_cases] {path.relative_to(REPOSITORY_ROOT)}: wrote out {', '.join(added)}")
+    return added
+
+
+def default_variant(source: str, name: str, what: str, force: bool) -> None:
+    """cases/general_geometry/<name>: <source> without wall_layout / fluid_fill / fluid_relax (the default rule gives
+    them; round 9), a comment line, a case-local material library pointed at the source's; the free-surface variant
+    also cuts the extent at y = ROUND9_FREE_SURFACE_TOP."""
+    directory = CASE_ROOT / name
+    if (directory / "case.yaml").exists() and not force:
+        return
+    text = without_round9((CASE_ROOT / source / "case.yaml").read_text(encoding="utf-8"))
+    if any(f"        {key}:" in text for key, _ in ROUND9_OLD_DEFAULTS) or "wall_lattice" in text:
+        raise ValueError(f"{source}: writes wall_layout / fluid_fill / fluid_relax / wall_lattice")
+    text = text.replace("material_library: materials.yaml", f"material_library: ../{source}/materials.yaml")
+    comment = (f"# ROUND 9 (claude/general_geometry_report.md, 第九轮): {source} without wall_layout, fluid_fill and\n"
+               f"# fluid_relax: the loader's default rule gives them, {what}.\n")
+    if name.endswith("_free_surface"):
+        extent = "        extent: {lower: [-0.75, -0.75], upper: [0.75, 0.75]}\n"
+        if text.count(extent) != 1:
+            raise ValueError(f"{source}: expected the extent {extent.strip()!r}")
+        text = text.replace(extent, "        extent: {lower: [-0.75, -0.75], upper: [0.75, "
+                            f"{_number(ROUND9_FREE_SURFACE_TOP)}]}}\n")
+        comment += (f"# The extent ends at y = {ROUND9_FREE_SURFACE_TOP:g}: the hexagon is filled up to y = 0.2 and "
+                    "the fluid has a free surface there (no wall\n# particles above it either: the lattice walls end at "
+                    "the extent too). Not a hydrostatic check: the default rule's free-surface row.\n"
+                    "# geometry.frame (frame.obj, written by general_geometry_cases.py; *.obj is git-ignored): the grid "
+                    "covers the whole hexagon;\n# without it the grid is the particles' bounding box, which ends one dx "
+                    "above the free surface, and rising fluid leaves it.\n")
+        comment += ("# The volume constraint is off (it is for closed regions full of fluid, claude/wall_crossing_report.md). "
+                    "Even so the free surface\n# throws particles out before t = 0.1 (with the constraint on the run "
+                    "blows up; PST off is worse): free surfaces\n# do not run on the crossing walls' general path "
+                    "(claude/general_geometry_report.md R9.5). No coverage state: particles are lost before\n"
+                    "# box_run's first checkpoint (step 1000).\n")
+        particles = "geometry:\n  particles: []\n"
+        constraint = "  volume_constraint:\n    enabled: true\n"
+        if text.count(particles) != 1 or text.count(constraint) != 1:
+            raise ValueError(f"{source}: expected {particles!r} and {constraint!r}")
+        text = text.replace(particles, "geometry:\n  frame: frame.obj\n  particles: []\n")
+        text = text.replace(constraint, "  volume_constraint:\n    enabled: false\n")
+        directory.mkdir(parents=True, exist_ok=True)
+        (directory / "frame.obj").write_text("# the hexagon of side 0.5 and its walls (the grid's bounding box)\n"
+                                             "v -0.6 -0.55 0.0\nv 0.6 0.55 0.0\n", encoding="utf-8", newline="\n")
+    text = text.replace("schema_version: 2\n\n", "schema_version: 2\n\n" + comment, 1)
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / "case.yaml").write_text(text, encoding="utf-8", newline="\n")
+    print(f"[general_geometry_cases] wrote {(directory / 'case.yaml').relative_to(REPOSITORY_ROOT)}")
+
+
+def write_round9(force: bool) -> None:
+    """Round 9 of claude/general_geometry_report.md (第九轮, 收尾): the old defaults written out in every case with a
+    lattice fill (explicit_defaults) and the cases of ROUND9_DEFAULT_CASES (default_variant)."""
+    new = {name for _, name, _ in ROUND9_DEFAULT_CASES}
+    for directory in sorted(CASE_ROOT.iterdir()):
+        if directory.name not in new and (directory / "case.yaml").exists():
+            explicit_defaults(directory.name)
+    for source, name, what in ROUND9_DEFAULT_CASES:
+        default_variant(source, name, what, force)
 
 
 if __name__ == "__main__":
