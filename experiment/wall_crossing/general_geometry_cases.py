@@ -1816,6 +1816,18 @@ def write_phase2_round6_meshes(force: bool) -> None:
     mesh_case(ROUND6_CAVITY_2D, f"{ROUND6_CAVITY_2D}_sdf_level3_texel_half", [lid], {"walls.obj": cavity_polyline},
               f"A1: {ROUND6_CAVITY_2D}_sdf_level3 with a texel of dx / 2 (texture_spacing 0.5).", force, "texture",
               "flagged", texture_spacing=0.5)
+    # --- A layer, outside the task's three (added runs): level 3 for every pair. With R_flag = 5 h no wall of the
+    # R1/h = 10 and 20 annuli is flagged (level 3 = level 2 there), and a wall farther than h from an edge is not
+    # flagged although its fluid partner may sit next to the edge: these copies show what the extra sample would do
+    suffix, refine, what = every
+    mesh_case(ROUND6_CAVITY_2D, f"{ROUND6_CAVITY_2D}_{suffix}", [lid], {"walls.obj": cavity_polyline},
+              f"A1 (added): {ROUND6_CAVITY_2D} with the texture's pair geometry, {what}.", force, "texture", refine)
+    for ratio in ROUND6_COUETTE_RATIOS:
+        mesh_case(couette_2d_case(ratio), f"{couette_2d_case(ratio)}_{suffix}", [inner], {"walls.obj": annulus(ratio)},
+                  f"A2 (added): {couette_2d_case(ratio)} with the texture's pair geometry, {what}.", force, "texture",
+                  refine)
+    mesh_case(ROUND6_CUBE_N50, f"{ROUND6_CUBE_N50}_{suffix}", [lid], {"walls.obj": cube(ROUND6_CUBE_N50)},
+              f"A3 (added): {ROUND6_CUBE_N50} with the texture's pair geometry, {what}.", force, "texture", refine)
     # --- the cost table: 3-D, the same particles, the four pair geometries
     for suffix, refine, what in levels + (every,):
         mesh_case(ROUND6_CUBE_N100, f"{ROUND6_CUBE_N100}_{suffix}", [lid], {"walls.obj": cube(ROUND6_CUBE_N100)},
