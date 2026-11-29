@@ -354,6 +354,19 @@ right angles; no corners or edges; other; acute); the rules' values did not chan
 off axis-aligned at 30 / 45 degrees, a 2.7 pp translation pair with one intermittently unsteady run - kept poisson from
 the defaults).
 
+Phase 2, round 4 (`claude/general_geometry_phase2_report.md` 第四轮; no module added or changed, no SPIR-V changed):
+`lattice_fill.layer_seeding: structured` (2-D, layer_corner round only; host): the boundary split into faces at its
+vertices, equal cells face by face (a line face's rows the same in every layer, a whole circle the fitted ring bit for
+bit) and one corner piece per vertex and layer (the faces' end cells + the arc of radius d_k) of round(L_c / dx) equal
+cells; no seeding, no relaxation. `lattice_fill.layer_relaxation: joint | per_layer`: per_layer sets
+wall_layer_relax.comp's spec constant 9 (round 1's DIAGNOSTIC same-layer switch, V7_LAYER_SAME_ONLY) to 1, so the
+module is unchanged. Defaults: 2-D unchanged (structured passed the turned cavities - smooth lid 0.013 % off
+axis-aligned at 30 and 45 degrees, uniform-lid translation 0.011 pp - and the box-cylinder, but failed the hexagon's
+hydrostatics, max 2.03x the lattice);
+3-D: an unwritten layer_seeding is poisson and an unwritten layer_relaxation per_layer, and the new default rule 6
+gives a closed, full 3-D region of the class other (non-right or curved-flat edges, none acute) layered + round +
+poisson + per_layer + flush + relax; the 13 earlier cases these change have their old values written out.
+
 Free: none in 116-130. `_test_seam_layout.py` (`check_packed_shader_layout`) fails when one id names two constants.
 
 ---

@@ -405,6 +405,322 @@ def generation_table(arguments) -> int:
     return 0
 
 
+# ------------------------------------------------------------------------------------------------ 4.2 runs
+ROUND3 = REPOSITORY_ROOT / "logs" / "geometry_p2" / "round3"
+ROUND7_LOGS = REPOSITORY_ROOT / "logs" / "general_geometry" / "round7"
+REMOTE_CAVITY = ROUND / "remote" / "cavity"
+STEADY_WINDOW = (80.05, 100.05)         # the uniform lid's statistics window (round 1's UNIFORM_WINDOW)
+
+
+def analyse(root: pathlib.Path, name: str, resolution: int, window: str):
+    from experiment.wall_crossing import geometry_p2_round1 as round1
+    saved = round1.CACHE
+    if "round4" in str(root):
+        round1.CACHE = CACHE
+    try:
+        entry = round1.analyse(root, name, resolution, window)
+    finally:
+        round1.CACHE = saved
+    return None if entry is None or "missing" in entry else entry
+
+
+def kinetic_spread(run: pathlib.Path) -> dict | None:
+    """The kinetic energy's mean and standard deviation over STEADY_WINDOW (samples.jsonl), the density's range and
+    the runner's last convergence numbers (windows.jsonl)."""
+    path = run / "samples.jsonl"
+    if not path.exists():
+        return None
+    rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    inside = [row for row in rows if STEADY_WINDOW[0] <= row["time"] <= STEADY_WINDOW[1]]
+    if not inside:
+        return None
+    energy = np.array([row["kinetic_energy"] for row in inside])
+    out = {"mean": float(energy.mean()), "std": float(energy.std()), "samples": len(inside),
+           "density": [float(min(row["density_min"] for row in inside)), float(max(row["density_max"] for row in inside))],
+           "end_time": float(rows[-1]["time"])}
+    windows = run / "windows.jsonl"
+    if windows.exists():
+        entries = [json.loads(line) for line in windows.read_text(encoding="utf-8").splitlines() if line.strip()]
+        if entries:
+            out["last_window"] = entries[-1]
+    return out
+
+
+def full(arguments) -> int:
+    from experiment.wall_crossing import general_geometry_round6 as round6
+    from experiment.wall_crossing import general_geometry_round7 as round7
+    from experiment.wall_crossing import geometry_p2_round1 as round1
+    from experiment.wall_crossing import geometry_p2_round2 as round2
+    round4 = round6._round4()
+    quantities, symbols = round4.QUANTITIES, round4.SYMBOLS
+    rows, verdicts, record = [], {}, {}
+    # hydrostatics: the hexagon (3 runs) and the box with a cylinder (2 runs) against round 6's lattice walls
+    for key, geometry, runs, label in (("hexagon", "hexagon", 3, "正六边形静水，到 t = 10"),
+                                       ("box_cylinder", "box_cylinder", 2, "盒中圆柱静水，到 t = 10")):
+        entry = round1.hydrostatic_group([ROUND / "hydrostatic" / f"{key}_structured_r{run}" for run in range(1, runs + 1)])
+        lattice = round1.hydrostatic_group(round1.LATTICE_HYDROSTATIC[geometry])
+        if entry is None:
+            rows.append(f"| {label}（{runs} 次） | rms 中位数 ≤ 1.2 倍、最大中位数 ≤ 1.5 倍点阵 | 没跑完 | 没判 |")
+            continue
+        rms_ratio, max_ratio = entry["rms_median"] / lattice["rms_median"], entry["max_median"] / lattice["max_median"]
+        failed = any(run["failed"] for run in entry["runs"])
+        verdicts[key] = rms_ratio <= 1.2 and max_ratio <= 1.5 and not failed and len(entry["runs"]) == runs
+        record[key] = {"rms_ratio": rms_ratio, "max_ratio": max_ratio, "runs": entry["runs"]}
+        rows.append(f"| {label}（{len(entry['runs'])} 次） | rms 中位数 ≤ 1.2 倍、最大中位数 ≤ 1.5 倍点阵 | rms {rms_ratio:.2f} 倍、"
+                    f"最大 {max_ratio:.2f} 倍（各次 rms " + "、".join(f"{run['rms']:.2e}" for run in entry["runs"]) + "，最大 "
+                    + "、".join(f"{run['max']:.2e}" for run in entry["runs"]) + "） | "
+                    + ("过" if verdicts[key] else "**没过**") + " |")
+    # smooth lids, 30 and 45 degrees, against the axis-aligned 250^2 (rounds 4-8's reference and windows)
+    axis_group = round7.smooth_groups()["axis_250"]
+    for degrees, name in ((30, "smooth30_structured"), (45, "smooth45_structured")):
+        largest, cells, complete = 0.0, [], True
+        for window in ("80-100", "90-110"):
+            axis = [entry for entry in (analyse(root, run, 250, window) for root, run in axis_group[3]) if entry]
+            mine = analyse(REMOTE_CAVITY, name, 250, window)
+            if not axis or mine is None:
+                complete = False
+                continue
+            differences = {key: 100.0 * (abs(mine["values"][key]) - np.mean([abs(entry["values"][key]) for entry in axis]))
+                           / np.mean([abs(entry["values"][key]) for entry in axis]) for key in quantities}
+            largest = max(largest, max(abs(value) for value in differences.values()))
+            cells.append(f"{window}：" + "、".join(f"{symbols[key]} {value:+.3f}" for key, value in differences.items()))
+            record[f"smooth{degrees}_{window}"] = differences
+        if complete:
+            verdicts[f"smooth_{degrees}"] = largest <= 0.1
+            rows.append(f"| 旋转方腔 {degrees}°，光滑盖速，250²（1 次，远端） | 与轴对齐之差 ≤ 0.1 % | " + "；".join(cells)
+                        + f"（%）；最大 \\|差\\| {largest:.3f} % | " + ("过" if largest <= 0.1 else "**没过**") + " |")
+        else:
+            rows.append(f"| 旋转方腔 {degrees}°，光滑盖速，250² | 与轴对齐之差 ≤ 0.1 % | 没跑完 | 没判 |")
+    # the uniform lid: translation and steadiness
+    names = ("uniform_structured_00", "uniform_structured_x1of3")
+    pair = [analyse(REMOTE_CAVITY, name, 250, round1.UNIFORM_WINDOW) for name in names]
+    spreads = [kinetic_spread(REMOTE_CAVITY / name) for name in names]
+    reference = kinetic_spread(ROUND3 / "remote" / "cavity" / "uniform_poisson_00")
+    if all(pair) and all(spreads):
+        first, second = ({key: float(entry["deviation"][key]) for key in quantities} for entry in pair)
+        difference = {key: second[key] - first[key] for key in quantities}
+        largest = max(abs(value) for value in difference.values())
+        steady = [spread["std"] <= 10.0 * reference["std"] for spread in spreads]
+        verdicts["translation"] = largest <= 0.2 and all(steady)
+        record["translation"] = {"first": first, "second": second, "difference": difference, "spreads": spreads,
+                                 "reference_spread": reference}
+        rows.append("| 旋转方腔 30°，均匀盖速，250²，平移 (0, 0)、(Δx/3, 0)（远端） | 平移差 ≤ 0.2 pp；两次都定常（动能标准差与第三轮"
+                    f"不平移那次 {reference['std']:.4f} 同一量级：≤ 10 倍） | 平移差 "
+                    + "、".join(f"{symbols[key]} {value:+.3f}" for key, value in difference.items())
+                    + f"，最大 \\|差\\| {largest:.3f} pp；动能标准差 " + "、".join(f"{spread['std']:.4f}" for spread in spreads)
+                    + "（均值 " + "、".join(f"{spread['mean']:.2f}" for spread in spreads) + "），密度 "
+                    + "、".join(f"{spread['density'][0]:.2f}–{spread['density'][1]:.2f}" for spread in spreads)
+                    + "，结束于 t = " + "、".join(f"{spread['end_time']:.2f}" for spread in spreads) + " | "
+                    + ("过" if verdicts["translation"] else "**没过**") + " |")
+        # against Marchi, next to phase 1's fitted + standoff pair (round 6)
+        fitted_pair = [round2.analyse(root, name, 250) for root, name in round2.CONTROL_CELLS[("fitted", "standoff")][1]]
+        record["marchi"] = {"structured": [first, second],
+                            "fitted_standoff": [{key: float(entry["deviation"][key]) for key in quantities}
+                                                for entry in fitted_pair if entry]}
+    else:
+        rows.append("| 旋转方腔 30°，均匀盖速，平移对 | 平移差 ≤ 0.2 pp；两次都定常 | 没跑完 | 没判 |")
+    # 3-D Taylor-Couette
+    smokes = [round1.smoke_entry(ROUND / "smoke" / "box_run" / f"couette3d_per_layer_r{run}") for run in (1, 2)]
+    if all(smokes):
+        kept = all(entry["kept"] and entry["time"] >= 9.99 for entry in smokes)
+        verdicts["couette_3d"] = kept
+        rows.append("| 3-D Taylor–Couette（圆柱加端板），到 t = 10（2 次） | 不丢粒子 | "
+                    + "；".join(f"到 t = {entry['time']:.2f}，粒子数{'守恒' if entry['kept'] else '变了 ' + str(entry['alive'])}"
+                               f"，离墙最小 {entry['wall']:+.3f}Δx" for entry in smokes) + " | "
+                    + ("过" if kept else "**没过**") + " |")
+    else:
+        rows.append("| 3-D Taylor–Couette | 不丢粒子 | 没跑完 | 没判 |")
+    # the cube
+    axis_rows = round7.series(ROUND7_LOGS / "smoke" / "box_run" / "cube50_axis")
+    cube_rows = round7.series(ROUND / "smoke" / "box_run" / "cube50_per_layer")
+    if axis_rows and cube_rows and float(cube_rows[-1]["time"]) >= 9.99:
+        differences = {moment: 100.0 * (round7.at_time(cube_rows, "kinetic_energy", moment)
+                                        / round7.at_time(axis_rows, "kinetic_energy", moment) - 1.0) for moment in (5.0, 10.0)}
+        conserved = len({int(row["alive"]) for row in cube_rows}) == 1
+        verdicts["cube"] = all(abs(value) <= 2.0 for value in differences.values()) and conserved
+        record["cube"] = differences
+        rows.append("| 3-D 旋转立方体 N = 50，到 t = 10（1 次） | 与轴对齐的动能差 ≤ 2 % | "
+                    + "、".join(f"t = {moment:g}：{value:+.2f} %" for moment, value in differences.items())
+                    + f"（第三轮所有层一起松弛：−0.74 %、−1.01 %）；粒子数{'守恒' if conserved else '**不守恒**'} | "
+                    + ("过" if verdicts["cube"] else "**没过**") + " |")
+    else:
+        rows.append("| 3-D 旋转立方体 N = 50 | 与轴对齐的动能差 ≤ 2 % | 没跑完 | 没判 |")
+    lines = ["| 检验 | 通过线 | 本轮（2-D `structured`，3-D `poisson` + 按层松弛；都是 `layered` + `round` + `flush` + 松弛） | 判读 |",
+             "|---|---|---|---|"] + rows
+    if "marchi" in record:
+        lines += ["", "均匀盖速的两次对 Marchi 的偏差（pp），与第一期贴体 + standoff（第六轮的一对）并排：", "",
+                  "| 组 | 平移 | " + " | ".join(symbols[key] for key in quantities) + " |", "|---|---|" + "---|" * len(quantities)]
+        for label, entries in (("`structured`（本轮）", record["marchi"]["structured"]),
+                               ("贴体 + standoff（第六轮）", record["marchi"]["fitted_standoff"])):
+            for shift, values in zip(("(0, 0)", "(Δx/3, 0)"), entries):
+                lines.append(f"| {label} | {shift} | " + " | ".join(f"{values[key]:+.3f}" for key in quantities) + " |")
+    lines += ["", "静水：点阵 = 第六轮的点阵壁面，rms = 末 1/5 段 |v| 均方根的时间平均，最大 = 同段最大 |v|。光滑盖速：差 = (|本组| − "
+                  "|轴对齐|) / |轴对齐|，%，窗口 80–100、90–110，轴对齐 = 第四轮的两次。均匀盖速：截在 t = 100.05，窗口 80.05–100.05，"
+                  "对 Marchi 的偏差（pp）；“定常”：同一窗口里动能的标准差，第三轮不平移那次（`uniform_poisson_00`）是 "
+                  + (f"{reference['std']:.4f}" if reference else "—") + "，不超过它的 10 倍算同一量级。立方体：轴对齐 = 第七轮的 "
+                  "`cube50_axis`。"]
+    write_table("full.md", lines)
+    save("full.json", {"verdicts": verdicts, "record": record})
+    return 0
+
+
+# ------------------------------------------------------------------------------------------------ 4.3 regression
+def regression(arguments) -> int:
+    """4.3 items 1-4 from logs/geometry_p2/round4/regression (regression.sh, states.sh)."""
+    from experiment.wall_crossing.general_geometry_regression import PHASE2_ROUND4_STATES
+    out = ROUND / "regression"
+    lines = ["| 项 | 内容 | 结果 | 判读 |", "|---|---|---|---|"]
+    ok = True
+    spirv = json.loads((out / "spirv.json").read_text(encoding="utf-8")) if (out / "spirv.json").exists() else None
+    if spirv:
+        same = spirv["changed"] == 0 and spirv["new"] == 0 and spirv["gone"] == 0
+        ok &= same
+        lines.append(f"| 1 | SPIR-V 对 1537ac5（3baf6ec 和 7054ea4 时各查一次，都一样） | 相同 {spirv['identical']}（simple / adami 的 {spirv['identical_non_crossing']} 个在内），"
+                     f"改 {spirv['changed']}、新 {spirv['new']}、少 {spirv['gone']} | " + ("过" if same else "**没过**") + " |")
+    def compare(first_path: pathlib.Path, second_path: pathlib.Path) -> tuple:
+        first, second = np.load(first_path), np.load(second_path)
+        different = [key for key in first.files if key not in second.files or first[key].dtype != second[key].dtype
+                     or first[key].shape != second[key].shape or first[key].tobytes() != second[key].tobytes()]
+        extra = sorted(set(second.files) - set(first.files))
+        return len({key.split("|")[0] for key in first.files}), len(first.files), different, extra
+
+    # item 2: the earlier rounds' cases, base against the runs' commit (new) and the final commit (final); the
+    # round's own cases, the runs' commit against the final one (the 3-D defaults changed in between)
+    pairs = [("dumps_base.npz", "dumps_new.npz", "以前各轮的点阵填充算例 {cases} 个（第三轮的 152 个 + 第三轮新加的 20 个），"
+                                                 "基准 1537ac5 与 3baf6ec（跑实验的代码）各加载一次"),
+             ("dumps_base.npz", "dumps_final.npz", "同上，基准与 7054ea4（最终代码，3-D 默认值改了，13 个算例写上了原来的值）"),
+             ("dumps_r4_run.npz", "dumps_r4_final.npz", "本轮的 {cases} 个新算例，3baf6ec 与 7054ea4 各加载一次（默认值改动不影响跑过的算例）")]
+    for first_name, second_name, what in pairs:
+        if not ((out / first_name).exists() and (out / second_name).exists()):
+            continue
+        cases, arrays, different, extra = compare(out / first_name, out / second_name)
+        passed = not different and not extra
+        ok &= passed
+        lines.append(f"| 2 | {what.format(cases=cases)} | {arrays:,} 个数组，逐字节相同 {arrays - len(different):,}，"
+                     f"不同 {len(different)}" + (f"：{', '.join(different[:6])}" if different else "") + " | "
+                     + ("过" if passed else "**没过**") + " |")
+    frozen = json.loads((out / "frozen.json").read_text(encoding="utf-8")) if (out / "frozen.json").exists() else None
+    if frozen:
+        rows = {label: sum(field["rows"] for comparison in entry.values() for field in comparison.values())
+                for label, entry in frozen.items()}
+        passed = all(value == 0 for value in rows.values())
+        ok &= passed
+        lines.append("| 3 | 旧写法盒子的冻结状态（基准两次、本轮两次、基准对本轮，五个场；3baf6ec 和 7054ea4 时各查一次） | "
+                     + "；".join(f"{label}：不同的行 {value}" for label, value in rows.items()) + " | "
+                     + ("过" if passed else "**没过**") + " |")
+    results = []
+    for label, case, _ in PHASE2_ROUND4_STATES:
+        path = out / f"coverage_{label}.out"
+        text = path.read_text(encoding="utf-8", errors="replace") if path.exists() else ""
+        rows = [line for line in text.splitlines() if line.startswith("| |")]
+        passed = (len(rows) == 3 and all(" 0, 0, 0 |" in row for row in rows[:2])
+                  and all(row.rstrip().endswith("逐位相同 |") for row in rows))
+        results.append((label, case, passed, bool(text)))
+    covered = all(passed for _, _, passed, _ in results)
+    ok &= covered
+    lines.append(f"| 4 | 本轮新算例的覆盖检查 {len(results)} 个（拆分、只近墙各 3 次不漏行且逐位相同；整个冻结评估 2 次逐位相同） | "
+                 f"{sum(passed for _, _, passed, _ in results)} 个过"
+                 + ("" if covered else "；没过 / 没跑：" + "、".join(label for label, _, passed, _ in results if not passed))
+                 + " | " + ("过" if covered else "**没过**") + " |")
+    write_table("regression.md", lines + ["", "覆盖检查各算例：" + "；".join(
+        f"`{case}` {'过' if passed else ('**没过**' if present else '没跑')}" for _, case, passed, present in results)])
+    return 0 if ok else 1
+
+
+# ------------------------------------------------------------------------------------------------ figure
+FIGURE_CORNERS = (   # (row title, source, the vertex)
+    ("正六边形 120° 角\n顶点 (0.25, −0.433)", "hydrostatic_2d_hexagon", (0.25, -0.4330127018922193)),
+    ("30° 方腔 90° 角\n（左下角）", "cavity_2d_n250_rot30_walls", None))
+FIGURE_LAYOUTS = (("fitted", "`fitted`（第一期）"), ("poisson", "`poisson`（第三轮）"), ("structured", "`structured`（本轮）"))
+FIGURE_HALF = 9.0          # dx: the window along the corner's tangent, each side
+FIGURE_DEPTH = 5.4         # dx: below the vertex (into the solid)
+
+
+def corner_frame(source: str, vertex) -> tuple:
+    """(vertex, the unit vector along the corner (x), the unit vector into the solid along the bisector (-y)) of one
+    vertex of the structured boundary (the nearest to vertex; None: the one with the smallest x + y)."""
+    from experiment.v7.utils.wall_layers_v7 import AnalyticRegion, structured_boundary
+    geometry, support, spacing, dimension, lower, upper = geometry_of(source)
+    faces, vertices = structured_boundary(AnalyticRegion(geometry, lower, upper, support, spacing))
+    points = np.array([point[:2] for point in vertices])
+    index = int(np.argmin(points.sum(axis=1))) if vertex is None else int(np.argmin(
+        ((points - np.asarray(vertex)) ** 2).sum(axis=1)))
+    incoming = next(face for face in faces if face.end_vertex == index)
+    outgoing = next(face for face in faces if face.start_vertex == index)
+    bisector = incoming.outward_at(vertices[index])[:2] + outgoing.outward_at(vertices[index])[:2]
+    down = bisector / np.linalg.norm(bisector)
+    along = np.array([-down[1], down[0]])
+    return points[index], along, down, spacing, (incoming, outgoing)
+
+
+def figure(arguments) -> int:
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from matplotlib import font_manager
+    from scipy.spatial import cKDTree
+    for name in ("Microsoft YaHei", "SimHei", "Noto Sans CJK SC"):
+        if any(name in font.name for font in font_manager.fontManager.ttflist):
+            plt.rcParams["font.family"] = name
+            break
+    plt.rcParams["axes.unicode_minus"] = False
+    figure_, axes = plt.subplots(2, 3, figsize=(12.0, 5.6), sharex=True, sharey=True)
+    shades = plt.get_cmap("Blues")(np.linspace(0.45, 0.95, 5))
+    rows = []
+    for row_index, (title, source, vertex) in enumerate(FIGURE_CORNERS):
+        origin, along, down, spacing, (incoming, outgoing) = corner_frame(source, vertex)
+        for column, (layout, label) in enumerate(FIGURE_LAYOUTS):
+            axis = axes[row_index, column]
+            walls = make_walls(source, layout)
+            relative = (walls["positions"][:, :2] - origin) / spacing
+            x, y = relative @ along, -(relative @ down)
+            inside = (np.abs(x) <= FIGURE_HALF) & (y >= -FIGURE_DEPTH) & (y <= 1.0)
+            # the walls just outside the window too, for the neighbour counts
+            points = np.column_stack([x, y])
+            pairs = cKDTree(points[inside]).query_pairs(0.8, output_type="ndarray")
+            chosen = points[inside]
+            for first, second in pairs:
+                axis.plot(chosen[[first, second], 0], chosen[[first, second], 1], color="#d95f02", linewidth=2.0, zorder=1)
+            layers = walls["layers"][inside]
+            for k in range(5):
+                mask = layers == k
+                axis.scatter(chosen[mask, 0], chosen[mask, 1], s=24, color=shades[k], edgecolor="white", linewidth=0.5,
+                             zorder=2, label=f"第 {k} 层" if row_index == 0 and column == 0 else None)
+            # the two faces of the corner (the fluid above them)
+            for face, sign in ((incoming, -1.0), (outgoing, 1.0)):
+                tangent = face.tangent[:2] if face.kind == "line" else None
+                if tangent is None:
+                    continue
+                end = sign * 12.0 * tangent
+                axis.plot([0.0, end @ along], [0.0, -(end @ down)], color="#444444", linewidth=1.0, zorder=0)
+            nearest, _ = cKDTree(chosen).query(chosen, k=2)
+            axis.set_title(f"{label.replace('`', '')}\n窗口里最近邻最小 {nearest[:, 1].min():.2f}Δx，< 0.8Δx 的对 {len(pairs)}",
+                           fontsize=9)
+            axis.set_xlim(-FIGURE_HALF - 0.5, FIGURE_HALF + 0.5)
+            axis.set_ylim(-FIGURE_DEPTH - 0.3, 1.3)
+            axis.set_aspect("equal")
+            axis.grid(color="#e6e6e6", linewidth=0.5)
+            for (x_value, y_value), layer in zip(chosen, layers):
+                rows.append(f"{source},{layout},{x_value:.6f},{y_value:.6f},{int(layer)}")
+        axes[row_index, 0].set_ylabel(f"{title}\n沿角平分线 / Δx", fontsize=9)
+    for axis in axes[1]:
+        axis.set_xlabel("沿角 / Δx（顶点在原点，固体在下）")
+    handles, labels = axes[0, 0].get_legend_handles_labels()
+    handles.append(plt.Line2D([], [], color="#d95f02", linewidth=2.0))
+    labels.append("< 0.8Δx 的对")
+    handles.append(plt.Line2D([], [], color="#444444", linewidth=1.0))
+    labels.append("Ω 的边界")
+    figure_.legend(handles, labels, loc="lower center", ncol=7, frameon=False, fontsize=9)
+    figure_.suptitle("角上的壁面：第一期 fitted、第三轮 poisson（松弛后）、本轮 structured", fontsize=11)
+    figure_.tight_layout(rect=(0, 0.05, 1, 0.96), h_pad=1.2)
+    FIGURES.mkdir(parents=True, exist_ok=True)
+    figure_.savefig(FIGURES / "corner_layouts.png", dpi=160)
+    (FIGURES / "corner_layouts.csv").write_text("geometry,layout,along_over_dx,normal_over_dx,layer\n" + "\n".join(rows)
+                                                + "\n", encoding="utf-8", newline="\n")
+    print(f"wrote {FIGURES / 'corner_layouts.png'}", flush=True)
+    return 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -415,10 +731,12 @@ def main() -> int:
     generation_parser = commands.add_parser("generation")
     generation_parser.add_argument("--cases", nargs="*", default=None)
     generation_parser.add_argument("--cached", action="store_true", help="skip the cases with a record")
-    commands.add_parser("generation-table")
+    for name in ("generation-table", "full", "figure"):
+        commands.add_parser(name)
+    commands.add_parser("regression")
     arguments = parser.parse_args()
-    return {"regularity": regularity_table, "generation": generation,
-            "generation-table": generation_table}[arguments.command](arguments)
+    return {"regularity": regularity_table, "generation": generation, "generation-table": generation_table,
+            "full": full, "figure": figure, "regression": regression}[arguments.command](arguments)
 
 
 if __name__ == "__main__":
