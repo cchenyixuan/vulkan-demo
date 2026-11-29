@@ -356,6 +356,7 @@ def main() -> int:
     write_round8(force)
     write_round9(force)
     write_phase2_round1(force)
+    write_phase2_round2(force)
     return 0
 
 
@@ -1234,6 +1235,55 @@ def write_phase2_round1(force: bool) -> None:
         for corner in ("sharp", "round"):
             layered_variant(source, corner, force)
     write_free_surface_cases(force)
+
+
+# ------------------------------------------------------------------------------------------------ phase 2, round 2
+# claude/general_geometry_phase2_report.md 第二轮: the 2 x 2 control of the uniform-lid translation (walls x the fluid's
+# start) and the 500^2 uniform-lid pair with layered round walls.
+FILL_KEYS = ("wall_layout", "layer_corner", "hole_fill", "fluid_fill", "fluid_relax")
+
+
+def fill_variant(source: str, name: str, keys: dict, what: str, force: bool, origin: tuple | None = None) -> str:
+    """cases/general_geometry/<name>: <source> with its lattice_fill keys of FILL_KEYS replaced by `keys` (written after
+    the extent line, in FILL_KEYS order), optionally another lattice origin, a comment line, and a case-local material
+    library pointed at the source's."""
+    directory = CASE_ROOT / name
+    if (directory / "case.yaml").exists() and not force:
+        return name
+    text = without_round9((CASE_ROOT / source / "case.yaml").read_text(encoding="utf-8"))
+    lines = [line for line in text.split("\n")
+             if not any(line.startswith(f"        {key}: ") for key in FILL_KEYS)]
+    extent = [index for index, line in enumerate(lines) if line.startswith("        extent: ")]
+    origins = [index for index, line in enumerate(lines) if line.startswith("        origin: ")]
+    if len(extent) != 1 or len(origins) != 1:
+        raise ValueError(f"{source}: expected one extent and one origin line in lattice_fill")
+    if origin is not None:
+        lines[origins[0]] = f"        origin: {_vector(origin, 2)}"
+    lines[extent[0] + 1:extent[0] + 1] = [f"        {key}: {keys[key]}" for key in FILL_KEYS if key in keys]
+    text = "\n".join(lines).replace("material_library: materials.yaml", f"material_library: ../{source}/materials.yaml")
+    text = text.replace("schema_version: 2\n\n", "schema_version: 2\n\n# PHASE 2 ROUND 2 (claude/general_geometry_phase2_"
+                        f"report.md, 第二轮): {source} with {what}.\n", 1)
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / "case.yaml").write_text(text, encoding="utf-8", newline="\n")
+    print(f"[general_geometry_cases] wrote {(directory / 'case.yaml').relative_to(REPOSITORY_ROOT)}")
+    return name
+
+
+def write_phase2_round2(force: bool) -> None:
+    fitted_flush_relax = {"wall_layout": "fitted", "fluid_fill": "flush", "fluid_relax": "on"}
+    layered_standoff = {"wall_layout": "layered", "layer_corner": "round", "fluid_fill": "standoff", "fluid_relax": "off"}
+    layered_round = {"wall_layout": "layered", "layer_corner": "round", "fluid_fill": "flush", "fluid_relax": "on"}
+    for source in ("cavity_2d_n250_rot30_walls", "cavity_2d_n250_rot30_walls_translated_x1of3"):
+        fill_variant(f"{source}_fitted", f"{source}_fitted_flush_relax", fitted_flush_relax,
+                     "the fitted walls (hole fill), flush and the fluid relaxation", force)
+        fill_variant(source, f"{source}_layered_round_standoff", layered_standoff,
+                     "the layered walls (round corners) and the fluid standoff, no relaxation", force)
+    fill_variant("cavity_2d_n500_rot30_walls", "cavity_2d_n500_rot30_walls_layered_round", layered_round,
+                 "the layered walls (round corners), flush and the fluid relaxation", force)
+    fill_variant("cavity_2d_n500_rot30_walls", "cavity_2d_n500_rot30_walls_translated_x1of3_layered_round",
+                 layered_round, "the layered walls (round corners), flush and the fluid relaxation, the cavity "
+                 "translated by (dx/3, 0) against the\n# lattice (the lattice origin at (-dx/3, 0), dx = 0.002; as "
+                 "round 4's 250^2 translation)", force, origin=(-0.002 / 3.0, 0.0))
 
 
 if __name__ == "__main__":
