@@ -50,7 +50,7 @@ FIGURES = REPOSITORY_ROOT / "claude" / "general_geometry" / os.environ.get("GENE
 TABLES = FIGURES / "tables"
 INNER, OUTER, INNER_SPEED = 0.5, 1.0, 1.0
 REFERENCE_RADIUS = 0.75
-RATIOS = (2, 5, 10, 20)
+RATIOS = (2, 5, 10, 20, 40)        # 40: phase 2 round 5 (claude/thesis_check_report.md 3.6, 3.7)
 
 
 def analytic(radius: np.ndarray, rest_density: float) -> tuple:
@@ -130,6 +130,15 @@ def run(arguments) -> int:
                    "gradient_fallbacks": int(sum(s.get("wall_crossing_gradient_fallback_count", 0) for s in statuses)),
                    "overflow": int(sum(v for s in statuses for k, v in s.items() if k.startswith("overflow_"))),
                    "far_migration": int(sum(s.get("far_migration_count", 0) for s in statuses))}
+            # phase 2 round 5 (claude/thesis_check_report.md 3.1): the v_theta error of this sample alone (the binned
+            # mean against the analytic value at the particles' own radii, as velocity_l2_relative_particles of the
+            # averaged profile, but over one sample: it carries the sample's noise too)
+            index = np.clip(np.searchsorted(edges, radius, side="right") - 1, 0, bins - 1)
+            sample_count = np.maximum(np.bincount(index, minlength=bins), 1)
+            sample_velocity = np.bincount(index, weights=azimuthal, minlength=bins) / sample_count
+            sample_exact = np.bincount(index, weights=analytic(radius, rest_density)[0], minlength=bins) / sample_count
+            row["velocity_l2_particles_sample"] = float(np.sqrt(np.mean((sample_velocity - sample_exact) ** 2))
+                                                        / np.sqrt(np.mean(sample_exact ** 2)))
             history.append(row)
             if state["alive"] != expected or not np.isfinite(speed).all():
                 raise RuntimeError(f"step {step}: alive {state['alive']} of {expected}, finite "
