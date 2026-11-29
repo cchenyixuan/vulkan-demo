@@ -332,6 +332,16 @@ constants 0-9: dimension, r_c, grid size, cell size, grid origin, and the DIAGNO
 layered walls the fluid relaxation uses the faster host loop `relax_fast` (the same fluid_relax.comp). Adding it changed
 none of the 114 existing modules.
 
+Phase 2, round 2 (`claude/general_geometry_phase2_report.md` 第二轮; host only, no module added or changed, the 115
+SPIR-V files byte-identical): `layer_corner` unwritten is now `round` (round 1: sharp; every existing case writes it).
+`lattice_fill.layer_count_correction: off | on` (layered, 2-D only, off unless written): a closed layer loop whose mean
+spacing is more than 5 % off dx gets round(length / dx) points, then the wall relaxation runs again (it fixes the box with
+a cylinder but spoils the circle and Taylor-Couette R1/h = 10, so it stays off). Default rule 5, checked before rules
+1-3: a closed, full region with a corner or an edge whose fluid angle pi - arccos(n_a . n_b) is below 85 degrees
+(`wall_geometry_v7.fluid_corner_angles`) -> lattice, standoff, off, the reason printed; a case that writes `layered` on
+such a corner runs as written with a WARNING line. The defaults for other closed regions are unchanged (round 9's rule:
+layered only when a case writes it).
+
 Free: none in 116-130. `_test_seam_layout.py` (`check_packed_shader_layout`) fails when one id names two constants.
 
 ---

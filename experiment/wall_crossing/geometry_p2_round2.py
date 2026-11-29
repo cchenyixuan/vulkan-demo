@@ -4,9 +4,11 @@ round chosen, the acute-corner check, the 2 x 2 uniform-lid control, the full ch
 Tables in claude/general_geometry_phase2/round2/tables/, figures and data in claude/general_geometry_phase2/round2/.
 
     python -m experiment.wall_crossing.geometry_p2_round2 rejudge      2.3: round 1's 4.1 (round) with the corrected limits
+    python -m experiment.wall_crossing.geometry_p2_round2 count        2.3: layer_count_correction off / on, 2-D walls
     python -m experiment.wall_crossing.geometry_p2_round2 acute        2.2 / 5.4: the corner check on the geometries
     python -m experiment.wall_crossing.geometry_p2_round2 control      section 3: the 2 x 2 table (and the 500^2 pair)
     python -m experiment.wall_crossing.geometry_p2_round2 full         section 4
+    python -m experiment.wall_crossing.geometry_p2_round2 regression --tags new,final   section 5
 """
 
 from __future__ import annotations
