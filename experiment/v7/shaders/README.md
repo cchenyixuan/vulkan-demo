@@ -342,6 +342,18 @@ a cylinder but spoils the circle and Taylor-Couette R1/h = 10, so it stays off).
 such a corner runs as written with a WARNING line. The defaults for other closed regions are unchanged (round 9's rule:
 layered only when a case writes it).
 
+Phase 2, round 3 (`claude/general_geometry_phase2_report.md` 第三轮; host only, no module added or changed):
+`lattice_fill.layer_seeding: lattice | poisson` (layered only; unwritten = lattice, rounds 1-2; written, it implies
+layered). poisson seeds the layers independently of the lattice's angle to the wall: candidates on the fill lattice
+halved, each jittered within its own dx/2 cell (fixed seed; without the jitter the picked density still depends on the
+angle, 0.66-1.25 / dx^(d-1)), sent to the nearest layer and projected, then picked layer by layer in one fixed random
+order at r_min = 0.665 dx (2-D) / 0.747 dx (3-D), calibrated on flat walls to <= 0.5 % of 1 / dx^(d-1) at every
+orientation; the wall relaxation as before. The default rule's line now names the geometry class (box: half-spaces at
+right angles; no corners or edges; other; acute); the rules' values did not change (round 3: the circle's deepest layer
++3.5 % vs the 3 % line, the hexagon's max speed 1.68x the lattice, and the rotated cavities - smooth lid 0.28 % / 0.45 %
+off axis-aligned at 30 / 45 degrees, a 2.7 pp translation pair with one intermittently unsteady run - kept poisson from
+the defaults).
+
 Free: none in 116-130. `_test_seam_layout.py` (`check_packed_shader_layout`) fails when one id names two constants.
 
 ---
