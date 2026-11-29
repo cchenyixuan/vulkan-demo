@@ -293,16 +293,25 @@ General geometry (branch `v7-crossing-general-geometry`, `claude/general_geometr
 
 The particle generation of the general geometry's lattice fill has switches of its own that change **no** shader and
 **no** specialization constant (host only, `wall_geometry_v7.py` / `case_loader_v7.py`; rounds 5-8 of the report):
-`lattice_fill.wall_layout: lattice | fitted` (default lattice; fitted = walls in layers parallel to every surface),
+`lattice_fill.wall_layout: lattice | fitted` (fitted = walls in layers parallel to every surface),
 `lattice_fill.hole_fill: true | false` (fitted only, default true: dropped candidates at least 0.7 dx from every wall are
 put back), `lattice_fill.tie_tolerance` (fitted only, in dx, default 1e-6: the ownership rule keeps every candidate whose
-depth is within this of the deepest; 0 = rounds 6-7), `lattice_fill.fluid_fill: standoff | standoff_scaled | flush` (default standoff; the other two scale the fluid
+depth is within this of the deepest; 0 = rounds 6-7), `lattice_fill.fluid_fill: standoff | standoff_scaled | flush` (the other two scale the fluid
 material's mass by f = |Omega| / (N_f dx^d), start it at rho0 f and make the volume constraint's target sum m / rho0, so
 `MaterialParameter.volume` - and with it `particle_mass` and PST's `volume_ij_uniform` - carries the factor f), and the
 DIAGNOSTIC `lattice_fill.wall_lattice`. The material table's `particle_mass` is rest_density x volume x the host-only
 `MaterialParameter.mass_factor` (1 except with the round-7 diagnostic `V7_FLUID_FILL_MASS_ONLY=1`).
 
-`lattice_fill.fluid_relax: off | on` (round 8, default off; on needs `fluid_fill: flush` and a closed region) relaxes the
+**Default rule (round 9)**: the loader gives `wall_layout`, `hole_fill`, `fluid_fill` and `fluid_relax` a case does not
+write by the geometry (`wall_geometry_v7.DEFAULT_RULES`, `resolve_lattice_fill_defaults`) and prints one line saying
+which rule chose what: 2-D closed and full, and 3-D closed and full with half-spaces only (or curved primitives only) ->
+fitted, hole fill, flush, relax on; 3-D closed and full with curved primitives AND half-spaces -> lattice, standoff, off
+(the fitted layout is unverified on curved-flat edges, round 8 lost a particle there); not closed inside the extent (a
+free surface) -> lattice, standoff, off as before. "Closed": no lattice point within h of the extent's faces has
+sigma > 0 (flush's own test). A key the case writes wins and pulls its dependants (hole_fill / tie_tolerance -> fitted,
+fluid_relax on -> flush). Every case of rounds 1-8 writes the old values out. The rule changes no shader either.
+
+`lattice_fill.fluid_relax: off | on` (round 8; on needs `fluid_fill: flush` and a closed region) relaxes the
 fluid before t = 0 with the standalone module **`fluid_relax.comp`** (not part of the solver; driven by
 `experiment/v7/utils/fluid_relax_v7.py` from the loader, on Vulkan device `V7_FLUID_RELAX_DEVICE`, default 0). Two passes
 per iteration over a host-sorted cell list (cell = h): the correction matrix and kernel sum with the solver's
