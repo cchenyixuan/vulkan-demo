@@ -146,6 +146,32 @@ ROUND9_STATES = (("hexagon_default", "hydrostatic_2d_hexagon_default", 33000),  
                  ("couette_3d_default", "taylor_couette_3d_default", 1500))                # rule 3
 # rule 4 (hydrostatic_2d_hexagon_free_surface) has no state: the free surface loses particles before box_run's first
 # checkpoint (step 1000, a defrag boundary), and box_run writes no checkpoint after a loss (R9.5)
+# phase 2, round 1 (claude/general_geometry_phase2_report.md 第一轮): every new case (wall_layout layered, both
+# layer_corner values; the crossing free-surface boxes), box_run.py to t ~ 1 (N = 100: 0.24)
+# (logs/geometry_p2/round1/regression/states.sh)
+PHASE2_ROUND1_STATE_ROOT = "logs/geometry_p2/round1/regression/box_run/box_run"
+PHASE2_ROUND1_SOURCES = (("n250_box", "cavity_2d_n250_box_lattice", 33000),
+                         ("n250_uniform", "cavity_2d_n250_rot30_walls", 33000),
+                         ("n250_uniform_x1of3", "cavity_2d_n250_rot30_walls_translated_x1of3", 33000),
+                         ("n250_smooth", "cavity_2d_n250_rot30_walls_smooth_lid", 33000),
+                         ("n500_smooth", "cavity_2d_n500_rot30_walls_smooth_lid", 66000),
+                         ("hexagon", "hydrostatic_2d_hexagon", 33000),
+                         ("triangle", "hydrostatic_2d_triangle", 33000),
+                         ("circle", "hydrostatic_2d_circle", 33000),
+                         ("box_cylinder", "hydrostatic_2d_box_cylinder", 33000),
+                         ("couette_r10", "taylor_couette_2d_r10", 2500),
+                         ("couette_r20", "taylor_couette_2d_r20", 5000),
+                         ("n50_3d", "cavity3d_n50_rot30_walls", 8000),
+                         ("n70_3d", "cavity3d_n70_rot30_walls", 11000),
+                         ("n100_3d", "cavity3d_n100_rot30_walls", 4000),
+                         ("couette_3d", "taylor_couette_3d", 1500))
+PHASE2_ROUND1_STATES = tuple((f"p2_{label}_{corner}", f"{case}_layered_{corner}", step)
+                             for label, case, step in PHASE2_ROUND1_SOURCES for corner in ("sharp", "round"))
+PHASE2_ROUND1_STATES += (("p2_free_surface_crossing", "free_surface_box_crossing", 33000),
+                         ("p2_free_surface_half_spaces", "free_surface_box_half_spaces", 33000))
+for _label, _case, _step in PHASE2_ROUND1_STATES:
+    COVERAGE_STATES[_label] = (f"cases/general_geometry/{_case}/case.yaml",
+                               f"{PHASE2_ROUND1_STATE_ROOT}/state_{_label}/checkpoints/c{_step:010d}.npz")
 for _label, _case, _step in ROUND9_STATES:
     COVERAGE_STATES[_label] = (f"cases/general_geometry/{_case}/case.yaml",
                                f"{ROUND9_STATE_ROOT}/state_{_label}/checkpoints/c{_step:010d}.npz")

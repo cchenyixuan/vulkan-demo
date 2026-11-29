@@ -321,6 +321,17 @@ coefficient, the three regularization constants, the uniform volume, grid size, 
 multiplies the shift by 3, clamps it to 0.05 dx, pushes fluid with sigma_k < 0.1 dx back to 0.1 dx and stops at a step
 rms < 1e-3 dx or 500 iterations; the fluid then starts at rho0. Adding it changed none of the 113 existing modules.
 
+`lattice_fill.wall_layout: layered` (general geometry phase 2, round 1; `claude/general_geometry_phase2_report.md`
+第一轮) with `lattice_fill.layer_corner: sharp | round` lays the walls of layer k on ONE surface for the whole region,
+depth d_k = (k + 1/2) dx behind the wall (sharp: the boundary of Omega moved d_k into every primitive's solid side;
+round: the distance d_k from the wall), seeds from the lattice, projected, deduplicated at 0.25 dx and relaxed: every
+wall pair pushes apart ((1 - r / r_c)^2, r_c = 1.5 dx) and every particle is projected back onto its layer, to a step rms
+< 1e-3 dx. The pair sums run in the standalone module **`wall_layer_relax.comp`** (not part of the solver; driven by
+`experiment/v7/utils/wall_layers_v7.py` from the loader, on Vulkan device `V7_FLUID_RELAX_DEVICE`, default 0; spec
+constants 0-9: dimension, r_c, grid size, cell size, grid origin, and the DIAGNOSTIC SAME_LAYER_ONLY, default 0). With
+layered walls the fluid relaxation uses the faster host loop `relax_fast` (the same fluid_relax.comp). Adding it changed
+none of the 114 existing modules.
+
 Free: none in 116-130. `_test_seam_layout.py` (`check_packed_shader_layout`) fails when one id names two constants.
 
 ---
