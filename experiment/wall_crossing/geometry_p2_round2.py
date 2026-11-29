@@ -264,13 +264,219 @@ def acute(arguments) -> int:
     return 0 if ok else 1
 
 
+# ------------------------------------------------------------------------------------------------ section 3
+CONTROL_CELLS = {   # (walls, fluid) -> (label, [(root, name) at (0, 0), (root, name) at (dx/3, 0)], new this round)
+    ("fitted", "standoff"): ("贴体 + standoff（第六轮）", [(round6.LOCAL, "fitted_uniform_r1"),
+                                                     (round6.LOCAL, "fitted_uniform_x1of3_r1")], False),
+    ("fitted", "flush"): ("贴体 + flush + 松弛（本轮）", [(ROUND / "cavity" / "cavity", "uniform_fitted_flush_relax_00"),
+                                                    (ROUND / "cavity" / "cavity", "uniform_fitted_flush_relax_x1of3")], True),
+    ("layered", "standoff"): ("layered round + standoff（本轮）",
+                              [(ROUND / "cavity" / "cavity", "uniform_layered_round_standoff_00"),
+                               (ROUND / "cavity" / "cavity", "uniform_layered_round_standoff_x1of3")], True),
+    ("layered", "flush"): ("layered round + flush + 松弛（第一轮）",
+                           [(ROUND1 / "select" / "cavity" / "cavity", "uniform_round_00"),
+                            (ROUND1 / "select" / "cavity" / "cavity", "uniform_round_x1of3")], False),
+}
+CONTROL_500 = ("layered round + flush + 松弛，500²（远端）", [(ROUND / "remote" / "cavity", "n500_uniform_round_00"),
+                                                       (ROUND / "remote" / "cavity", "n500_uniform_round_x1of3")])
+
+
+def analyse(root: pathlib.Path, name: str, resolution: int):
+    """round 1's analysis (round 5's, cut at t = 100.05, window 80.05-100.05), cached in this round's run_analysis for
+    this round's runs."""
+    saved = round1.CACHE
+    if "round2" in str(root):
+        round1.CACHE = CACHE
+    try:
+        entry = round1.analyse(root, name, resolution, round1.UNIFORM_WINDOW)
+    finally:
+        round1.CACHE = saved
+    return None if entry is None or "missing" in entry else entry
+
+
+def control(arguments) -> int:
+    round4 = round6._round4()
+    quantities, symbols = round4.QUANTITIES, round4.SYMBOLS
+    deviation, differences = {}, {}
+    lines = ["| 组 | 平移 | " + " | ".join(f"{symbols[key]} 对 Marchi（pp）" for key in quantities) + " |",
+             "|---|---|" + "---|" * len(quantities)]
+    cells = dict(CONTROL_CELLS)
+    cells[("layered", "flush", 500)] = CONTROL_500 + (True,)
+    for cell_key, (label, members, _) in cells.items():
+        resolution = 500 if len(cell_key) == 3 else 250
+        for translation, (root, name) in zip(("(0, 0)", "(Δx/3, 0)"), members):
+            entry = analyse(root, name, resolution)
+            if entry is None:
+                lines.append(f"| {label} | {translation} | 没跑完 |" + " |" * (len(quantities) - 1))
+                continue
+            deviation[(cell_key, translation)] = {key: float(entry["deviation"][key]) for key in quantities}
+            lines.append(f"| {label} | {translation} | "
+                         + " | ".join(f"{deviation[(cell_key, translation)][key]:+.3f}" for key in quantities) + " |")
+        first, second = deviation.get((cell_key, "(0, 0)")), deviation.get((cell_key, "(Δx/3, 0)"))
+        if first and second:
+            difference = {key: second[key] - first[key] for key in quantities}
+            differences[cell_key] = {"each": difference, "largest": max(abs(value) for value in difference.values())}
+    # the 2 x 2 table of the largest |difference|
+    def largest(cell_key) -> str:
+        entry = differences.get(cell_key)
+        return "没跑完" if entry is None else f"{entry['largest']:.3f}"
+    table = ["| | `standoff` | `flush` + 松弛 |", "|---|---|---|",
+             f"| `fitted` | {largest(('fitted', 'standoff'))} | {largest(('fitted', 'flush'))} |",
+             f"| `layered` + `round` | {largest(('layered', 'standoff'))} | {largest(('layered', 'flush'))} |"]
+    each = ["| 组 | " + " | ".join(f"{symbols[key]}：(Δx/3, 0) − (0, 0)" for key in quantities) + " | 最大 \\|差\\| |",
+            "|---|" + "---|" * (len(quantities) + 1)]
+    for cell_key, (label, _, _) in cells.items():
+        entry = differences.get(cell_key)
+        if entry:
+            each.append(f"| {label} | " + " | ".join(f"{entry['each'][key]:+.3f}" for key in quantities)
+                        + f" | {entry['largest']:.3f} |")
+    # (0, 0): layered round + flush + relax against fitted + standoff
+    origin_lines = []
+    a, b = deviation.get((("layered", "flush"), "(0, 0)")), deviation.get((("fitted", "standoff"), "(0, 0)"))
+    if a and b:
+        gap = {key: a[key] - b[key] for key in quantities}
+        origin_lines = ["| (0, 0)：layered round + flush + 松弛 − 贴体 + standoff | "
+                        + " | ".join(f"{gap[key]:+.3f}" for key in quantities)
+                        + f" | {max(abs(value) for value in gap.values()):.3f} |"]
+    # the pass line
+    line_250 = differences.get(("layered", "flush"))
+    line_500 = differences.get(("layered", "flush", 500))
+    verdict = {"250": None if line_250 is None else line_250["largest"] <= 0.2,
+               "500": None if line_500 is None or line_250 is None else line_500["largest"] <= line_250["largest"]}
+    write_table("control.md", ["四格：两个平移之差的最大 \\|差\\|（pp，四个量里最大的）：", ""] + table + ["", "各量："] + each
+                + ([""] + ["| 对比 | " + " | ".join(symbols[key] for key in quantities) + " | 最大 \\|差\\| |",
+                           "|---|" + "---|" * (len(quantities) + 1)] + origin_lines if origin_lines else [])
+                + ["", "各次对 Marchi："] + lines
+                + ["", f"通过线：layered round + flush + 松弛 250² 的平移差 ≤ 0.2 pp："
+                       + {True: "过", False: "**没过**", None: "没跑完"}[verdict["250"]]
+                       + f"；500² 不大于 250²：" + {True: "过", False: "**没过**", None: "没跑完"}[verdict["500"]] + "。",
+                   "均匀盖速，墙转 30°，`cavity_run.py` 到 t = 100，截在 t = 100.05，窗口 80.05–100.05（同第六轮的贴体对、第一轮 4.2）。"])
+    save("control.json", {"deviation": {f"{key[0]} {key[1]}": value for key, value in deviation.items()},
+                          "differences": {" ".join(map(str, key)): value for key, value in differences.items()},
+                          "verdict": verdict})
+    return 0
+
+
+# ------------------------------------------------------------------------------------------------ section 4
+def full(arguments) -> int:
+    """round 1's 4.3 (round1.full) on this round's runs: the same groups, references and lines, round 2's directories
+    (the 500^2 smooth lid from the remote's p2r2); timing is reported apart (no verdict)."""
+    saved = (round1.FULL, round1.ROUND, round1.CACHE, round1.TABLES)
+    round1.FULL, round1.ROUND, round1.CACHE, round1.TABLES = ROUND, ROUND, CACHE, TABLES
+    try:
+        round1.full(argparse.Namespace(corner="round"))
+    finally:
+        round1.FULL, round1.ROUND, round1.CACHE, round1.TABLES = saved
+    # 2.3: the box with a cylinder with the count correction (not judged; next to the default walls)
+    groups = {"box_cylinder_default": ("box_cylinder", "layered（round）",
+                                       [ROUND / "hydrostatic" / f"box_cylinder_round_r{run}" for run in (1, 2)]),
+              "box_cylinder_counted": ("box_cylinder", "layered（round）+ layer_count_correction",
+                                       [ROUND / "hydrostatic" / f"box_cylinder_counted_r{run}" for run in (1, 2)])}
+    lines, _ = round1.hydrostatic_rows(groups, round1.GEOMETRY_LABEL)
+    write_table("full_hydrostatic_counted.md", round1.HYDROSTATIC_HEADER + lines + ["", round1.LATTICE_NOTE])
+    return 0
+
+
+# ------------------------------------------------------------------------------------------------ section 5
+def regression(arguments) -> int:
+    """Section 5 items 1-3 and 5 from logs/geometry_p2/round2/regression (regression.sh, states.sh)."""
+    out = ROUND / "regression"
+    lines = ["| 项 | 内容 | 结果 |", "|---|---|---|"]
+    ok = True
+    spirv_record = out / "spirv.json"
+    if spirv_record.exists():
+        spirv = json.loads(spirv_record.read_text(encoding="utf-8"))
+        same = spirv["changed"] == 0 and spirv["new"] == 0 and spirv["gone"] == 0
+        ok &= same
+        lines.append(f"| 5.1 | SPIR-V 对 6bbb4b4 | 相同 {spirv['identical']}，改了 {spirv['changed']}，新 {spirv['new']}，"
+                     f"少了 {spirv['gone']}（simple / adami 的 {spirv['identical_non_crossing']} 个全在相同里） | "
+                     + ("过" if same else "**没过**") + " |")
+    else:
+        lines.append("| 5.1 | SPIR-V | 没跑 |")
+        ok = False
+
+    def groups(path: pathlib.Path) -> dict:
+        archive = np.load(path)
+        grouped = {}
+        for key in archive.files:
+            case, field = key.split("|", 1)
+            grouped.setdefault(case, {})[field] = archive[key]
+        return grouped
+
+    for tag in arguments.tags.split(","):
+        base_path, new_path = out / "dumps_base.npz", out / f"dumps_{tag}.npz"
+        if not (base_path.exists() and new_path.exists()):
+            lines.append(f"| 5.2 | 第一期 + 第一轮的点阵填充算例（{tag}） | 没跑完 |")
+            ok = False
+            continue
+        base, new = groups(base_path), groups(new_path)
+        total = same = 0
+        different = []
+        for case in sorted(base):
+            for field, value in base[case].items():
+                total += 1
+                other = new.get(case, {}).get(field)
+                if (other is not None and other.shape == value.shape and other.dtype == value.dtype
+                        and other.tobytes() == value.tobytes()):
+                    same += 1
+                else:
+                    different.append(f"{case}|{field}")
+        missing = sorted(set(base) ^ set(new))
+        passed = same == total and not missing
+        ok &= passed
+        lines.append(f"| 5.2 | 第一期 + 第一轮的点阵填充算例 {len(base)} 个，{total:,} 个数组（{tag}） | 逐字节相同 {same:,}，不同 "
+                     f"{len(different)}{'：' + ', '.join(different[:6]) if different else ''}"
+                     + (f"；两边算例不同 {missing}" if missing else "") + " | " + ("过" if passed else "**没过**") + " |")
+    frozen_record = out / "frozen.json"
+    if frozen_record.exists():
+        frozen = json.loads(frozen_record.read_text(encoding="utf-8"))
+        rows = {label: sum(field["rows"] for comparison in entry.values() for field in comparison.values())
+                for label, entry in frozen.items()}
+        passed = all(value == 0 for value in rows.values())
+        ok &= passed
+        lines.append("| 5.3 | 旧盒子的冻结状态（base 两次、本轮两次、base 对本轮，五个场） | "
+                     + "；".join(f"{label}：不同的行 {value}" for label, value in rows.items()) + " | "
+                     + ("过" if passed else "**没过**") + " |")
+    else:
+        lines.append("| 5.3 | 旧盒子的冻结状态 | 没跑完 |")
+        ok = False
+    acute_record = CACHE / "acute.json"
+    if acute_record.exists():
+        record = json.loads(acute_record.read_text(encoding="utf-8"))
+        passed = all(record[case]["acute"] == expected for case, expected in ACUTE_EXPECTED.items())
+        ok &= passed
+        lines.append("| 5.4 | 锐角检查 | " + "；".join(f"{case} {'触发' if record[case]['acute'] else '不触发'}"
+                                             for case in ACUTE_EXPECTED) + " | " + ("过" if passed else "**没过**") + " |")
+    from experiment.wall_crossing.general_geometry_regression import PHASE2_ROUND2_STATES
+    labels = [label for label, _, _ in PHASE2_ROUND2_STATES] + [label for label in arguments.extra.split(",") if label]
+    results = []
+    for label in labels:
+        path = out / f"coverage_{label}.out"
+        text = path.read_text(encoding="utf-8", errors="replace") if path.exists() else ""
+        rows = [line for line in text.splitlines() if line.startswith("| |")]
+        passed = (len(rows) == 3 and all(" 0, 0, 0 |" in row for row in rows[:2])
+                  and all(row.rstrip().endswith("逐位相同 |") for row in rows))
+        results.append((label, passed, bool(text)))
+    ok &= all(passed for _, passed, _ in results)
+    lines.append(f"| 5.5 | 新算例的覆盖检查 {len(labels)} 个（拆分、只近墙各 3 次不漏行且逐位相同，整个冻结评估 2 次逐位相同） | "
+                 + "；".join(f"{label} {'过' if passed else ('**没过**' if present else '没跑')}"
+                            for label, passed, present in results) + " | "
+                 + ("过" if all(passed for _, passed, _ in results) else "**没过**") + " |")
+    write_table("regression.md", lines)
+    return 0 if ok else 1
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
-    for name in ("rejudge", "count", "acute"):
+    for name in ("rejudge", "count", "acute", "control", "full"):
         commands.add_parser(name)
+    regression_parser = commands.add_parser("regression")
+    regression_parser.add_argument("--tags", default="new", help="the dumps archives to compare with the base's")
+    regression_parser.add_argument("--extra", default="", help="more coverage labels (comma-separated)")
     arguments = parser.parse_args()
-    return {"rejudge": rejudge, "count": count, "acute": acute}[arguments.command](arguments)
+    return {"rejudge": rejudge, "count": count, "acute": acute, "control": control, "full": full,
+            "regression": regression}[arguments.command](arguments)
 
 
 if __name__ == "__main__":

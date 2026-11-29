@@ -190,8 +190,9 @@ class LatticeFill:
     written: frozenset = frozenset()
     # phase 2, round 1 (claude/general_geometry_phase2_report.md 第一轮): with wall_layout layered, the shape of the
     # layers at corners and edges: "sharp" (the boundary of Omega_d, every primitive moved d) or "round" (the distance
-    # d from the wall); see experiment/v7/utils/wall_layers_v7.py
-    layer_corner: str = "sharp"
+    # d from the wall); see experiment/v7/utils/wall_layers_v7.py. Phase 2 round 2 (第二轮, 2.1) chose round: unwritten,
+    # it is round (round 1: sharp; every case of round 1 writes it)
+    layer_corner: str = "round"
     # phase 2, round 2 (第二轮, 2.3): with wall_layout layered in 2-D, "on" sets the count of every closed layer loop
     # whose mean spacing is more than 5 % off dx to round(length / dx) and relaxes again (wall_layers_v7,
     # _correct_layer_counts); "off" (the default: round 1's walls)
@@ -448,7 +449,7 @@ def parse_wall_geometry(mapping: dict, dimension: int) -> WallGeometry:
             fluid_relax=({True: "on", False: "off"}[fill["fluid_relax"]] if isinstance(fill.get("fluid_relax"), bool)
                          else str(fill.get("fluid_relax", "off"))),
             written=frozenset(key for key in fill if key in LATTICE_FILL_KEYS),
-            layer_corner=str(fill.get("layer_corner", "sharp")),
+            layer_corner=str(fill.get("layer_corner", "round")),
             layer_count_correction=({True: "on", False: "off"}[fill["layer_count_correction"]]
                                     if isinstance(fill.get("layer_count_correction"), bool)
                                     else str(fill.get("layer_count_correction", "off"))))

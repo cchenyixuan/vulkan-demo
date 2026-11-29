@@ -172,6 +172,23 @@ PHASE2_ROUND1_STATES += (("p2_free_surface_crossing", "free_surface_box_crossing
 for _label, _case, _step in PHASE2_ROUND1_STATES:
     COVERAGE_STATES[_label] = (f"cases/general_geometry/{_case}/case.yaml",
                                f"{PHASE2_ROUND1_STATE_ROOT}/state_{_label}/checkpoints/c{_step:010d}.npz")
+# phase 2, round 2 (claude/general_geometry_phase2_report.md 第二轮, 5.5): the new cases (the 2 x 2 control, the 500^2
+# pair, the count correction, the acute default), box_run.py to t ~ 1 (logs/geometry_p2/round2/regression/states.sh)
+PHASE2_ROUND2_STATE_ROOT = "logs/geometry_p2/round2/regression/box_run/box_run"
+PHASE2_ROUND2_STATES = (("p2r2_fitted_flush_relax", "cavity_2d_n250_rot30_walls_fitted_flush_relax", 33000),
+                        ("p2r2_fitted_flush_relax_x1of3",
+                         "cavity_2d_n250_rot30_walls_translated_x1of3_fitted_flush_relax", 33000),
+                        ("p2r2_layered_standoff", "cavity_2d_n250_rot30_walls_layered_round_standoff", 33000),
+                        ("p2r2_layered_standoff_x1of3",
+                         "cavity_2d_n250_rot30_walls_translated_x1of3_layered_round_standoff", 33000),
+                        ("p2r2_n500_uniform_round", "cavity_2d_n500_rot30_walls_layered_round", 66000),
+                        ("p2r2_n500_uniform_x1of3_round", "cavity_2d_n500_rot30_walls_translated_x1of3_layered_round",
+                         66000),
+                        ("p2r2_box_cylinder_counted", "hydrostatic_2d_box_cylinder_layered_round_counted", 33000),
+                        ("p2r2_triangle_default", "hydrostatic_2d_triangle_default", 33000))
+for _label, _case, _step in PHASE2_ROUND2_STATES:
+    COVERAGE_STATES[_label] = (f"cases/general_geometry/{_case}/case.yaml",
+                               f"{PHASE2_ROUND2_STATE_ROOT}/state_{_label}/checkpoints/c{_step:010d}.npz")
 for _label, _case, _step in ROUND9_STATES:
     COVERAGE_STATES[_label] = (f"cases/general_geometry/{_case}/case.yaml",
                                f"{ROUND9_STATE_ROOT}/state_{_label}/checkpoints/c{_step:010d}.npz")
