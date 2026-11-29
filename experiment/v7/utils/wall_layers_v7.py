@@ -35,6 +35,12 @@ The generation (layered_walls):
      gives), the others (edges, corners) by the full projection;
   4. after the relaxation, walls h or farther from Omega are dropped (the wall store keeps only nearer ones; the sharp
      layers' corners reach farther).
+  3b. phase 2, round 2 (lattice_fill.layer_count_correction on, 2-D only; between 3 and 4): every layer's points split
+     into loops (linked within LAYER_LOOP_LINK dx), each loop ordered by angle about its mean point; a loop whose
+     largest spacing in that order is over LAYER_LOOP_GAP_LIMIT dx is not a closed loop and is left as it is; a loop
+     with |length / count / dx - 1| > LAYER_COUNT_DEVIATION gets round(length / dx) points (one point at the middle of
+     the largest spacing, projected onto the layer, at a time; or one of the closest pair removed, the one whose other
+     spacing is smaller), then step 3 again from there.
 DIAGNOSTIC: V7_LAYER_RELAX_ENGINE=numpy (the pair sums on the host, float64), V7_LAYER_SAME_ONLY=1 (pairs of one
 layer only; claude/general_geometry_phase2_report.md 第一轮 tried it and kept every pair).
 """
@@ -60,6 +66,9 @@ LAYER_MARGIN = 1.0                   # dx: a primitive within this of a point's 
 LAYER_ROUND_TOLERANCE = 1.0e-6       # dx
 LAYER_ROUND_ITERATIONS = 3
 SEED_BAND_SUPPORTS = 3.0             # seeds are looked for within this x h of the wall (true distance)
+LAYER_COUNT_DEVIATION = 0.05         # layer_count_correction: a loop's mean spacing this far off dx is corrected
+LAYER_LOOP_LINK = 2.0                # dx: points of one layer this close are one loop
+LAYER_LOOP_GAP_LIMIT = 3.0           # dx: a larger spacing in angle order: not a closed loop, left as it is
 
 
 def _shifted(primitive, depth: float):
@@ -338,6 +347,11 @@ class LayeredWalls:
     seconds_projection: float = 0.0
     pair_builds: int = 0                  # re-sorts (GPU) / pair lists (numpy) and owner plans
     timing: dict = field(default_factory=dict)
+    # phase 2 round 2, layer_count_correction on: one entry per loop looked at (layer, count before / after, length / dx,
+    # closed); the first relaxation's iterations and convergence (iterations / converged: the second one's)
+    count_corrections: list = field(default_factory=list)
+    iterations_first: int = 0
+    converged_first: bool = False
 
 
 def layer_depths(spacing: float, support: float) -> np.ndarray:
@@ -348,7 +362,7 @@ def layer_depths(spacing: float, support: float) -> np.ndarray:
 
 
 def layered_walls(region: AnalyticRegion, lattice: np.ndarray, sigma: np.ndarray, corner: str,
-                  max_iterations: int = LAYER_MAX_ITERATIONS, log=None) -> LayeredWalls:
+                  max_iterations: int = LAYER_MAX_ITERATIONS, log=None, count_correction: bool = False) -> LayeredWalls:
     """The layered walls from the fill's lattice points and their sigma (wall_geometry_v7.lattice_fill)."""
     from experiment.v7.utils.wall_geometry_v7 import _greedy_unique
     if corner not in LAYER_CORNERS:
@@ -375,12 +389,91 @@ def layered_walls(region: AnalyticRegion, lattice: np.ndarray, sigma: np.ndarray
     record.seconds_seed = time.perf_counter() - started
     record.seconds_projection = projection_seconds
     _relax_layers(region, record, depths, max_iterations, log)
+    if count_correction:
+        if dimension != 2:
+            raise ValueError("lattice_fill.layer_count_correction on: 2-D only")
+        record.iterations_first, record.converged_first = record.iterations, record.converged
+        if _correct_layer_counts(region, record, depths):
+            seconds_relax, history = record.seconds_relax, list(record.step_rms_history)
+            record.converged = False
+            record.step_rms_history = []
+            _relax_layers(region, record, depths, max_iterations, log)
+            record.seconds_relax += seconds_relax
+            record.step_rms_history = history + record.step_rms_history
     # the wall store keeps only walls closer than h to Omega (case_loader_v7); the sharp layers' corners reach farther
     distance = -region.sigma(record.positions)
     near = distance < support - region.tolerance
     record.removed_deep = int((~near).sum())
     record.positions, record.layers = record.positions[near], record.layers[near]
     return record
+
+
+def layer_loops(positions: np.ndarray, layers: np.ndarray, layer: int, spacing: float) -> list:
+    """2-D: the loops of one layer, each as (rows in angle order about the loop's mean point, the spacings along that
+    order: row i to row i + 1, the last to the first). Points closer than LAYER_LOOP_LINK dx are one loop."""
+    from scipy.sparse import coo_matrix
+    from scipy.sparse.csgraph import connected_components
+    from scipy.spatial import cKDTree
+    rows = np.flatnonzero(layers == layer)
+    if rows.size == 0:
+        return []
+    pairs = cKDTree(positions[rows, :2]).query_pairs(LAYER_LOOP_LINK * spacing, output_type="ndarray")
+    graph = coo_matrix((np.ones(pairs.shape[0]), (pairs[:, 0], pairs[:, 1])), shape=(rows.size, rows.size))
+    count, labels = connected_components(graph, directed=False)
+    loops = []
+    for label in range(count):
+        members = rows[labels == label]
+        relative = positions[members, :2] - positions[members, :2].mean(axis=0)
+        ordered = members[np.argsort(np.arctan2(relative[:, 1], relative[:, 0]), kind="stable")]
+        points = positions[ordered, :2]
+        spacings = np.sqrt(((np.roll(points, -1, axis=0) - points) ** 2).sum(axis=1))
+        loops.append((ordered, spacings))
+    return loops
+
+
+def _correct_layer_counts(region: AnalyticRegion, record: LayeredWalls, depths: np.ndarray) -> bool:
+    """Step 3b of the module comment; True when a loop's count changed."""
+    spacing, positions, layers = region.spacing, record.positions, record.layers
+    keep = np.ones(positions.shape[0], dtype=bool)
+    added_positions, added_layers = [], []
+    changed = False
+    for layer in range(depths.size):
+        for ordered, spacings in layer_loops(positions, layers, layer, spacing):
+            count = int(ordered.size)
+            length = float(spacings.sum())
+            entry = {"layer": layer, "count_before": count, "count_after": count, "length_over_dx": length / spacing,
+                     "mean_spacing_before": length / count / spacing if count else 0.0, "closed": True}
+            record.count_corrections.append(entry)
+            if count < 3 or float(spacings.max()) > LAYER_LOOP_GAP_LIMIT * spacing:
+                entry["closed"] = False
+                continue
+            if abs(length / count / spacing - 1.0) <= LAYER_COUNT_DEVIATION:
+                continue
+            target = int(round(length / spacing))
+            loop = [positions[row].copy() for row in ordered]
+            while len(loop) != target:
+                points = np.asarray(loop)
+                gaps = np.sqrt(((np.roll(points[:, :2], -1, axis=0) - points[:, :2]) ** 2).sum(axis=1))
+                if len(loop) < target:
+                    index = int(np.argmax(gaps))
+                    middle = 0.5 * (points[index] + points[(index + 1) % len(loop)])
+                    loop.insert(index + 1, region.project_to_layer(middle[None, :], depths[layer], record.corner)[0])
+                else:
+                    index = int(np.argmin(gaps))
+                    following = (index + 1) % len(loop)
+                    # of the closest pair, drop the one whose other spacing is smaller
+                    loop.pop(index if gaps[index - 1] <= gaps[following] else following)
+            entry["count_after"] = target
+            keep[ordered] = False
+            added_positions.append(np.asarray(loop))
+            added_layers.append(np.full(target, layer, dtype=layers.dtype))
+            changed = True
+    if changed:
+        new_positions = np.concatenate([positions[keep]] + added_positions)
+        new_layers = np.concatenate([layers[keep]] + added_layers)
+        order = np.argsort(new_layers, kind="stable")
+        record.positions, record.layers = new_positions[order], new_layers[order]
+    return changed
 
 
 def _relax_layers(region: AnalyticRegion, record: LayeredWalls, depths: np.ndarray, max_iterations: int, log) -> None:

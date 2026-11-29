@@ -641,6 +641,8 @@ def load_case_v7(case_yaml_path: str | pathlib.Path) -> CaseV7:
         numerics.wall_crossing = dataclasses.replace(numerics.wall_crossing, geometry=wall_geometry)
         lattice_fill = wall_geometry.lattice_fill
         print(f"[case_loader_v7] {fill_defaults.text()}", flush=True)
+        if fill_defaults.warning:
+            print(f"[case_loader_v7] {fill_defaults.warning}", flush=True)
         filled = fill_lattice(wall_geometry, fill_spacing, h, lattice_fill.extent_lower, lattice_fill.extent_upper)
         LAST_LATTICE_FILL.clear()
         LAST_LATTICE_FILL.update({"empty_count": filled.empty_count, "empty_positions": filled.empty_positions,
@@ -739,6 +741,14 @@ def load_case_v7(case_yaml_path: str | pathlib.Path) -> CaseV7:
                   f"(step rms {layered.step_rms_history[-1] if layered.step_rms_history else 0.0:.3e} dx, largest "
                   f"displacement {layered.displacement_maximum:.3f} dx), {layered.seconds_seed + layered.seconds_relax:.1f} s "
                   f"(projections {layered.seconds_projection:.1f} s)", flush=True)
+            if layered.count_corrections:
+                corrected = [entry for entry in layered.count_corrections
+                             if entry["count_after"] != entry["count_before"]]
+                print(f"  - layer_count_correction: {len(layered.count_corrections)} loops, {len(corrected)} corrected"
+                      + "".join(f"; layer {entry['layer']}: {entry['count_before']} -> {entry['count_after']} points "
+                                f"(length {entry['length_over_dx']:.1f} dx)" for entry in corrected)
+                      + f"; first relaxation {layered.iterations_first} iterations"
+                      + (", relaxed again" if corrected else ""), flush=True)
         LAST_LATTICE_FILL["fitted"] = filled.fitted
         LAST_LATTICE_FILL["layered"] = filled.layered
         print(f"  - lattice fill (spacing {fill_spacing:g}, rotation {lattice_fill.rotation_degrees:g} deg about "

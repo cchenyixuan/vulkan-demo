@@ -1240,7 +1240,7 @@ def write_phase2_round1(force: bool) -> None:
 # ------------------------------------------------------------------------------------------------ phase 2, round 2
 # claude/general_geometry_phase2_report.md 第二轮: the 2 x 2 control of the uniform-lid translation (walls x the fluid's
 # start) and the 500^2 uniform-lid pair with layered round walls.
-FILL_KEYS = ("wall_layout", "layer_corner", "hole_fill", "fluid_fill", "fluid_relax")
+FILL_KEYS = ("wall_layout", "layer_corner", "layer_count_correction", "hole_fill", "fluid_fill", "fluid_relax")
 
 
 def fill_variant(source: str, name: str, keys: dict, what: str, force: bool, origin: tuple | None = None) -> str:
@@ -1284,6 +1284,14 @@ def write_phase2_round2(force: bool) -> None:
                  layered_round, "the layered walls (round corners), flush and the fluid relaxation, the cavity "
                  "translated by (dx/3, 0) against the\n# lattice (the lattice origin at (-dx/3, 0), dx = 0.002; as "
                  "round 4's 250^2 translation)", force, origin=(-0.002 / 3.0, 0.0))
+    # 2.3: the count correction where it changes a layer (the cylinder's deepest ring, 264 -> 286 points)
+    fill_variant("hydrostatic_2d_box_cylinder", "hydrostatic_2d_box_cylinder_layered_round_counted",
+                 dict(layered_round, layer_count_correction="on"),
+                 "the layered walls (round corners), layer_count_correction on, flush and the fluid relaxation", force)
+    # 2.2: the default rule on an acute corner (rule 5: lattice, standoff, no relaxation; the reason printed)
+    fill_variant("hydrostatic_2d_triangle", "hydrostatic_2d_triangle_default", {},
+                 "no wall_layout / fluid_fill / fluid_relax: the default rule's acute-corner row (rule 5, the 60 degree "
+                 "corners)", force)
 
 
 if __name__ == "__main__":

@@ -192,6 +192,10 @@ class LatticeFill:
     # layers at corners and edges: "sharp" (the boundary of Omega_d, every primitive moved d) or "round" (the distance
     # d from the wall); see experiment/v7/utils/wall_layers_v7.py
     layer_corner: str = "sharp"
+    # phase 2, round 2 (第二轮, 2.3): with wall_layout layered in 2-D, "on" sets the count of every closed layer loop
+    # whose mean spacing is more than 5 % off dx to round(length / dx) and relaxes again (wall_layers_v7,
+    # _correct_layer_counts); "off" (the default: round 1's walls)
+    layer_count_correction: str = "off"
 
     @property
     def separate_wall_lattice(self) -> bool:
@@ -254,7 +258,7 @@ FLUID_RELAXES = ("off", "on")
 LATTICE_FILL_KEYS = frozenset({"fluid_material", "wall_material", "spacing", "origin", "rotation_degrees",
                                "rotation_axis", "extent", "fluid_threshold", "boundary_points", "wall_lattice",
                                "wall_layout", "hole_fill", "fluid_fill", "tie_tolerance", "fluid_relax",
-                               "layer_corner"})
+                               "layer_corner", "layer_count_correction"})
 # round 9: the keys the default rule gives when the case does not write them (resolve_lattice_fill_defaults)
 DEFAULT_RULE_KEYS = ("wall_layout", "hole_fill", "fluid_fill", "fluid_relax")
 
@@ -270,6 +274,8 @@ def check_lattice_fill_combination(fill: LatticeFill, decided) -> None:
         raise ValueError("lattice_fill.hole_fill: only with wall_layout fitted (the lattice's walls have no merge)")
     if "layer_corner" in fill.written and layout_known and fill.wall_layout != "layered":
         raise ValueError("lattice_fill.layer_corner: only with wall_layout layered")
+    if "layer_count_correction" in fill.written and layout_known and fill.wall_layout != "layered":
+        raise ValueError("lattice_fill.layer_count_correction: only with wall_layout layered")
     if layout_known and fill.wall_layout in ("fitted", "layered") and fill.separate_wall_lattice:
         raise ValueError("lattice_fill: wall_layout fitted and the DIAGNOSTIC wall_lattice both lay out the walls; "
                          "give one of them")
@@ -442,11 +448,19 @@ def parse_wall_geometry(mapping: dict, dimension: int) -> WallGeometry:
             fluid_relax=({True: "on", False: "off"}[fill["fluid_relax"]] if isinstance(fill.get("fluid_relax"), bool)
                          else str(fill.get("fluid_relax", "off"))),
             written=frozenset(key for key in fill if key in LATTICE_FILL_KEYS),
-            layer_corner=str(fill.get("layer_corner", "sharp")))
+            layer_corner=str(fill.get("layer_corner", "sharp")),
+            layer_count_correction=({True: "on", False: "off"}[fill["layer_count_correction"]]
+                                    if isinstance(fill.get("layer_count_correction"), bool)
+                                    else str(fill.get("layer_count_correction", "off"))))
         from experiment.v7.utils.wall_layers_v7 import LAYER_CORNERS
         if lattice.layer_corner not in LAYER_CORNERS:
             raise ValueError(f"lattice_fill.layer_corner: {lattice.layer_corner!r}, expected one of "
                              f"{', '.join(LAYER_CORNERS)}")
+        if lattice.layer_count_correction not in ("off", "on"):
+            raise ValueError(f"lattice_fill.layer_count_correction: {lattice.layer_count_correction!r}, expected on "
+                             "or off")
+        if lattice.layer_count_correction == "on" and dimension != 2:
+            raise ValueError("lattice_fill.layer_count_correction on: 2-D only (the layers' closed loops)")
         if not lattice.tie_tolerance >= 0.0:
             raise ValueError(f"lattice_fill.tie_tolerance: {lattice.tie_tolerance!r}, expected >= 0 (in dx; 0 = rounds 6-7)")
         if lattice.fluid_relax not in FLUID_RELAXES:
@@ -945,7 +959,8 @@ def lattice_fill(geometry: WallGeometry, spacing: float, support: float, lower, 
         # phase 2, round 1: the walls on the layers d_k = (k + 1/2) dx behind the wall, relaxed within each layer
         from experiment.v7.utils.wall_layers_v7 import AnalyticRegion, layered_walls
         region = AnalyticRegion(geometry, lower, upper, support, spacing)
-        walls = layered_walls(region, points, sigma, fill.layer_corner, log=LAYERED_LOG)
+        walls = layered_walls(region, points, sigma, fill.layer_corner, log=LAYERED_LOG,
+                              count_correction=fill.layer_count_correction == "on")
         empty = ~fluid & (sigma >= -tolerance)
         return FilledLattice(fluid_positions=points[fluid], wall_positions=walls.positions,
                              empty_count=int(empty.sum()), empty_positions=points[empty], spacing=float(spacing),
@@ -1549,6 +1564,10 @@ def fluid_fill_factor(geometry: WallGeometry, fluid_positions: np.ndarray, spaci
 #           half-spaces together
 #   rule 4  not closed inside the extent (a free surface, an open     lattice, -, standoff, off (as before round 9)
 #           region)
+#   rule 5  closed and full, a corner / an edge with a fluid angle    lattice, -, standoff, off; the reason printed
+#           below ACUTE_ANGLE_DEGREES (phase 2 round 2; checked before  (claude/general_geometry_phase2_report.md 第二轮)
+#           rules 1-3; fluid_corner_angles)
+# A case that writes wall_layout layered (or layer_corner) on such a corner runs as written, with a WARNING.
 # "Closed and full": no lattice point of the fill closer than h to a face of its extent has sigma > 0 - the test
 # fluid_fill flush refuses a case by (fluid_fill_factor). Rule 3 is conservative: a curved and a flat primitive together
 # choose the lattice without asking whether they meet within the wall band (the fitted rings and rows do not line up
@@ -1566,9 +1585,88 @@ DEFAULT_RULES = {
         {"wall_layout": "lattice", "hole_fill": True, "fluid_fill": "standoff", "fluid_relax": "off"}),
     4: ("not closed inside the lattice fill's extent (a free surface or an open region)",
         {"wall_layout": "lattice", "hole_fill": True, "fluid_fill": "standoff", "fluid_relax": "off"}),
+    # phase 2, round 2 (claude/general_geometry_phase2_report.md 第二轮): acute corners are outside the supported range
+    5: ("closed and full, with a corner or an edge whose fluid angle is below 85 degrees",
+        {"wall_layout": "lattice", "hole_fill": True, "fluid_fill": "standoff", "fluid_relax": "off"}),
 }
 DEFAULT_RULE_3_REASON = ("the fitted layout is not verified on the edges where a curved surface meets a plane (round 8 "
                          "lost a particle there: 3-D Taylor-Couette, claude/general_geometry_report.md R8.7)")
+ACUTE_ANGLE_DEGREES = 85.0
+DEFAULT_RULE_5_REASON = ("at a corner sharper than 90 degrees the mirror points leave the fluid and fall back to the "
+                         "nearest point; the fitted and the layered walls are worse there than the lattice walls "
+                         "(the triangle's hydrostatics, claude/general_geometry_phase2_report.md 第一轮)")
+
+
+@dataclass(frozen=True)
+class CornerAngles:
+    """fluid_corner_angles: the smallest fluid angle where two primitives' surfaces meet on the boundary of Omega."""
+    minimum: Optional[float]              # degrees; None: no two surfaces meet on the boundary (inside the extent)
+    pair: Optional[tuple]                 # the two primitive ids
+    names: Optional[tuple]                # their names
+    location: Optional[tuple]             # the point of the smallest angle
+    per_pair: dict                        # (a, b) -> the smallest angle, degrees
+
+    @property
+    def acute(self) -> bool:
+        return self.minimum is not None and self.minimum < ACUTE_ANGLE_DEGREES
+
+    def text(self) -> str:
+        if self.minimum is None:
+            return "no corner or edge"
+        return (f"the smallest fluid angle {self.minimum:.1f} degrees, primitives {self.pair[0]} and {self.pair[1]}"
+                + (f" ({self.names[0]}, {self.names[1]})" if all(self.names) else "")
+                + f" at {_short(self.location[:3])}")
+
+
+def fluid_corner_angles(geometry: WallGeometry, lower, upper, samples_per_axis: int = 14) -> CornerAngles:
+    """Phase 2, round 2 (第二轮, 2.2): for every pair of primitives, the points where their surfaces meet on the boundary
+    of Omega (in the closure of Omega and inside [lower, upper]) and there the fluid angle
+        theta = pi - arccos(n_a . n_b),
+    n_a, n_b the unit normals into the fluid. 2-D: the intersection points of the two curves; 3-D: the nearest points of
+    the intersection curve to a grid of samples_per_axis^3 points over the box (a plane pair gives one straight edge, a
+    curved one many points along it), the smallest angle of each pair."""
+    import itertools as _itertools
+    dimension = geometry.dimension
+    lower = np.asarray(lower, dtype=np.float64)
+    upper = np.asarray(upper, dtype=np.float64)
+    scale = length_scale(geometry, lower, upper)
+    tolerance = 1e-7 * scale
+    if dimension == 2:
+        samples = np.zeros((1, 3))
+    else:
+        axes = [np.linspace(lower[axis], upper[axis], samples_per_axis) for axis in range(3)]
+        samples = np.stack(np.meshgrid(*axes, indexing="ij"), axis=-1).reshape(-1, 3)
+    per_pair, best = {}, (None, None, None)
+    for first, second in _itertools.combinations(range(len(geometry.primitives)), 2):
+        a, b = geometry.primitives[first], geometry.primitives[second]
+        candidates = _pair_candidates(a, b, samples, dimension).reshape(-1, 3)
+        candidates = candidates[np.isfinite(candidates).all(axis=1)]
+        if candidates.shape[0] == 0:
+            continue
+        inside_box = ((candidates[:, :dimension] >= lower[:dimension] - tolerance)
+                      & (candidates[:, :dimension] <= upper[:dimension] + tolerance)).all(axis=1)
+        candidates = candidates[inside_box]
+        if candidates.shape[0] == 0:
+            continue
+        on_boundary = ((membership(geometry, candidates).min(axis=1) >= -tolerance)
+                       & (np.abs(primitive_signed_distance(a, candidates)) <= tolerance)
+                       & (np.abs(primitive_signed_distance(b, candidates)) <= tolerance))
+        candidates = candidates[on_boundary]
+        if candidates.shape[0] == 0:
+            continue
+        normal_a = primitive_gradient(a, candidates)
+        normal_b = primitive_gradient(b, candidates)
+        cosine = np.clip((normal_a * normal_b).sum(axis=1), -1.0, 1.0)
+        theta = np.degrees(math.pi - np.arccos(cosine))
+        index = int(np.argmin(theta))
+        per_pair[(first, second)] = float(theta[index])
+        if best[0] is None or theta[index] < best[0]:
+            best = (float(theta[index]), (first, second), tuple(float(value) for value in candidates[index]))
+    if best[0] is None:
+        return CornerAngles(minimum=None, pair=None, names=None, location=None, per_pair=per_pair)
+    return CornerAngles(minimum=best[0], pair=best[1], names=(geometry.primitives[best[1][0]].name,
+                                                            geometry.primitives[best[1][1]].name),
+                        location=best[2], per_pair=per_pair)
 
 
 @dataclass(frozen=True)
@@ -1581,6 +1679,15 @@ class FillDefaults:
     closed: Optional[bool]                # the closedness test (None: not run)
     margin: Optional[float]               # the smallest distance of a sigma > 0 lattice point to a face of the extent
                                           # among those closer than h (inf: none)
+    angles: Optional["CornerAngles"] = None   # phase 2 round 2: the corner check (None: not run)
+
+    @property
+    def warning(self) -> Optional[str]:
+        """Phase 2 round 2 (2.2): layered walls the case asks for, on an acute corner."""
+        if self.values.get("wall_layout") == "layered" and self.angles is not None and self.angles.acute:
+            return (f"WARNING: wall_layout layered at an acute corner ({self.angles.text()} < "
+                    f"{ACUTE_ANGLE_DEGREES:g}): outside the supported range; {DEFAULT_RULE_5_REASON}")
+        return None
 
     def text(self) -> str:
         def word(key: str) -> str:
@@ -1590,12 +1697,15 @@ class FillDefaults:
         settings = ", ".join(f"{key} {word(key)} ({self.sources[key]})" for key in keys)
         if self.rule is None:
             return f"lattice_fill: {settings}; the default rule not needed (every key written in the case)"
-        line = f"lattice_fill defaults (round 9): rule {self.rule}, {self.rule_description} -> {settings}"
+        line = (f"lattice_fill defaults (round 9{'; rule 5: phase 2 round 2' if self.rule == 5 else ''}): "
+                f"rule {self.rule}, {self.rule_description} -> {settings}")
         if self.rule == 3 and any(self.sources[key] == "rule 3" for key in ("wall_layout",)):
             line += f"; the lattice because {DEFAULT_RULE_3_REASON}"
         if self.rule == 4:
             line += (f" (the fluid comes within {self.margin:.6g} of the extent; the settings as before round 9)"
                      if self.margin is not None and math.isfinite(self.margin) else " (the settings as before round 9)")
+        if self.rule == 5:
+            line += f"; {self.angles.text()}; the lattice because {DEFAULT_RULE_5_REASON}"
         return line
 
 
@@ -1631,8 +1741,9 @@ def resolve_lattice_fill_defaults(geometry: WallGeometry, spacing: float, suppor
             values[key], sources[key] = getattr(fill, key), "case"
     if "wall_layout" not in written:
         pulling = [key for key in ("hole_fill", "tie_tolerance") if key in written]
-        if "layer_corner" in written:
-            values["wall_layout"], sources["wall_layout"] = "layered", "implied by layer_corner"
+        if "layer_corner" in written or "layer_count_correction" in written:
+            values["wall_layout"], sources["wall_layout"] = "layered", "implied by " + (
+                "layer_corner" if "layer_corner" in written else "layer_count_correction")
         elif pulling:
             values["wall_layout"], sources["wall_layout"] = "fitted", f"implied by {pulling[0]}"
         elif "wall_lattice" in written:
@@ -1642,13 +1753,17 @@ def resolve_lattice_fill_defaults(geometry: WallGeometry, spacing: float, suppor
             values["fluid_fill"], sources["fluid_fill"] = "flush", "implied by fluid_relax on"
         elif "fluid_threshold" in written:
             values["fluid_fill"], sources["fluid_fill"] = "standoff", "implied by the DIAGNOSTIC fluid_threshold"
-    rule, description, closed, margin = None, "", None, None
+    rule, description, closed, margin, angles = None, "", None, None, None
     if any(key not in values for key in ("wall_layout", "fluid_fill", "fluid_relax")):
         closed, margin = fill_region_closed(geometry, spacing, support, fill.extent_lower, fill.extent_upper)
         curved = any(primitive.kind != PRIMITIVE_HALF_SPACE for primitive in geometry.primitives)
         flat = any(primitive.kind == PRIMITIVE_HALF_SPACE for primitive in geometry.primitives)
+        if closed:
+            angles = fluid_corner_angles(geometry, fill.extent_lower, fill.extent_upper)
         if not closed:
             rule = 4
+        elif angles.acute:
+            rule = 5
         elif geometry.dimension == 2:
             rule = 1
         elif curved and flat:
@@ -1677,11 +1792,14 @@ def resolve_lattice_fill_defaults(geometry: WallGeometry, spacing: float, suppor
     if "hole_fill" not in values:
         # the same under every rule (it is read with fitted walls only)
         values["hole_fill"], sources["hole_fill"] = True, (f"rule {rule}" if rule is not None else "default")
+    if values["wall_layout"] == "layered" and angles is None:
+        # phase 2 round 2 (2.2): a case that writes layered is warned at an acute corner (it runs as written)
+        angles = fluid_corner_angles(geometry, fill.extent_lower, fill.extent_upper)
     resolved = dataclasses.replace(fill, **values)
     check_lattice_fill_combination(resolved, decided=DEFAULT_RULE_KEYS)
     return (dataclasses.replace(geometry, lattice_fill=resolved),
             FillDefaults(rule=rule, rule_description=description, values=values, sources=sources, closed=closed,
-                         margin=margin))
+                         margin=margin, angles=angles))
 
 
 # ------------------------------------------------------------------------------------------------ the check
