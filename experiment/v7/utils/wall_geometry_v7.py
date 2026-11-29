@@ -188,6 +188,10 @@ class LatticeFill:
     # ones of DEFAULT_RULE_KEYS by the default rule's (resolve_lattice_fill_defaults); a tool that calls lattice_fill on
     # a parsed geometry without it gets the old defaults.
     written: frozenset = frozenset()
+    # phase 2, round 1 (claude/general_geometry_phase2_report.md 第一轮): with wall_layout layered, the shape of the
+    # layers at corners and edges: "sharp" (the boundary of Omega_d, every primitive moved d) or "round" (the distance
+    # d from the wall); see experiment/v7/utils/wall_layers_v7.py
+    layer_corner: str = "sharp"
 
     @property
     def separate_wall_lattice(self) -> bool:
@@ -244,12 +248,13 @@ def _unit(values, what: str, dimension: int) -> tuple:
 GEOMETRY_KEYS = {"primitives", "bodies", "analysis_rotation", "allow_unresolved", "lattice_fill", "condition_limit",
                  "junction_rule"}
 JUNCTION_RULES = ("stationary", "crossed")
-WALL_LAYOUTS = ("lattice", "fitted")
+WALL_LAYOUTS = ("lattice", "fitted", "layered")
 FLUID_FILLS = ("standoff", "standoff_scaled", "flush")
 FLUID_RELAXES = ("off", "on")
 LATTICE_FILL_KEYS = frozenset({"fluid_material", "wall_material", "spacing", "origin", "rotation_degrees",
                                "rotation_axis", "extent", "fluid_threshold", "boundary_points", "wall_lattice",
-                               "wall_layout", "hole_fill", "fluid_fill", "tie_tolerance", "fluid_relax"})
+                               "wall_layout", "hole_fill", "fluid_fill", "tie_tolerance", "fluid_relax",
+                               "layer_corner"})
 # round 9: the keys the default rule gives when the case does not write them (resolve_lattice_fill_defaults)
 DEFAULT_RULE_KEYS = ("wall_layout", "hole_fill", "fluid_fill", "fluid_relax")
 
@@ -263,7 +268,9 @@ def check_lattice_fill_combination(fill: LatticeFill, decided) -> None:
         raise ValueError("lattice_fill.tie_tolerance: only with wall_layout fitted (the ownership of the fitted walls)")
     if "hole_fill" in fill.written and layout_known and fill.wall_layout != "fitted":
         raise ValueError("lattice_fill.hole_fill: only with wall_layout fitted (the lattice's walls have no merge)")
-    if layout_known and fill.wall_layout == "fitted" and fill.separate_wall_lattice:
+    if "layer_corner" in fill.written and layout_known and fill.wall_layout != "layered":
+        raise ValueError("lattice_fill.layer_corner: only with wall_layout layered")
+    if layout_known and fill.wall_layout in ("fitted", "layered") and fill.separate_wall_lattice:
         raise ValueError("lattice_fill: wall_layout fitted and the DIAGNOSTIC wall_lattice both lay out the walls; "
                          "give one of them")
     if {"fluid_relax", "fluid_fill"} <= decided and fill.fluid_relax == "on" and fill.fluid_fill != "flush":
@@ -434,7 +441,12 @@ def parse_wall_geometry(mapping: dict, dimension: int) -> WallGeometry:
             # YAML 1.1 reads a bare on / off as a boolean
             fluid_relax=({True: "on", False: "off"}[fill["fluid_relax"]] if isinstance(fill.get("fluid_relax"), bool)
                          else str(fill.get("fluid_relax", "off"))),
-            written=frozenset(key for key in fill if key in LATTICE_FILL_KEYS))
+            written=frozenset(key for key in fill if key in LATTICE_FILL_KEYS),
+            layer_corner=str(fill.get("layer_corner", "sharp")))
+        from experiment.v7.utils.wall_layers_v7 import LAYER_CORNERS
+        if lattice.layer_corner not in LAYER_CORNERS:
+            raise ValueError(f"lattice_fill.layer_corner: {lattice.layer_corner!r}, expected one of "
+                             f"{', '.join(LAYER_CORNERS)}")
         if not lattice.tie_tolerance >= 0.0:
             raise ValueError(f"lattice_fill.tie_tolerance: {lattice.tie_tolerance!r}, expected >= 0 (in dx; 0 = rounds 6-7)")
         if lattice.fluid_relax not in FLUID_RELAXES:
@@ -898,6 +910,10 @@ class FilledLattice:
     empty_positions: np.ndarray
     spacing: float
     fitted: Optional[FittedWalls] = None  # wall_layout fitted: the generation's record
+    layered: Optional[object] = None      # wall_layout layered: wall_layers_v7.LayeredWalls
+
+
+LAYERED_LOG = None                       # phase 2: a callable for the layered generator's progress lines (or None)
 
 
 def lattice_fill(geometry: WallGeometry, spacing: float, support: float, lower, upper) -> FilledLattice:
@@ -925,6 +941,15 @@ def lattice_fill(geometry: WallGeometry, spacing: float, support: float, lower, 
         fluid = sigma > tolerance
     else:
         fluid = sigma >= fill.fluid_threshold * spacing - tolerance
+    if fill.wall_layout == "layered":
+        # phase 2, round 1: the walls on the layers d_k = (k + 1/2) dx behind the wall, relaxed within each layer
+        from experiment.v7.utils.wall_layers_v7 import AnalyticRegion, layered_walls
+        region = AnalyticRegion(geometry, lower, upper, support, spacing)
+        walls = layered_walls(region, points, sigma, fill.layer_corner, log=LAYERED_LOG)
+        empty = ~fluid & (sigma >= -tolerance)
+        return FilledLattice(fluid_positions=points[fluid], wall_positions=walls.positions,
+                             empty_count=int(empty.sum()), empty_positions=points[empty], spacing=float(spacing),
+                             layered=walls)
     if fill.wall_layout == "fitted":
         walls = fitted_walls(geometry, spacing, support, lower, upper, hole_fill=fill.hole_fill,
                              tie_tolerance=fill.tie_tolerance)
@@ -1606,7 +1631,9 @@ def resolve_lattice_fill_defaults(geometry: WallGeometry, spacing: float, suppor
             values[key], sources[key] = getattr(fill, key), "case"
     if "wall_layout" not in written:
         pulling = [key for key in ("hole_fill", "tie_tolerance") if key in written]
-        if pulling:
+        if "layer_corner" in written:
+            values["wall_layout"], sources["wall_layout"] = "layered", "implied by layer_corner"
+        elif pulling:
             values["wall_layout"], sources["wall_layout"] = "fitted", f"implied by {pulling[0]}"
         elif "wall_lattice" in written:
             values["wall_layout"], sources["wall_layout"] = "lattice", "implied by the DIAGNOSTIC wall_lattice"
@@ -1634,7 +1661,9 @@ def resolve_lattice_fill_defaults(geometry: WallGeometry, spacing: float, suppor
         label = f"rule {rule}"
         if "wall_layout" not in values:
             values["wall_layout"], sources["wall_layout"] = rule_set["wall_layout"], label
-        with_rule_walls = values["wall_layout"] == rule_set["wall_layout"]
+        # phase 2: layered walls count as the rule's own when the rule gives fitted (both follow the surfaces)
+        with_rule_walls = (values["wall_layout"] == rule_set["wall_layout"]
+                           or {values["wall_layout"], rule_set["wall_layout"]} <= {"fitted", "layered"})
         if "fluid_fill" not in values:
             if with_rule_walls:
                 values["fluid_fill"], sources["fluid_fill"] = rule_set["fluid_fill"], label

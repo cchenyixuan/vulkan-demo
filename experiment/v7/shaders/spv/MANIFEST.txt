@@ -75,8 +75,11 @@ general geometry round 4 (claude/general_geometry_report.md, 第四轮; the smoo
 note (2026-11-29, general geometry round 8, claude/general_geometry_report.md 第八轮): one NEW module, fluid_relax.comp
 (lattice_fill.fluid_relax, the particle relaxation before a run: the solver's PST, positions only, run by
 experiment/v7/utils/fluid_relax_v7.py, not by the solver); every existing module and source unchanged
-check: every SPIR-V file below byte-identical to a fresh build with the compiler above (114 of 114; experiment/wall_crossing/spirv_manifest.py check), every source file's sha256 as listed in the source table
-against fad3dde: 113 files byte-identical (48 of them every simple / adami module: all identical), 0 changed (every one a crossing build), 1 new, 0 gone
+note (2026-11-29, general geometry phase 2 round 1, claude/general_geometry_phase2_report.md 第一轮): one NEW module,
+wall_layer_relax.comp (lattice_fill.wall_layout layered, the pair repulsion of the layered walls' relaxation before a
+run, run by experiment/v7/utils/wall_layers_v7.py, not by the solver); every existing module and source unchanged
+check: every SPIR-V file below byte-identical to a fresh build with the compiler above (115 of 115; experiment/wall_crossing/spirv_manifest.py check), every source file's sha256 as listed in the source table
+against the base checkout: 114 files byte-identical (49 of them every simple / adami module: all identical), 0 changed (every one a crossing build), 1 new, 0 gone
 scope: the tracked compute SPIR-V (spv/render/*.spv from shaders/render are not tracked) and every *.comp / *.glsl source of experiment/v7/shaders; regenerate with any shader change.
 
 sha256                                                             bytes  file  (source)
@@ -194,6 +197,7 @@ d620ea1a13af2ef30b46c3cc58462f435cfbb0636246a1d14cedff84403f2f27     7144  predi
 dc31e17e7255b8857785a07d6b57eddbc5c7e2a6d1ea0e9c35de31cea3439bef     4188  volume_constraint_reduction.comp.spv  (volume_constraint_reduction.comp)
 23c0d0a2410d2131914cf23368dc0b3f80cb973515fbaa6511ff45149a75820c     8216  wall_extrapolate.comp.spv  (wall_extrapolate.comp)
 d9563e603d1abf063fcec454179264fd3cc9430fef8e2154d7a5be0f0f235d4a    24704  wall_extrapolate_band.comp.spv  (wall_extrapolate_band.comp)
+b2864cb929eea386961f96cb2858b7b03f95f2a8e9303a1156df4cd9305f584f     5340  wall_layer_relax.comp.spv  (wall_layer_relax.comp)
 
 sources (sha256, bytes, file):
 source 7794deda299a7ba4d54b2dc22d356fe41cebe8f2cc093984cf8d5b427f6fb059      300 _test_common.comp
@@ -227,3 +231,4 @@ source 5bfb9ed6563b991a222dafd39468f87a7c21d69fe477e72834ad5968f1a16e14     3923
 source b70805aaee03cfb82d4875de50e346b80dd942fc57c9f30e6619695f61d9e977    46255 wall_boundary.glsl
 source 6a09d73b66862e17c13fdcec63f3c7fb5625770ebd50ae0e034c86a83f819ceb     6387 wall_extrapolate.comp
 source 19b7cba8d0e645129375ea8df53c2ed524f34f445915254600212877534454c4     9725 wall_extrapolate_band.comp
+source 783033016740d5e195fa83e3483a4871f8d7c304febd01582a65e6eba109f05e     4251 wall_layer_relax.comp

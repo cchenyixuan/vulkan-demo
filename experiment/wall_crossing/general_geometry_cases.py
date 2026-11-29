@@ -355,6 +355,7 @@ def main() -> int:
     write_round7(force)
     write_round8(force)
     write_round9(force)
+    write_phase2_round1(force)
     return 0
 
 
@@ -1142,6 +1143,97 @@ def write_round9(force: bool) -> None:
             explicit_defaults(directory.name)
     for source, name, what in ROUND9_DEFAULT_CASES:
         default_variant(source, name, what, force)
+
+
+# ------------------------------------------------------------------------------------------------ phase 2, round 1
+# claude/general_geometry_phase2_report.md 第一轮: lattice_fill.wall_layout layered (experiment/v7/utils/wall_layers_v7.py),
+# both layer_corner values, with fluid_fill flush and fluid_relax on: <source>_layered_<corner>.
+PHASE2_ROUND1_SOURCES = (
+    "cavity_2d_n250_box_lattice",                                                  # 4.1 axis-aligned
+    "cavity_2d_n250_rot30_walls", "cavity_2d_n250_rot30_walls_translated_x1of3",    # 4.1, 4.2 uniform lid
+    "cavity_2d_n250_rot30_walls_smooth_lid", "cavity_2d_n500_rot30_walls_smooth_lid",  # 4.3, timing
+    "hydrostatic_2d_hexagon", "hydrostatic_2d_triangle", "hydrostatic_2d_circle", "hydrostatic_2d_box_cylinder",
+    "taylor_couette_2d_r10", "taylor_couette_2d_r20",
+    "cavity3d_n50_rot30_walls", "cavity3d_n70_rot30_walls", "cavity3d_n100_rot30_walls",
+    "taylor_couette_3d")
+
+
+def layered_variant(source: str, corner: str, force: bool) -> str:
+    """cases/general_geometry/<source>_layered_<corner>: <source> (a lattice-wall case of phase 1) with wall_layout
+    layered, layer_corner <corner>, fluid_fill flush, fluid_relax on, a comment line, a case-local material library
+    pointed at the source's."""
+    name = f"{source}_layered_{corner}"
+    directory = CASE_ROOT / name
+    if (directory / "case.yaml").exists() and not force:
+        return name
+    text = without_round9((CASE_ROOT / source / "case.yaml").read_text(encoding="utf-8"))
+    if any(f"        {key}:" in text for key, _ in ROUND9_OLD_DEFAULTS) or "wall_lattice" in text:
+        raise ValueError(f"{source}: writes wall_layout / fluid_fill / fluid_relax / wall_lattice")
+    lines = text.split("\n")
+    extent = [index for index, line in enumerate(lines) if line.startswith("        extent: ")]
+    if len(extent) != 1:
+        raise ValueError(f"{source}: expected one extent line")
+    lines[extent[0] + 1:extent[0] + 1] = ["        wall_layout: layered", f"        layer_corner: {corner}",
+                                          "        fluid_fill: flush", "        fluid_relax: on"]
+    text = "\n".join(lines).replace("material_library: materials.yaml", f"material_library: ../{source}/materials.yaml")
+    text = text.replace("schema_version: 2\n\n", "schema_version: 2\n\n# PHASE 2 ROUND 1 (claude/general_geometry_phase2_"
+                        f"report.md, 第一轮): {source} with the layered walls ({corner} corners), flush, the\n# fluid "
+                        "relaxation (experiment/v7/utils/wall_layers_v7.py).\n", 1)
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / "case.yaml").write_text(text, encoding="utf-8", newline="\n")
+    print(f"[general_geometry_cases] wrote {(directory / 'case.yaml').relative_to(REPOSITORY_ROOT)}")
+    return name
+
+
+FREE_SURFACE_WALLS = {
+    "simple": ("wall_boundary simple", "  wall_boundary: simple\n"),
+    "crossing": ("wall_boundary crossing, the box written the old way (numerics.wall_crossing.box)",
+                 "  wall_boundary: crossing\n  volume_constraint:\n    enabled: false\n  wall_crossing:\n"
+                 "    continuity: extrapolate\n    box: {lower: [-0.502, -0.502], upper: [0.502, 0.502]}\n"),
+    "half_spaces": ("wall_boundary crossing, the box as four half-spaces (the general path; these particles are the "
+                    "lattice fill's\n# with lattice walls and standoff, cavity_2d_n250_box_lattice)", None),
+}
+
+
+def write_free_surface_cases(force: bool) -> None:
+    """Phase 2 round 1, 4.4: cases/general_geometry/free_surface_box_<walls>: the closed 250^2 box filled to y = 0."""
+    source = REPOSITORY_ROOT / "cases" / "lid_driven_cavity_2d_n250" / "domain.obj"
+    half = [line for line in source.read_text(encoding="utf-8").splitlines()
+            if line.startswith("v ") and float(line.split()[2]) < 0.0]
+    for walls, (what, numerics_tail) in FREE_SURFACE_WALLS.items():
+        name = f"free_surface_box_{walls}"
+        directory = CASE_ROOT / name
+        obj = directory / "domain_half.obj"
+        if (directory / "case.yaml").exists() and obj.exists() and not force:
+            continue
+        directory.mkdir(parents=True, exist_ok=True)
+        obj.write_text(f"# {len(half)} particles: the fluid of cases/lid_driven_cavity_2d_n250 with y < 0\n"
+                       + "\n".join(half) + "\n", encoding="utf-8", newline="\n")
+        numerics = NUMERICS_2D.replace("  wall_boundary: crossing\n  volume_constraint:\n    enabled: true\n", "")
+        if numerics_tail is None:
+            numerics += "  wall_boundary: crossing\n  volume_constraint:\n    enabled: false\n"
+            geometry = geometry_text(box_primitives(HALF_WIDTH_2D, 2, np.eye(3), lid_body=0, lid_material=None),
+                                     [{"name": "fixed"}], 2)
+        else:
+            numerics += numerics_tail
+            geometry = ""
+        write(name, case_text(
+            "PHASE 2 ROUND 1 (claude/general_geometry_phase2_report.md 第一轮, 4.4): the free-surface classification. "
+            "The closed\n250^2 box [-0.502, 0.502]^2 (the cavity's OBJ walls, the lid at rest) filled to y = 0 (the "
+            "cavity's fluid rows\nwith y < 0: domain_half.obj, written by general_geometry_cases.py), gravity -y (|g| = "
+            f"10), dx 0.004, h = 0.02, c0 = 100,\nthe volume constraint off; walls: {what}.",
+            2, 0.02, 0.002, 100.0, (0.0, -10.0, 0.0), geometry, "../../../materials/standard.yaml",
+            particles=("  particles:\n    - {file: domain_half.obj, material: stick_water}\n"
+                       "    - {file: ../../lid_driven_cavity_2d_n250/wall.obj,     material: stick_wall}\n"
+                       "    - {file: ../../lid_driven_cavity_2d_n250/wall_top.obj, material: stick_wall}\n"),
+            frame="../../lid_driven_cavity_2d_n250/frame.obj", pool_size="85760", numerics=numerics), True)
+
+
+def write_phase2_round1(force: bool) -> None:
+    for source in PHASE2_ROUND1_SOURCES:
+        for corner in ("sharp", "round"):
+            layered_variant(source, corner, force)
+    write_free_surface_cases(force)
 
 
 if __name__ == "__main__":

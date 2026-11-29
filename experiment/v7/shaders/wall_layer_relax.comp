@@ -1,0 +1,78 @@
+#version 460
+
+// ============================================================================
+// wall_layer_relax.comp - general geometry phase 2, round 1 (claude/general_geometry_phase2_report.md 第一轮): the pair
+// repulsion of the layered walls' relaxation (lattice_fill.wall_layout layered), before the run starts
+// (experiment/v7/utils/wall_layers_v7.py drives it; host-side generation, no solver buffer). Standalone: it includes
+// nothing of the solver and no solver module changes.
+//
+// For every self particle i (a wall particle; the list `self_index`), over every wall particle j within the cutoff
+// r_c, every wall particle (sorted by cell; `particles` = (x, y, z, layer k); DIAGNOSTIC SAME_LAYER_ONLY = 1: one layer):
+//     f_i = Σ_j (1 - r_ij / r_c)^2 (r_i - r_j) / r_ij
+// Output: (f_i, number of neighbours within r_c) per self particle. The host scales (gain dx), clamps, projects each
+// particle back onto its own layer and moves.
+// ============================================================================
+
+layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
+
+layout(constant_id = 0) const uint  DIMENSION      = 2u;
+layout(constant_id = 1) const float CUTOFF         = 0.006;
+layout(constant_id = 2) const uint  GRID_X         = 1u;
+layout(constant_id = 3) const uint  GRID_Y         = 1u;
+layout(constant_id = 4) const uint  GRID_Z         = 1u;
+layout(constant_id = 5) const float CELL_SIZE      = 0.01;
+layout(constant_id = 6) const float GRID_ORIGIN_X  = 0.0;
+layout(constant_id = 7) const float GRID_ORIGIN_Y  = 0.0;
+layout(constant_id = 8) const float GRID_ORIGIN_Z  = 0.0;
+layout(constant_id = 9) const uint  SAME_LAYER_ONLY = 0u;   // DIAGNOSTIC 1: only pairs of one layer (particles[].w)
+
+layout(std430, set = 0, binding = 0) readonly buffer Particles   { vec4 particles[]; };     // sorted by cell
+layout(std430, set = 0, binding = 1) readonly buffer CellStart   { uint cell_start[]; };    // cells + 1
+layout(std430, set = 0, binding = 2) readonly buffer SelfIndex   { uint self_index[]; };
+layout(std430, set = 0, binding = 3) writeonly buffer Result     { vec4 result[]; };
+layout(std430, set = 0, binding = 4) readonly buffer Parameters  { uint self_count; };
+
+ivec3 cell_of(vec3 position) {
+    vec3 relative = (position - vec3(GRID_ORIGIN_X, GRID_ORIGIN_Y, GRID_ORIGIN_Z)) / CELL_SIZE;
+    ivec3 cell = ivec3(floor(relative));
+    cell = clamp(cell, ivec3(0), ivec3(int(GRID_X) - 1, int(GRID_Y) - 1, int(GRID_Z) - 1));
+    if (DIMENSION == 2u) cell.z = 0;
+    return cell;
+}
+
+uint cell_id_of(ivec3 cell) {
+    return (uint(cell.x) * GRID_Y + uint(cell.y)) * GRID_Z + uint(cell.z);
+}
+
+void main() {
+    uint thread_id = gl_GlobalInvocationID.x;
+    if (thread_id >= self_count) return;
+    uint self_slot = self_index[thread_id];
+    vec3 self_position = particles[self_slot].xyz;
+    float self_layer = particles[self_slot].w;
+    ivec3 self_cell = cell_of(self_position);
+    int z_range = (DIMENSION == 2u) ? 0 : 1;
+    vec3 push = vec3(0.0);
+    float neighbours = 0.0;
+    for (int delta_x = -1; delta_x <= 1; delta_x++) {
+        for (int delta_y = -1; delta_y <= 1; delta_y++) {
+            for (int delta_z = -z_range; delta_z <= z_range; delta_z++) {
+                ivec3 cell = self_cell + ivec3(delta_x, delta_y, delta_z);
+                if (any(lessThan(cell, ivec3(0))) || cell.x >= int(GRID_X) || cell.y >= int(GRID_Y)
+                        || cell.z >= int(GRID_Z)) continue;
+                uint cell_id = cell_id_of(cell);
+                for (uint slot = cell_start[cell_id]; slot < cell_start[cell_id + 1u]; slot++) {
+                    if (slot == self_slot) continue;
+                    if (SAME_LAYER_ONLY == 1u && particles[slot].w != self_layer) continue;
+                    vec3 relative_position = self_position - particles[slot].xyz;
+                    float distance = length(relative_position);
+                    if (distance >= CUTOFF || distance <= 0.0) continue;
+                    float closeness = 1.0 - distance / CUTOFF;
+                    push += (closeness * closeness / distance) * relative_position;
+                    neighbours += 1.0;
+                }
+            }
+        }
+    }
+    result[thread_id] = vec4(push, neighbours);
+}

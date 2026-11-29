@@ -691,9 +691,12 @@ def load_case_v7(case_yaml_path: str | pathlib.Path) -> CaseV7:
                 # round 8 (claude/general_geometry_report.md 第八轮): relax the flush fluid (positions only, the walls
                 # fixed, the solver's PST on the GPU), then start it at rho0 with the case's velocities; the target
                 # stays sum m / rho0. Before any partition, so a chain of slabs gets the relaxed particles.
-                from experiment.v7.utils.fluid_relax_v7 import relax
+                from experiment.v7.utils.fluid_relax_v7 import relax, relax_fast
                 wall_volume = materials[material_name_to_group[lattice_fill.wall_material]].volume
-                relaxed = relax(wall_geometry, filled.fluid_positions, filled.wall_positions,
+                # phase 2, round 1: the layered walls use the fast engine (the same relaxation, less host work);
+                # every earlier case keeps relax, bit for bit
+                engine = relax_fast if lattice_fill.wall_layout == "layered" else relax
+                relaxed = engine(wall_geometry, filled.fluid_positions, filled.wall_positions,
                                 materials[fluid_group].volume, wall_volume, h, fill_spacing, dimension, cfl,
                                 numerics.pst_main_shift_coefficient, numerics.pst_anti_shift_coefficient,
                                 numerics.regularization_xi, numerics.regularization_determinant_threshold,
@@ -728,7 +731,16 @@ def load_case_v7(case_yaml_path: str | pathlib.Path) -> CaseV7:
                   f"{fitted.removed_duplicate:,} closer than dx / 2 to an accepted wall{deviation}"
                   + (f"; hole fill: {fitted.restored:,} put back" if fitted.hole_fill else "; hole fill off"),
                   flush=True)
+        if filled.layered is not None:
+            layered = filled.layered
+            print(f"  - wall_layout layered ({layered.corner}): {layered.layer_count} layers, {layered.seeds:,} seeds, "
+                  f"{layered.removed_duplicate:,} closer than 0.25 dx dropped, {layered.positions.shape[0]:,} walls; "
+                  f"relaxation {'converged' if layered.converged else 'stopped'} after {layered.iterations} iterations "
+                  f"(step rms {layered.step_rms_history[-1] if layered.step_rms_history else 0.0:.3e} dx, largest "
+                  f"displacement {layered.displacement_maximum:.3f} dx), {layered.seconds_seed + layered.seconds_relax:.1f} s "
+                  f"(projections {layered.seconds_projection:.1f} s)", flush=True)
         LAST_LATTICE_FILL["fitted"] = filled.fitted
+        LAST_LATTICE_FILL["layered"] = filled.layered
         print(f"  - lattice fill (spacing {fill_spacing:g}, rotation {lattice_fill.rotation_degrees:g} deg about "
               f"{list(lattice_fill.origin[:dimension])}): {filled.fluid_positions.shape[0]:,} fluid, "
               f"{filled.wall_positions.shape[0]:,} wall candidates, {filled.empty_count:,} lattice points left empty "
