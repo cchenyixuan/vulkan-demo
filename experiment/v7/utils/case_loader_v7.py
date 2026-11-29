@@ -735,9 +735,30 @@ def load_case_v7(case_yaml_path: str | pathlib.Path) -> CaseV7:
                   flush=True)
         if filled.layered is not None:
             layered = filled.layered
-            print(f"  - wall_layout layered ({layered.corner}): {layered.layer_count} layers, {layered.seeds:,} seeds, "
+            if layered.seeding == "structured":
+                # phase 2 round 4: no seeds, no relaxation
+                structure = layered.structure
+                print(f"  - wall_layout layered ({layered.corner}), layer_seeding structured: {layered.layer_count} "
+                      f"layers, {len(structure.get('faces', []))} faces, {len(structure.get('vertices', []))} corners"
+                      + ("" if not structure.get("corner_degrees") else " (arcs of " + ", ".join(
+                          f"{value:.1f}" for value in sorted(set(round(value, 1) for value in
+                                                                 structure["corner_degrees"]))) + " degrees)")
+                      + f", {layered.positions.shape[0]:,} walls (no seeding, no relaxation), "
+                      f"{layered.seconds_seed:.2f} s", flush=True)
+            elif layered.seeding == "poisson":
+                print(f"  - wall_layout layered ({layered.corner}), layer_seeding poisson: {layered.layer_count} layers, "
+                      f"{layered.seeds:,} candidates, {layered.removed_duplicate:,} not picked (r_min "
+                      f"{layered.minimum_distance:g} dx), {layered.positions.shape[0]:,} walls; relaxation "
+                      f"({'per layer' if layered.relaxation == 'per_layer' else 'every pair'}) "
+                      f"{'converged' if layered.converged else 'stopped'} after {layered.iterations} iterations "
+                      f"(step rms {layered.step_rms_history[-1] if layered.step_rms_history else 0.0:.3e} dx, largest "
+                      f"displacement {layered.displacement_maximum:.3f} dx), {layered.seconds_seed + layered.seconds_relax:.1f} s "
+                      f"(projections {layered.seconds_projection:.1f} s)", flush=True)
+            else:
+                print(f"  - wall_layout layered ({layered.corner}): {layered.layer_count} layers, {layered.seeds:,} seeds, "
                   f"{layered.removed_duplicate:,} closer than 0.25 dx dropped, {layered.positions.shape[0]:,} walls; "
-                  f"relaxation {'converged' if layered.converged else 'stopped'} after {layered.iterations} iterations "
+                  f"relaxation {'' if layered.relaxation == 'joint' else '(per layer) '}"
+                  f"{'converged' if layered.converged else 'stopped'} after {layered.iterations} iterations "
                   f"(step rms {layered.step_rms_history[-1] if layered.step_rms_history else 0.0:.3e} dx, largest "
                   f"displacement {layered.displacement_maximum:.3f} dx), {layered.seconds_seed + layered.seconds_relax:.1f} s "
                   f"(projections {layered.seconds_projection:.1f} s)", flush=True)

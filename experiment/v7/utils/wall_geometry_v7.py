@@ -200,8 +200,13 @@ class LatticeFill:
     # phase 2, round 3 (第三轮): with wall_layout layered, how the layers are seeded: "lattice" (rounds 1-2: the fill
     # lattice's points by depth) or "poisson" (a jittered half-spacing lattice, picked layer by layer at a minimum
     # distance; wall_layers_v7.poisson_seeds). The value used when unwritten: LatticeFill.layer_seeding here (the
-    # parse's), the default rule may set it (resolve_lattice_fill_defaults)
+    # parse's), the default rule may set it (resolve_lattice_fill_defaults). Phase 2, round 4 (第四轮): "structured"
+    # (2-D, round corners: equal spacing face by face, the corners' arcs in pieces of their own; no seeding, no
+    # relaxation; wall_layers_v7.structured_layers)
     layer_seeding: str = "lattice"
+    # phase 2, round 4 (第四轮): with wall_layout layered, the relaxation's pairs: "joint" (every pair, rounds 1-3) or
+    # "per_layer" (the pairs of one layer only: every layer relaxes on its own). Not with layer_seeding structured
+    layer_relaxation: str = "joint"
 
     @property
     def separate_wall_lattice(self) -> bool:
@@ -264,7 +269,7 @@ FLUID_RELAXES = ("off", "on")
 LATTICE_FILL_KEYS = frozenset({"fluid_material", "wall_material", "spacing", "origin", "rotation_degrees",
                                "rotation_axis", "extent", "fluid_threshold", "boundary_points", "wall_lattice",
                                "wall_layout", "hole_fill", "fluid_fill", "tie_tolerance", "fluid_relax",
-                               "layer_corner", "layer_count_correction", "layer_seeding"})
+                               "layer_corner", "layer_count_correction", "layer_seeding", "layer_relaxation"})
 # round 9: the keys the default rule gives when the case does not write them (resolve_lattice_fill_defaults)
 DEFAULT_RULE_KEYS = ("wall_layout", "hole_fill", "fluid_fill", "fluid_relax")
 
@@ -284,6 +289,16 @@ def check_lattice_fill_combination(fill: LatticeFill, decided) -> None:
         raise ValueError("lattice_fill.layer_count_correction: only with wall_layout layered")
     if "layer_seeding" in fill.written and layout_known and fill.wall_layout != "layered":
         raise ValueError("lattice_fill.layer_seeding: only with wall_layout layered")
+    if "layer_relaxation" in fill.written and layout_known and fill.wall_layout != "layered":
+        raise ValueError("lattice_fill.layer_relaxation: only with wall_layout layered")
+    if fill.layer_seeding == "structured" and (not layout_known or fill.wall_layout == "layered"):
+        # phase 2 round 4: the structured layout is neither relaxed nor corrected, and its corners are arcs
+        if fill.layer_corner != "round":
+            raise ValueError("lattice_fill.layer_seeding structured: needs layer_corner round (its corners are arcs)")
+        if fill.layer_count_correction == "on":
+            raise ValueError("lattice_fill.layer_seeding structured: no layer_count_correction (the counts are set)")
+        if "layer_relaxation" in fill.written:
+            raise ValueError("lattice_fill.layer_seeding structured: no layer_relaxation (the layout is not relaxed)")
     if layout_known and fill.wall_layout in ("fitted", "layered") and fill.separate_wall_lattice:
         raise ValueError("lattice_fill: wall_layout fitted and the DIAGNOSTIC wall_lattice both lay out the walls; "
                          "give one of them")
@@ -460,8 +475,14 @@ def parse_wall_geometry(mapping: dict, dimension: int) -> WallGeometry:
             layer_count_correction=({True: "on", False: "off"}[fill["layer_count_correction"]]
                                     if isinstance(fill.get("layer_count_correction"), bool)
                                     else str(fill.get("layer_count_correction", "off"))),
-            layer_seeding=str(fill.get("layer_seeding", "lattice")))
-        from experiment.v7.utils.wall_layers_v7 import LAYER_CORNERS, LAYER_SEEDINGS
+            layer_seeding=str(fill.get("layer_seeding", "lattice")),
+            layer_relaxation=str(fill.get("layer_relaxation", "joint")))
+        from experiment.v7.utils.wall_layers_v7 import LAYER_CORNERS, LAYER_RELAXATIONS, LAYER_SEEDINGS
+        if lattice.layer_relaxation not in LAYER_RELAXATIONS:
+            raise ValueError(f"lattice_fill.layer_relaxation: {lattice.layer_relaxation!r}, expected one of "
+                             f"{', '.join(LAYER_RELAXATIONS)}")
+        if lattice.layer_seeding == "structured" and dimension != 2:
+            raise ValueError("lattice_fill.layer_seeding structured: 2-D only")
         if lattice.layer_corner not in LAYER_CORNERS:
             raise ValueError(f"lattice_fill.layer_corner: {lattice.layer_corner!r}, expected one of "
                              f"{', '.join(LAYER_CORNERS)}")
@@ -973,7 +994,7 @@ def lattice_fill(geometry: WallGeometry, spacing: float, support: float, lower, 
         region = AnalyticRegion(geometry, lower, upper, support, spacing)
         walls = layered_walls(region, points, sigma, fill.layer_corner, log=LAYERED_LOG,
                               count_correction=fill.layer_count_correction == "on", seeding=fill.layer_seeding,
-                              rotation=rotation)
+                              rotation=rotation, relaxation=fill.layer_relaxation)
         empty = ~fluid & (sigma >= -tolerance)
         return FilledLattice(fluid_positions=points[fluid], wall_positions=walls.positions,
                              empty_count=int(empty.sum()), empty_positions=points[empty], spacing=float(spacing),
@@ -1782,7 +1803,8 @@ def resolve_lattice_fill_defaults(geometry: WallGeometry, spacing: float, suppor
             values[key], sources[key] = getattr(fill, key), "case"
     if "wall_layout" not in written:
         pulling = [key for key in ("hole_fill", "tie_tolerance") if key in written]
-        layered_keys = [key for key in ("layer_corner", "layer_count_correction", "layer_seeding") if key in written]
+        layered_keys = [key for key in ("layer_corner", "layer_count_correction", "layer_seeding", "layer_relaxation")
+                        if key in written]
         if layered_keys:
             values["wall_layout"], sources["wall_layout"] = "layered", f"implied by {layered_keys[0]}"
         elif pulling:

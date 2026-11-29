@@ -43,6 +43,21 @@ The generation (layered_walls):
      closer than r_min = POISSON_MINIMUM_DISTANCE[d] dx to an accepted one of its layer is skipped, else accepted (the
      sequential rule, computed as the lexicographically first maximal independent set: _greedy_pick). Steps 3-4 as
      before.
+  3'. phase 2, round 4 (lattice_fill.layer_relaxation per_layer): the relaxation of step 3 with the pairs of one layer
+     only (the shader's DIAGNOSTIC same-layer switch, spec constant 9, made an option): every layer relaxes on its own,
+     the layers do not push each other (two points of different layers are at least dx apart: the distance to Omega
+     is 1-Lipschitz). The default joint is step 3 as it was.
+  1''. phase 2, round 4 (lattice_fill.layer_seeding structured, 2-D, round corners; instead of steps 1-3: no seeding,
+     no relaxation; structured_layers): the boundary of Omega split into faces (a line between two vertices, an arc of
+     a circle between two vertices, a whole circle) at the vertices (two primitives' curves meeting on the boundary).
+     Layer k of a line face: N = round(L_f / dx) cells of s = L_f / N, a point at every cell's middle, d_k behind the
+     face (the same N and the same places in every layer: rows along the normal, as the fitted walls); of an arc face:
+     N_k = round(arc length_k / dx) cells of its own arc at radius R +- d_k; a whole circle: the fitted walls' ring
+     (round(2 pi R_k / dx) points at the angles 2 pi j / N from 0, bit for bit). At every vertex and layer the corner
+     piece = the last cell of the incoming face + the arc of radius d_k about the vertex (the angle theta = pi - the
+     fluid angle) + the first cell of the outgoing face: N_c = round(L_c / dx) points at the middles of N_c equal cells
+     along it replace the two faces' end points (theta = 0 gives them back). Depends on the geometry only: a translated
+     geometry gives the translated walls.
   3b. phase 2, round 2 (lattice_fill.layer_count_correction on, 2-D only; between 3 and 4): every layer's points split
      into loops (linked within LAYER_LOOP_LINK dx), each loop ordered by angle about its mean point; a loop whose
      largest spacing in that order is over LAYER_LOOP_GAP_LIMIT dx is not a closed loop and is left as it is; a loop
@@ -75,7 +90,9 @@ LAYER_ROUND_TOLERANCE = 1.0e-6       # dx
 LAYER_ROUND_ITERATIONS = 3
 SEED_BAND_SUPPORTS = 3.0             # seeds are looked for within this x h of the wall (true distance)
 # phase 2, round 3 (第三轮): lattice_fill.layer_seeding poisson (see poisson_seeds)
-LAYER_SEEDINGS = ("lattice", "poisson")
+LAYER_SEEDINGS = ("lattice", "poisson", "structured")   # structured: phase 2, round 4 (第四轮), 2-D
+LAYER_RELAXATIONS = ("joint", "per_layer")               # phase 2, round 4: every pair / the pairs of one layer
+STRUCTURED_TOLERANCE = 1.0e-7        # x L: vertices this close are one; "on the boundary" for the faces' tests
 POISSON_CANDIDATE_SPACING = 0.5      # dx: the candidates' lattice = the fill lattice halved
 POISSON_JITTER = 1.0                 # x the candidate spacing: each candidate moved uniformly within its own cell
 POISSON_SEED = 20261129              # the fixed seed of the jitter and of the order
@@ -370,6 +387,11 @@ class LayeredWalls:
     # candidates skipped by the r_min pick
     seeding: str = "lattice"
     minimum_distance: float = 0.0         # dx (poisson)
+    # phase 2 round 4: the relaxation's pairs (joint: every pair; per_layer: one layer's); with structured: pieces[i] =
+    # the face of wall i (>= 0) or -(vertex + 1) for a corner piece, structure = the faces and vertices found
+    relaxation: str = "joint"
+    pieces: object = None
+    structure: dict = field(default_factory=dict)
 
 
 def layer_depths(spacing: float, support: float) -> np.ndarray:
@@ -455,24 +477,291 @@ def poisson_seeds(region: AnalyticRegion, lattice: np.ndarray, sigma: np.ndarray
     return projected[accepted][order], layer[accepted][order], int(projected.shape[0])
 
 
+# ------------------------------------------------------------------------------------------------ structured (2-D)
+@dataclass
+class _Face:
+    """One face of the boundary of Omega (2-D), traversed with the fluid on its left (counter-clockwise about Omega).
+    line: from vertex start to vertex end along tangent; outward = the unit normal into the solid (-grad sigma).
+    arc: a circle's arc from start_angle by sweep (signed, + counter-clockwise); circle: the whole circle (no vertex).
+    radial_sign: +1 when the layers lie outside the circle (the fluid inside it), -1 inside (a solid bump)."""
+    primitive: int
+    kind: str
+    start_vertex: int = -1
+    end_vertex: int = -1
+    origin: np.ndarray = None
+    tangent: np.ndarray = None
+    outward: np.ndarray = None
+    length: float = 0.0
+    radius: float = 0.0
+    start_angle: float = 0.0
+    sweep: float = 0.0
+    radial_sign: float = 1.0
+
+    def outward_at(self, point: np.ndarray) -> np.ndarray:
+        """The unit normal into the solid at a point of the face."""
+        if self.kind == "line":
+            return self.outward
+        radial = np.asarray(point, dtype=np.float64) - self.origin
+        radial[2] = 0.0
+        return self.radial_sign * radial / np.linalg.norm(radial)
+
+    def cells(self, depth: float, spacing: float) -> tuple:
+        """(count, the cell's length) of the face's layer at depth: a line's count is the same in every layer."""
+        from experiment.v7.utils.wall_geometry_v7 import _round_half_up
+        if self.kind == "line":
+            count = _round_half_up(self.length / spacing)
+            return count, self.length / max(count, 1)
+        radius = self.radius + self.radial_sign * depth
+        length = radius * abs(self.sweep)
+        count = _round_half_up(length / spacing)
+        return count, length / max(count, 1)
+
+
+def _closure(geometry, points: np.ndarray, tolerance: float) -> np.ndarray:
+    from experiment.v7.utils.wall_geometry_v7 import membership
+    return membership(geometry, np.atleast_2d(points)).min(axis=1) >= -tolerance
+
+
+def structured_boundary(region: AnalyticRegion) -> tuple:
+    """(faces, vertices) of the boundary of Omega (2-D, analytic primitives): vertices = the points where two
+    primitives' curves meet in the closure of Omega (merged within STRUCTURED_TOLERANCE L); faces = the parts of every
+    curve between its vertices that lie on the boundary (their middles in the closure), a whole circle without a
+    vertex. A boundary that is not closed (a line with a ray on the boundary) or a vertex that is not the end of one
+    face and the start of one other is refused."""
+    import itertools
+    from experiment.v7.utils.wall_geometry_v7 import (PRIMITIVE_CYLINDER, PRIMITIVE_HALF_SPACE,
+                                                      _two_dimensional_pair_points)
+    geometry = region.geometry
+    if geometry.dimension != 2:
+        raise ValueError("lattice_fill.layer_seeding structured: 2-D only")
+    primitives = geometry.primitives
+    tolerance = STRUCTURED_TOLERANCE * region.scale
+    vertices, members = [], []
+    for first, second in itertools.combinations(range(len(primitives)), 2):
+        for point in _two_dimensional_pair_points(primitives[first], primitives[second]):
+            if not _closure(geometry, point, tolerance)[0]:
+                continue
+            for index, vertex in enumerate(vertices):
+                if np.linalg.norm(vertex - point) <= tolerance:
+                    members[index] |= {first, second}
+                    break
+            else:
+                vertices.append(np.asarray(point, dtype=np.float64))
+                members.append({first, second})
+    faces = []
+    for index, primitive in enumerate(primitives):
+        on_curve = [vertex_index for vertex_index, names in enumerate(members) if index in names]
+        point = np.asarray(primitive.point, dtype=np.float64)
+        if primitive.kind == PRIMITIVE_HALF_SPACE:
+            normal = np.asarray(primitive.direction, dtype=np.float64)
+            tangent = np.array([normal[1], -normal[0], 0.0])
+            along = sorted(((float((vertices[vertex] - point) @ tangent), vertex) for vertex in on_curve))
+            far = 2.0 * region.scale
+            if not along:
+                if _closure(geometry, point, tolerance)[0]:
+                    raise ValueError(f"lattice_fill.layer_seeding structured: the line {primitive.name or index} is on "
+                                     "the boundary without a vertex (an open boundary)")
+                continue
+            for end in (along[0][0] - far, along[-1][0] + far):
+                if _closure(geometry, point + end * tangent, tolerance)[0]:
+                    raise ValueError(f"lattice_fill.layer_seeding structured: the line {primitive.name or index} "
+                                     "reaches the boundary beyond its last vertex (an open boundary)")
+            for (start_s, start), (end_s, end) in zip(along[:-1], along[1:]):
+                if end_s - start_s <= tolerance:
+                    continue
+                if _closure(geometry, point + 0.5 * (start_s + end_s) * tangent, tolerance)[0]:
+                    faces.append(_Face(primitive=index, kind="line", start_vertex=start, end_vertex=end,
+                                       origin=vertices[start].copy(), tangent=tangent, outward=-normal,
+                                       length=float(np.linalg.norm(vertices[end] - vertices[start]))))
+            continue
+        if primitive.kind != PRIMITIVE_CYLINDER:
+            raise ValueError("lattice_fill.layer_seeding structured: half-spaces and circles only")
+        sign = -1.0 if primitive.fluid_outside else 1.0
+        radius = float(primitive.radius)
+
+        def on_circle(angle: float) -> np.ndarray:
+            return point + radius * np.array([math.cos(angle), math.sin(angle), 0.0])
+
+        if not on_curve:
+            inside = [_closure(geometry, on_circle(2.0 * math.pi * slot / 8.0), tolerance)[0] for slot in range(8)]
+            if all(inside):
+                faces.append(_Face(primitive=index, kind="circle", origin=point.copy(), radius=radius,
+                                   sweep=2.0 * math.pi * sign, radial_sign=sign))
+            elif any(inside):
+                raise ValueError(f"lattice_fill.layer_seeding structured: the circle {primitive.name or index} is "
+                                 "partly on the boundary without a vertex")
+            continue
+        if len(on_curve) < 2:
+            raise ValueError(f"lattice_fill.layer_seeding structured: the circle {primitive.name or index} touches the "
+                             "boundary at one vertex only")
+        angles = sorted((math.atan2(vertices[vertex][1] - point[1], vertices[vertex][0] - point[0]), vertex)
+                        for vertex in on_curve)
+        for slot, (angle, vertex) in enumerate(angles):
+            next_angle, next_vertex = angles[(slot + 1) % len(angles)]
+            extent = (next_angle - angle) % (2.0 * math.pi)
+            if extent * radius <= tolerance:
+                continue
+            if not _closure(geometry, on_circle(angle + 0.5 * extent), tolerance)[0]:
+                continue
+            if sign > 0.0:     # the fluid inside: counter-clockwise
+                faces.append(_Face(primitive=index, kind="arc", start_vertex=vertex, end_vertex=next_vertex,
+                                   origin=point.copy(), radius=radius, start_angle=angle, sweep=extent,
+                                   radial_sign=sign))
+            else:
+                faces.append(_Face(primitive=index, kind="arc", start_vertex=next_vertex, end_vertex=vertex,
+                                   origin=point.copy(), radius=radius, start_angle=next_angle, sweep=-extent,
+                                   radial_sign=sign))
+    for vertex in range(len(vertices)):
+        incoming = [face for face in faces if face.end_vertex == vertex]
+        outgoing = [face for face in faces if face.start_vertex == vertex]
+        if len(incoming) != 1 or len(outgoing) != 1:
+            raise ValueError(f"lattice_fill.layer_seeding structured: the vertex {_text(vertices[vertex])} ends "
+                             f"{len(incoming)} faces and starts {len(outgoing)} (expected one and one)")
+    return faces, vertices
+
+
+def _text(point) -> str:
+    return "[" + ", ".join(f"{float(value):.6g}" for value in np.asarray(point)[:2]) + "]"
+
+
+def _along(pieces: list, positions: np.ndarray) -> np.ndarray:
+    """The points at the arc lengths positions along a path of pieces: ("line", start, direction, length) or ("arc",
+    centre, radius, start angle, signed sweep)."""
+    out = np.zeros((positions.size, 3))
+    offset = 0.0
+    lengths = [piece[3] if piece[0] == "line" else piece[2] * abs(piece[4]) for piece in pieces]
+    for piece, length in zip(pieces, lengths):
+        last = piece is pieces[-1]
+        rows = np.flatnonzero((positions >= offset) & ((positions < offset + length) | last))
+        local = positions[rows] - offset
+        if piece[0] == "line":
+            out[rows] = piece[1] + local[:, None] * piece[2]
+        else:
+            angle = piece[3] + np.sign(piece[4]) * local / piece[2]
+            out[rows] = piece[1] + piece[2] * np.column_stack([np.cos(angle), np.sin(angle), np.zeros(rows.size)])
+        positions = np.where(np.isin(np.arange(positions.size), rows), -np.inf, positions)
+        offset += length
+    return out
+
+
+def _face_cell_piece(face: _Face, depth: float, count: int, which: str) -> tuple:
+    """The first or the last cell of a face's layer at depth, as a path piece."""
+    if face.kind == "line":
+        cell = face.length / count
+        start = face.origin + face.outward * depth + (0.0 if which == "first" else face.length - cell) * face.tangent
+        return ("line", start, face.tangent, cell)
+    radius = face.radius + face.radial_sign * depth
+    step = face.sweep / count
+    angle = face.start_angle + (0.0 if which == "first" else step * (count - 1))
+    return ("arc", face.origin, radius, angle, step)
+
+
+def structured_layers(region: AnalyticRegion, faces=None, vertices=None) -> tuple:
+    """Step 1'' of the module comment: (positions (W, 3), layers (W,), pieces (W,), structure) of every layer."""
+    from experiment.v7.utils.wall_geometry_v7 import _round_half_up
+    if faces is None:
+        faces, vertices = structured_boundary(region)
+    spacing = region.spacing
+    depths = layer_depths(spacing, region.support)
+    parts, layer_ids, piece_ids = [], [], []
+    corners = []
+    for vertex_index, vertex in enumerate(vertices):
+        incoming = next(index for index, face in enumerate(faces) if face.end_vertex == vertex_index)
+        outgoing = next(index for index, face in enumerate(faces) if face.start_vertex == vertex_index)
+        first, second = faces[incoming].outward_at(vertex), faces[outgoing].outward_at(vertex)
+        turn = float(first[0] * second[1] - first[1] * second[0])
+        theta = math.acos(min(1.0, max(-1.0, float(first @ second))))
+        if turn < -STRUCTURED_TOLERANCE:
+            raise ValueError(f"lattice_fill.layer_seeding structured: the vertex {_text(vertex)} is a reflex corner of "
+                             "the fluid (not supported)")
+        corners.append((vertex_index, incoming, outgoing, math.atan2(first[1], first[0]), theta))
+    for layer, depth in enumerate(depths):
+        counts = {}
+        for face_index, face in enumerate(faces):
+            if face.kind == "circle":
+                # the fitted walls' ring (wall_geometry_v7._cylinder_candidates, 2-D), the same arithmetic
+                radius = face.radius + face.radial_sign * depth
+                if radius < spacing:
+                    continue
+                count = _round_half_up(2.0 * math.pi * radius / spacing)
+                angles = 2.0 * math.pi * np.arange(count, dtype=np.float64) / count
+                first_axis, second_axis = np.array([1.0, 0.0, 0.0]), np.array([0.0, 1.0, 0.0])
+                ring = radius * (np.outer(np.cos(angles), first_axis) + np.outer(np.sin(angles), second_axis))
+                points = (face.origin + ring[None, :, :] + np.zeros(1)[:, None, None] * np.zeros(3)).reshape(-1, 3)
+                points[:, 2] = 0.0
+            else:
+                count, cell = face.cells(depth, spacing)
+                if count < 2:
+                    raise ValueError(f"lattice_fill.layer_seeding structured: a face of primitive {face.primitive} is "
+                                     f"{count} cell long in layer {layer} (two at least)")
+                middles = (np.arange(count, dtype=np.float64) + 0.5)
+                if face.kind == "line":
+                    points = (face.origin + face.outward * depth)[None, :] + (middles * cell)[:, None] * face.tangent
+                else:
+                    radius = face.radius + face.radial_sign * depth
+                    angle = face.start_angle + middles * (face.sweep / count)
+                    points = face.origin + radius * np.column_stack([np.cos(angle), np.sin(angle), np.zeros(count)])
+                # the end cells go to the corner pieces
+                points = points[1:-1]
+            counts[face_index] = count
+            parts.append(points)
+            piece_ids.append(np.full(points.shape[0], face_index, dtype=np.int64))
+        for vertex_index, incoming, outgoing, start_angle, theta in corners:
+            vertex = vertices[vertex_index]
+            path = [_face_cell_piece(faces[incoming], depth, counts[incoming], "last"),
+                    ("arc", vertex, depth, start_angle, theta),
+                    _face_cell_piece(faces[outgoing], depth, counts[outgoing], "first")]
+            length = sum(piece[3] if piece[0] == "line" else piece[2] * abs(piece[4]) for piece in path)
+            count = max(_round_half_up(length / spacing), 1)
+            points = _along(path, (np.arange(count, dtype=np.float64) + 0.5) * (length / count))
+            parts.append(points)
+            piece_ids.append(np.full(count, -(vertex_index + 1), dtype=np.int64))
+        layer_ids.append(np.full(sum(part.shape[0] for part in parts) - sum(ids.size for ids in layer_ids), layer,
+                                 dtype=np.int64))
+    positions = np.concatenate(parts) if parts else np.zeros((0, 3))
+    positions[:, 2] = 0.0
+    structure = {"faces": [{"primitive": face.primitive, "kind": face.kind, "start_vertex": face.start_vertex,
+                            "end_vertex": face.end_vertex,
+                            "length": face.length if face.kind == "line" else face.radius * abs(face.sweep)}
+                           for face in faces],
+                 "vertices": [[float(value) for value in vertex[:2]] for vertex in vertices],
+                 "corner_degrees": [math.degrees(theta) for _, _, _, _, theta in corners]}
+    return positions, np.concatenate(layer_ids), np.concatenate(piece_ids), structure
+
+
 def layered_walls(region: AnalyticRegion, lattice: np.ndarray, sigma: np.ndarray, corner: str,
                   max_iterations: int = LAYER_MAX_ITERATIONS, log=None, count_correction: bool = False,
-                  seeding: str = "lattice", rotation: np.ndarray | None = None) -> LayeredWalls:
+                  seeding: str = "lattice", rotation: np.ndarray | None = None,
+                  relaxation: str = "joint") -> LayeredWalls:
     """The layered walls from the fill's lattice points and their sigma (wall_geometry_v7.lattice_fill)."""
     from experiment.v7.utils.wall_geometry_v7 import _greedy_unique
     if corner not in LAYER_CORNERS:
         raise ValueError(f"lattice_fill.layer_corner: {corner!r}, expected one of {', '.join(LAYER_CORNERS)}")
     if seeding not in LAYER_SEEDINGS:
         raise ValueError(f"lattice_fill.layer_seeding: {seeding!r}, expected one of {', '.join(LAYER_SEEDINGS)}")
+    if relaxation not in LAYER_RELAXATIONS:
+        raise ValueError(f"lattice_fill.layer_relaxation: {relaxation!r}, expected one of {', '.join(LAYER_RELAXATIONS)}")
     started = time.perf_counter()
     spacing, support, dimension = region.spacing, region.support, region.dimension
     depths = layer_depths(spacing, support)
+    if seeding == "structured":
+        if corner != "round" or count_correction or relaxation != "joint":
+            raise ValueError("lattice_fill.layer_seeding structured: layer_corner round, no layer_count_correction, no "
+                             "layer_relaxation (the layout is not relaxed)")
+        positions, layers, pieces, structure = structured_layers(region)
+        order = np.argsort(layers, kind="stable")
+        record = LayeredWalls(positions=positions[order], layers=layers[order], corner=corner,
+                              layer_count=int(depths.size), seeds=int(positions.shape[0]), removed_duplicate=0,
+                              converged=True, seeding="structured", pieces=pieces[order], structure=structure)
+        record.seconds_seed = time.perf_counter() - started
+        return _finish_layers(region, record, depths, max_iterations, log, count_correction)
     if seeding == "poisson":
         positions, layers, candidates = poisson_seeds(region, lattice, sigma, np.eye(3) if rotation is None else rotation,
                                                       corner)
         record = LayeredWalls(positions=positions, layers=layers, corner=corner, layer_count=int(depths.size),
                               seeds=candidates, removed_duplicate=candidates - int(positions.shape[0]),
-                              seeding="poisson", minimum_distance=POISSON_MINIMUM_DISTANCE[dimension])
+                              seeding="poisson", minimum_distance=POISSON_MINIMUM_DISTANCE[dimension],
+                              relaxation=relaxation)
         record.seconds_seed = time.perf_counter() - started
         return _finish_layers(region, record, depths, max_iterations, log, count_correction)
     # the band: sigma is the true signed distance where min_k sigma_k > -h and min_k sigma_k elsewhere (lattice_fill);
@@ -490,7 +779,7 @@ def layered_walls(region: AnalyticRegion, lattice: np.ndarray, sigma: np.ndarray
     accepted = _greedy_unique(positions, LAYER_DEDUPE * spacing, dimension)
     record = LayeredWalls(positions=positions[accepted], layers=layer[accepted], corner=corner,
                           layer_count=int(depths.size), seeds=int(seeds.shape[0]),
-                          removed_duplicate=int((~accepted).sum()))
+                          removed_duplicate=int((~accepted).sum()), relaxation=relaxation)
     record.seconds_seed = time.perf_counter() - started
     record.seconds_projection = projection_seconds
     return _finish_layers(region, record, depths, max_iterations, log, count_correction)
@@ -498,9 +787,10 @@ def layered_walls(region: AnalyticRegion, lattice: np.ndarray, sigma: np.ndarray
 
 def _finish_layers(region: AnalyticRegion, record: LayeredWalls, depths: np.ndarray, max_iterations: int, log,
                    count_correction: bool) -> LayeredWalls:
-    """Steps 3, 3b and 4 of the module comment on the seeds in record."""
+    """Steps 3, 3b and 4 of the module comment on the seeds in record (structured: step 4 only)."""
     dimension, support = region.dimension, region.support
-    _relax_layers(region, record, depths, max_iterations, log)
+    if record.seeding != "structured":
+        _relax_layers(region, record, depths, max_iterations, log)
     if count_correction:
         if dimension != 2:
             raise ValueError("lattice_fill.layer_count_correction on: 2-D only")
@@ -517,6 +807,8 @@ def _finish_layers(region: AnalyticRegion, record: LayeredWalls, depths: np.ndar
     near = distance < support - region.tolerance
     record.removed_deep = int((~near).sum())
     record.positions, record.layers = record.positions[near], record.layers[near]
+    if record.pieces is not None:
+        record.pieces = record.pieces[near]
     return record
 
 
@@ -602,6 +894,9 @@ def _relax_layers(region: AnalyticRegion, record: LayeredWalls, depths: np.ndarr
     limit = LAYER_STEP_LIMIT * spacing
     count = positions.shape[0]
     engine = os.environ.get("V7_LAYER_RELAX_ENGINE", "gpu")
+    # phase 2 round 4: layer_relaxation per_layer = the pairs of one layer only (round 1's DIAGNOSTIC switch, which
+    # stays: V7_LAYER_SAME_ONLY=1 does the same to a joint relaxation)
+    same_only = 1 if record.relaxation == "per_layer" else int(os.environ.get("V7_LAYER_SAME_ONLY", "0"))
     state = {"since": None, "owner": None}
     timing = {"sort": 0.0, "forces": 0.0, "projection": 0.0}
     kernel = None
@@ -618,7 +913,7 @@ def _relax_layers(region: AnalyticRegion, record: LayeredWalls, depths: np.ndarr
         cells = int(grid.prod())
         constants = [(0, "u", dimension), (1, "f", cutoff), (2, "u", int(grid[0])), (3, "u", int(grid[1])),
                      (4, "u", int(grid[2])), (5, "f", cell_size), (6, "f", float(lower[0])), (7, "f", float(lower[1])),
-                     (8, "f", float(lower[2])), (9, "u", int(os.environ.get("V7_LAYER_SAME_ONLY", "0")))]   # DIAGNOSTIC: 1 = pairs of one layer only
+                     (8, "f", float(lower[2])), (9, "u", same_only)]   # 1 = the pairs of one layer only
         kernel = RelaxKernel(int(os.environ.get("V7_FLUID_RELAX_DEVICE", "0")), count, cells, count, constants,
                              shader_name="wall_layer_relax.comp.spv")
 
@@ -644,6 +939,9 @@ def _relax_layers(region: AnalyticRegion, record: LayeredWalls, depths: np.ndarr
         else:
             from scipy.spatial import cKDTree
             state["pairs"] = cKDTree(positions[:, :dimension]).query_pairs(cutoff + skin, output_type="ndarray")
+            if same_only:
+                pairs = state["pairs"]
+                state["pairs"] = pairs[record.layers[pairs[:, 0]] == record.layers[pairs[:, 1]]]
         state["since"] = np.zeros_like(positions)
         state["owner"] = region.layer_plan(positions, layer_depth, corner)
         record.pair_builds += 1

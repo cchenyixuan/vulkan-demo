@@ -358,6 +358,7 @@ def main() -> int:
     write_phase2_round1(force)
     write_phase2_round2(force)
     write_phase2_round3(force)
+    write_phase2_round4(force)
     return 0
 
 
@@ -1242,8 +1243,8 @@ def write_phase2_round1(force: bool) -> None:
 # ------------------------------------------------------------------------------------------------ phase 2, round 2
 # claude/general_geometry_phase2_report.md 第二轮: the 2 x 2 control of the uniform-lid translation (walls x the fluid's
 # start) and the 500^2 uniform-lid pair with layered round walls.
-FILL_KEYS = ("wall_layout", "layer_corner", "layer_count_correction", "layer_seeding", "hole_fill", "fluid_fill",
-             "fluid_relax")
+FILL_KEYS = ("wall_layout", "layer_corner", "layer_count_correction", "layer_seeding", "layer_relaxation", "hole_fill",
+             "fluid_fill", "fluid_relax")
 
 
 def fill_variant(source: str, name: str, keys: dict, what: str, force: bool, origin: tuple | None = None,
@@ -1303,8 +1304,10 @@ def write_phase2_round2(force: bool) -> None:
 # of faces with the normal (1, 1, 0) / sqrt 2): the worst orientations of a wall to the lattice.
 ROUND3_LABEL = "PHASE 2 ROUND 3 (claude/general_geometry_phase2_report.md, 第三轮)"
 # cases after round 9 that rely on the default rule on purpose: write_round9 must not write the old values out in them
-# (it did once for the first, on a second run of this script: phase 2 round 3 found it)
-LATER_DEFAULT_CASES = ("hydrostatic_2d_triangle_default",)
+# (it did once for the first, on a second run of this script: phase 2 round 3 found it); phase 2 round 4 found the
+# same for round 3's new 45-degree geometries (committed without the keys: the default rule's walls), added here
+LATER_DEFAULT_CASES = ("hydrostatic_2d_triangle_default", "cavity_2d_n250_rot45_walls",
+                       "cavity_2d_n250_rot45_walls_smooth_lid", "cavity3d_n50_rot45_walls")
 PHASE2_ROUND3_GENERATION = (   # 4.1: every geometry of round 2's re-judging and the two 45-degree ones
     "cavity_2d_n250_box_lattice", "cavity_2d_n250_rot30_walls", "cavity_2d_n250_rot45_walls", "hydrostatic_2d_hexagon",
     "hydrostatic_2d_triangle", "hydrostatic_2d_circle", "taylor_couette_2d_r10", "taylor_couette_2d_r20",
@@ -1359,6 +1362,31 @@ def write_phase2_round3(force: bool) -> None:
                  {"wall_layout": "layered", "layer_corner": "round", "fluid_fill": "flush", "fluid_relax": "on"},
                  "the layered walls (round corners) seeded from the lattice (as round 1), flush and the fluid relaxation",
                  force, round_label=ROUND3_LABEL)
+
+
+# ------------------------------------------------------------------------------------------------ phase 2, round 4
+# claude/general_geometry_phase2_report.md 第四轮: 2-D lattice_fill.layer_seeding structured (equal spacing piece by
+# piece, no seeding, no relaxation); 3-D poisson with lattice_fill.layer_relaxation per_layer. No new geometry.
+ROUND4_LABEL = "PHASE 2 ROUND 4 (claude/general_geometry_phase2_report.md, 第四轮)"
+PHASE2_ROUND4_2D = (           # 4.1 and 4.2, 2-D
+    "cavity_2d_n250_rot30_walls", "cavity_2d_n250_rot30_walls_translated_x1of3", "cavity_2d_n250_rot30_walls_smooth_lid",
+    "cavity_2d_n250_rot45_walls", "cavity_2d_n250_rot45_walls_smooth_lid", "hydrostatic_2d_hexagon",
+    "hydrostatic_2d_circle", "taylor_couette_2d_r10", "hydrostatic_2d_box_cylinder")
+PHASE2_ROUND4_3D = ("cavity3d_n50_rot30_walls", "cavity3d_n50_rot45_walls", "taylor_couette_3d")   # 4.1 and 4.2, 3-D
+STRUCTURED_KEYS = {"wall_layout": "layered", "layer_corner": "round", "layer_seeding": "structured",
+                   "fluid_fill": "flush", "fluid_relax": "on"}
+PER_LAYER_KEYS = dict(POISSON_KEYS, layer_relaxation="per_layer")
+
+
+def write_phase2_round4(force: bool) -> None:
+    for source in PHASE2_ROUND4_2D:
+        fill_variant(source, f"{source}_layered_structured", STRUCTURED_KEYS,
+                     "the layered walls (round corners) laid out by layer_seeding structured (equal spacing piece by "
+                     "piece, no\n# seeding, no relaxation), flush and the fluid relaxation", force, round_label=ROUND4_LABEL)
+    for source in PHASE2_ROUND4_3D:
+        fill_variant(source, f"{source}_layered_poisson_per_layer", PER_LAYER_KEYS,
+                     "the layered walls (round corners) seeded by layer_seeding poisson and relaxed layer by layer\n# "
+                     "(layer_relaxation per_layer), flush and the fluid relaxation", force, round_label=ROUND4_LABEL)
 
 
 if __name__ == "__main__":
