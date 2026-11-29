@@ -1,5 +1,7 @@
 schema_version: 2
 
+# PHASE 2 ROUND 5 (claude/general_geometry_phase2_report.md, 第五轮): written out from the old defaults: layer_seeding lattice;
+# (the round-5 defaults leave this case as it was).
 # PHASE 2 ROUND 3 (claude/general_geometry_phase2_report.md, 第三轮): cavity_2d_n250_rot45_walls with the layered walls (round corners) seeded from the lattice (as round 1), flush and the fluid relaxation.
 # PHASE 2 ROUND 3 (claude/general_geometry_phase2_report.md, 第三轮): the 250^2 cavity (Re 1000, the main series' numerics) with only
 # the walls and the lid velocity turned 45 degrees about its centre; the lattice stays axis-aligned and is cut by the walls
@@ -57,6 +59,7 @@ numerics:
         extent: {lower: [-0.75, -0.75], upper: [0.75, 0.75]}
         wall_layout: layered
         layer_corner: round
+        layer_seeding: lattice
         fluid_fill: flush
         fluid_relax: on
 

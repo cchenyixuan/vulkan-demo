@@ -360,6 +360,8 @@ def main() -> int:
     write_phase2_round3(force)
     write_phase2_round4(force)
     write_phase2_round4_old_values(force)
+    write_phase2_round5(force)
+    write_phase2_round5_old_values(force)
     return 0
 
 
@@ -1309,7 +1311,9 @@ ROUND3_LABEL = "PHASE 2 ROUND 3 (claude/general_geometry_phase2_report.md, 第�
 # same for round 3's new 45-degree geometries (committed without the keys: the default rule's walls), added here
 LATER_DEFAULT_CASES = ("hydrostatic_2d_triangle_default", "cavity_2d_n250_rot45_walls",
                        "cavity_2d_n250_rot45_walls_smooth_lid", "cavity3d_n50_rot45_walls",
-                       "taylor_couette_3d_default_rule6")      # the last: phase 2 round 4's rule 6
+                       "taylor_couette_3d_default_rule6",      # phase 2 round 4's rule 6
+                       "hydrostatic_2d_hexagon_default_rule7",  # phase 2 round 5's rule 7
+                       "hydrostatic_3d_hexagonal_prism_default")   # phase 2 round 5, 2.3: rule 6 on a prism
 PHASE2_ROUND3_GENERATION = (   # 4.1: every geometry of round 2's re-judging and the two 45-degree ones
     "cavity_2d_n250_box_lattice", "cavity_2d_n250_rot30_walls", "cavity_2d_n250_rot45_walls", "hydrostatic_2d_hexagon",
     "hydrostatic_2d_triangle", "hydrostatic_2d_circle", "taylor_couette_2d_r10", "taylor_couette_2d_r20",
@@ -1441,6 +1445,165 @@ def write_phase2_round4_old_values(force: bool) -> None:
     for directory in sorted(CASE_ROOT.iterdir()):
         if directory.name != name and (directory / "case.yaml").exists():
             round4_old_values(directory.name)
+
+
+# ------------------------------------------------------------------------------------------------ phase 2, round 5
+# claude/general_geometry_phase2_report.md 第五轮 (the first half's close) and claude/thesis_check_report.md:
+#   2.1  2-D defaults: layered seeding structured, rule 7 (2-D class other -> layered round structured flush relax); the
+#        cases these change get the old values written out (write_phase2_round5_old_values, last), a new case relies
+#        on rule 7;
+#   2.3  a regular hexagonal prism (3-D rule 6 on non-right edges): its lattice control and its default case;
+#   thesis check 3.3: phase 1's default walls on the tilted square and the axis-aligned box;
+#   thesis check 3.6: Taylor-Couette R1/h = 10, 20, 40 with phase 1's default walls at CFL 0.075;
+#   thesis check 3.9: the 250^2 cavity (the old-style box) with pst_main 0.05, 0.02, 0.01.
+ROUND5_LABEL = "PHASE 2 ROUND 5 (claude/general_geometry_phase2_report.md, 第五轮)"
+ROUND5_COMMENT_START = ("# PHASE 2 ROUND 5 (claude/general_geometry_phase2_report.md, 第五轮): written out from the old "
+                        "defaults: ")
+ROUND5_COMMENT_END = "# (the round-5 defaults leave this case as it was).\n"
+ROUND5_RULE7_CASE = ("hydrostatic_2d_hexagon", "hydrostatic_2d_hexagon_default_rule7",
+                     "rule 7 since phase 2 round 5 (2-D, closed and full, of the class other: the 120-degree corners)")
+FITTED_DEFAULT_KEYS = {"wall_layout": "fitted", "fluid_fill": "flush", "fluid_relax": "on"}
+PRISM_SIDE = 0.5                 # the hexagon's side (= its circumradius); the prism's height is the side
+PST_VALUES = ("0.05", "0.02", "0.01")
+
+
+def text_variant(source: pathlib.Path, target: pathlib.Path, replacements: list, comment: str, force: bool) -> None:
+    """target/case.yaml: source/case.yaml with each (old, new) replaced once and a comment line."""
+    if (target / "case.yaml").exists() and not force:
+        return
+    text = (source / "case.yaml").read_text(encoding="utf-8")
+    for old, new in replacements:
+        if text.count(old) != 1:
+            raise ValueError(f"{source}: expected one {old!r}")
+        text = text.replace(old, new)
+    text = text.replace("schema_version: 2\n\n", f"schema_version: 2\n\n# {comment}\n", 1)
+    target.mkdir(parents=True, exist_ok=True)
+    (target / "case.yaml").write_text(text, encoding="utf-8", newline="\n")
+    print(f"[general_geometry_cases] wrote {(target / 'case.yaml').relative_to(REPOSITORY_ROOT)}")
+
+
+def hexagonal_prism_text(with_lattice_walls: bool) -> str:
+    """A regular hexagonal prism (side PRISM_SIDE in x-y, vertices at (+-side, 0) and (+-side/2, +-side sqrt3/2) as the
+    2-D hexagon, height PRISM_SIDE along z, two end plates) full of fluid at rest, gravity -y: the bottom face y =
+    -side sqrt3/2 meets its neighbours at 120 degrees along z."""
+    apothem = PRISM_SIDE * math.sqrt(3.0) / 2.0
+    primitives = []
+    for index in range(6):
+        angle = math.radians(30.0 + 60.0 * index)
+        outward = np.array([math.cos(angle), math.sin(angle), 0.0])
+        primitives.append({"type": "half_space", "name": f"side{index}", "point": apothem * outward,
+                           "normal": -outward})
+    primitives.append({"type": "half_space", "name": "bottom_plate", "point": (0.0, 0.0, -PRISM_SIDE / 2.0),
+                       "normal": (0.0, 0.0, 1.0)})
+    primitives.append({"type": "half_space", "name": "top_plate", "point": (0.0, 0.0, PRISM_SIDE / 2.0),
+                       "normal": (0.0, 0.0, -1.0)})
+    numerics_3d = NUMERICS_2D.replace("  defrag_cadence: 1000\n", "  defrag_cadence: 1000\n  defrag_order: prefix\n")
+    text = case_text(
+        f"{ROUND5_LABEL}, 2.3: a regular hexagonal prism (side {PRISM_SIDE:g}, the 2-D hexagon's cross-section in "
+        f"x-y, height {PRISM_SIDE:g} along z,\ntwo end plates) full of fluid at rest, gravity -y (|g| = 10): the bottom "
+        "face meets its neighbours at 120 degrees along z. dx 0.02, h = 0.08 = 4 dx,\nc0 = 100, volume constraint on "
+        "(as hydrostatic_3d_sphere). "
+        + ("Lattice walls, standoff, no relaxation (the control)." if with_lattice_walls else
+           "No wall_layout / fluid_fill / fluid_relax: the default rule's\nrule 6 (3-D, closed and full, of the class "
+           "other) gives the layered walls."),
+        3, 0.08, 0.01, 100.0, (0.0, -10.0, 0.0),
+        geometry_text(primitives, [{"name": "fixed"}], 3,
+                      lattice={"fluid_material": "stick_water", "wall_material": "stick_wall",
+                               "lower": (-0.65, -0.6, -0.4), "upper": (0.65, 0.6, 0.4),
+                               **({"wall_layout": "lattice"} if with_lattice_walls else {})}),
+        "../../../materials/standard.yaml", max_per_voxel=128, max_incoming=32, numerics=numerics_3d)
+    if with_lattice_walls:
+        text = text.replace("        wall_layout: lattice\n",
+                            "        wall_layout: lattice\n        fluid_fill: standoff\n        fluid_relax: off\n", 1)
+    return text
+
+
+def write_phase2_round5(force: bool) -> None:
+    # 2.1: the case relying on rule 7
+    source, name, what = ROUND5_RULE7_CASE
+    default_variant(source, name, what, force)
+    # 2.3
+    write("hydrostatic_3d_hexagonal_prism", hexagonal_prism_text(True), force)
+    write("hydrostatic_3d_hexagonal_prism_default", hexagonal_prism_text(False), force)
+    # thesis check 3.3
+    for source in ("hydrostatic_2d_square30", "hydrostatic_2d_box_half_spaces"):
+        fill_variant(source, f"{source}_fitted_flush_relax", FITTED_DEFAULT_KEYS,
+                     "phase 1's default walls (fitted, the hole fill, flush, the fluid relaxation)", force,
+                     round_label=ROUND5_LABEL)
+    # thesis check 3.6: CFL 0.075 at every resolution (R1/h = 40's own case is at 0.075 already)
+    for ratio in (10, 20):
+        text_variant(CASE_ROOT / f"taylor_couette_2d_r{ratio}_fitted_flush_relax",
+                     CASE_ROOT / f"taylor_couette_2d_r{ratio}_fitted_flush_relax_cfl0p075", [("  cfl: 0.15\n", "  cfl: 0.075\n")],
+                     f"{ROUND5_LABEL}, thesis check 3.6: taylor_couette_2d_r{ratio}_fitted_flush_relax at CFL 0.075.",
+                     force)
+    fill_variant("taylor_couette_2d_r40", "taylor_couette_2d_r40_fitted_flush_relax_cfl0p075", FITTED_DEFAULT_KEYS,
+                 "phase 1's default walls (fitted, the hole fill, flush, the fluid relaxation); CFL 0.075 as its source "
+                 "(thesis check 3.6)", force, round_label=ROUND5_LABEL)
+    # thesis check 3.9: the PST strength on the old-style box
+    cavity = REPOSITORY_ROOT / "cases" / "lid_driven_cavity_2d_n250_xi0p001_eps0p0025_crossing"
+    for value in PST_VALUES:
+        text_variant(cavity, cavity.parent / f"{cavity.name}_pst{value.replace('.', 'p')}",
+                     [("  pst_main: 0.1\n", f"  pst_main: {value}\n")],
+                     f"{ROUND5_LABEL}, thesis check 3.9: {cavity.name} with pst_main {value} (0.1 there).", force)
+
+
+def round5_old_values(name: str) -> list:
+    """cases/general_geometry/<name>: the round-5 defaults' old values written out where they would change it: a 2-D
+    layered case without layer_seeding whose default is now structured (-> lattice), a 2-D case without wall_layout that
+    rule 7 now takes (-> rule 1's fitted, flush, relax on)."""
+    import yaml
+    from experiment.v7.utils.wall_geometry_v7 import parse_wall_geometry, resolve_lattice_fill_defaults
+    path = CASE_ROOT / name / "case.yaml"
+    text = path.read_text(encoding="utf-8")
+    if "      lattice_fill:\n" not in text or ROUND5_COMMENT_START in text or "  dimension: 2\n" not in text:
+        return []
+    mapping = yaml.safe_load(text)
+    geometry_mapping = mapping["numerics"]["wall_crossing"]["geometry"]
+    fill = geometry_mapping["lattice_fill"]
+    lines = text.split("\n")
+
+    def index_of(key: str):
+        found = [index for index, line in enumerate(lines) if line.startswith(f"        {key}: ")]
+        return found[0] if len(found) == 1 else None
+
+    added = []
+    if fill.get("wall_layout") == "layered":
+        if "layer_seeding" not in fill:
+            geometry = parse_wall_geometry(geometry_mapping, 2)
+            if geometry.lattice_fill.layer_seeding == "structured":
+                anchor = index_of("layer_corner") if index_of("layer_corner") is not None else index_of("wall_layout")
+                lines.insert(anchor + 1, "        layer_seeding: lattice")
+                added.append("layer_seeding lattice")
+    elif "wall_layout" not in fill:
+        physics = mapping["physics"]
+        geometry = parse_wall_geometry(geometry_mapping, 2)
+        _, decided = resolve_lattice_fill_defaults(geometry, 2.0 * float(physics["particle_radius"]),
+                                                   float(physics["h"]))
+        if decided.rule == 7:
+            anchor = index_of("extent")
+            for offset, (key, value) in enumerate((("wall_layout", "fitted"), ("fluid_fill", "flush"),
+                                                   ("fluid_relax", "on"))):
+                if index_of(key) is not None:
+                    raise ValueError(f"{path}: writes {key}")
+                lines.insert(anchor + 1 + offset, f"        {key}: {value}")
+                added.append(f"{key} {value}")
+    if not added:
+        return []
+    text = "\n".join(lines)
+    if text.count("schema_version: 2\n\n") != 1:
+        raise ValueError(f"{path}: expected 'schema_version: 2' and a blank line")
+    text = text.replace("schema_version: 2\n\n", "schema_version: 2\n\n" + ROUND5_COMMENT_START + ", ".join(added)
+                        + ";\n" + ROUND5_COMMENT_END, 1)
+    path.write_text(text, encoding="utf-8", newline="\n")
+    print(f"[general_geometry_cases] {path.relative_to(REPOSITORY_ROOT)}: wrote out {', '.join(added)}")
+    return added
+
+
+def write_phase2_round5_old_values(force: bool) -> None:
+    exempt = set(LATER_DEFAULT_CASES)
+    for directory in sorted(CASE_ROOT.iterdir()):
+        if directory.name not in exempt and (directory / "case.yaml").exists():
+            round5_old_values(directory.name)
 
 
 def write_phase2_round4(force: bool) -> None:

@@ -1,5 +1,7 @@
 schema_version: 2
 
+# PHASE 2 ROUND 5 (claude/general_geometry_phase2_report.md, 第五轮): written out from the old defaults: layer_seeding lattice;
+# (the round-5 defaults leave this case as it was).
 # PHASE 2 ROUND 2 (claude/general_geometry_phase2_report.md, 第二轮): cavity_2d_n500_rot30_walls with the layered walls (round corners), flush and the fluid relaxation, the cavity translated by (dx/3, 0) against the
 # lattice (the lattice origin at (-dx/3, 0), dx = 0.002; as round 4's 250^2 translation).
 # GENERAL GEOMETRY (claude/general_geometry_report.md, round 2 section 5): the 500^2 cavity (Re 1000, the main
@@ -59,6 +61,7 @@ numerics:
         extent: {lower: [-0.75, -0.75], upper: [0.75, 0.75]}
         wall_layout: layered
         layer_corner: round
+        layer_seeding: lattice
         fluid_fill: flush
         fluid_relax: on
 

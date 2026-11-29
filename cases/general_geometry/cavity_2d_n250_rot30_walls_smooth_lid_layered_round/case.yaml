@@ -1,5 +1,7 @@
 schema_version: 2
 
+# PHASE 2 ROUND 5 (claude/general_geometry_phase2_report.md, 第五轮): written out from the old defaults: layer_seeding lattice;
+# (the round-5 defaults leave this case as it was).
 # PHASE 2 ROUND 1 (claude/general_geometry_phase2_report.md, 第一轮): cavity_2d_n250_rot30_walls_smooth_lid with the layered walls (round corners), flush, the
 # fluid relaxation (experiment/v7/utils/wall_layers_v7.py).
 # GENERAL GEOMETRY round 4 (claude/general_geometry_report.md 第四轮, diagnostic (b)): cavity_2d_n250_rot30_walls
@@ -61,6 +63,7 @@ numerics:
         extent: {lower: [-0.75, -0.75], upper: [0.75, 0.75]}
         wall_layout: layered
         layer_corner: round
+        layer_seeding: lattice
         fluid_fill: flush
         fluid_relax: on
 

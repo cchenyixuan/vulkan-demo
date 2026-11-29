@@ -279,8 +279,21 @@ DEFAULT_RULE_KEYS = ("wall_layout", "hole_fill", "fluid_fill", "fluid_relax")
 # unwritten layer_seeding is poisson there and an unwritten layer_relaxation per_layer (with poisson); 2-D failed the
 # hexagon with structured and keeps lattice (rounds 1-3). The cases of rounds 1-3 that wrote layered in 3-D without
 # these keys have the old values written out (general_geometry_cases.py, write_phase2_round4_old_values).
-def default_layer_seeding(dimension: int) -> str:
-    return "poisson" if int(dimension) == 3 else "lattice"
+# Phase 2, round 5 (第五轮, 2.1): 2-D takes structured by "no worse than the current default" (the hexagon's max speed
+# 1.06x and rms 0.93x phase 1's fitted), where structured is defined: round corners, no count correction, no relaxation
+# written; otherwise (sharp corners, ...) lattice as before.
+def default_layer_seeding(dimension: int, corner: str = "round", count_correction: str = "off",
+                          relaxation_written: bool = False) -> str:
+    if int(dimension) == 3:
+        return "poisson"
+    if corner == "round" and count_correction != "on" and not relaxation_written:
+        return "structured"
+    return "lattice"
+
+
+def _on_off(value) -> str:
+    """YAML 1.1 reads a bare on / off as a boolean."""
+    return {True: "on", False: "off"}[value] if isinstance(value, bool) else str(value)
 
 
 def default_layer_relaxation(dimension: int, seeding: str) -> str:
@@ -488,9 +501,13 @@ def parse_wall_geometry(mapping: dict, dimension: int) -> WallGeometry:
             layer_count_correction=({True: "on", False: "off"}[fill["layer_count_correction"]]
                                     if isinstance(fill.get("layer_count_correction"), bool)
                                     else str(fill.get("layer_count_correction", "off"))),
-            layer_seeding=str(fill.get("layer_seeding", default_layer_seeding(dimension))),
+            layer_seeding=str(fill.get("layer_seeding", default_layer_seeding(
+                dimension, str(fill.get("layer_corner", "round")), _on_off(fill.get("layer_count_correction", "off")),
+                "layer_relaxation" in fill))),
             layer_relaxation=str(fill.get("layer_relaxation", default_layer_relaxation(
-                dimension, str(fill.get("layer_seeding", default_layer_seeding(dimension)))))))
+                dimension, str(fill.get("layer_seeding", default_layer_seeding(
+                    dimension, str(fill.get("layer_corner", "round")),
+                    _on_off(fill.get("layer_count_correction", "off")), "layer_relaxation" in fill)))))))
         from experiment.v7.utils.wall_layers_v7 import LAYER_CORNERS, LAYER_RELAXATIONS, LAYER_SEEDINGS
         if lattice.layer_relaxation not in LAYER_RELAXATIONS:
             raise ValueError(f"lattice_fill.layer_relaxation: {lattice.layer_relaxation!r}, expected one of "
@@ -1620,6 +1637,11 @@ def fluid_fill_factor(geometry: WallGeometry, fluid_positions: np.ndarray, spaci
 #           phase 2 round 4; checked before rules 2-3)                    (claude/general_geometry_phase2_report.md 第四轮)
 #           A 3-D box (half-spaces at right angles) and a 3-D region without edges (a sphere) keep rule 2; rule 3 is
 #           left for curved and flat primitives that do not meet on the boundary.
+#   rule 7  2-D, closed and full, of the class other (non-right corners  layered (round corners, structured: the 2-D
+#           or curved-flat corners, none acute; phase 2 round 5;       default), flush, relax on
+#           checked before rule 1)                                     (claude/general_geometry_phase2_report.md 第五轮)
+#           A 2-D box and a 2-D region without corners (a circle, an annulus) keep rule 1 (structured gives the same
+#           rings as fitted on them).
 # A case that writes wall_layout layered (or layer_corner) on such a corner runs as written, with a WARNING.
 # "Closed and full": no lattice point of the fill closer than h to a face of its extent has sigma > 0 - the test
 # fluid_fill flush refuses a case by (fluid_fill_factor). Rule 3 is conservative: a curved and a flat primitive together
@@ -1644,6 +1666,10 @@ DEFAULT_RULES = {
     # phase 2, round 4 (第四轮, section 5): 3-D of the class "other" (non-right edges or curved-flat edges, none acute;
     # judged before rules 2-3) -> the layered walls, round corners, with the 3-D defaults poisson + per_layer
     6: ("3-D, closed and full, of the class other (non-right edges or curved-flat edges, none acute)",
+        {"wall_layout": "layered", "hole_fill": True, "fluid_fill": "flush", "fluid_relax": "on"}),
+    # phase 2, round 5 (第五轮, 2.1): 2-D of the class "other" (judged before rule 1) -> the layered walls, round
+    # corners, with the 2-D default structured
+    7: ("2-D, closed and full, of the class other (non-right corners or curved-flat corners, none acute)",
         {"wall_layout": "layered", "hole_fill": True, "fluid_fill": "flush", "fluid_relax": "on"}),
 }
 DEFAULT_RULE_3_REASON = ("the fitted layout is not verified on the edges where a curved surface meets a plane (round 8 "
@@ -1756,11 +1782,12 @@ class FillDefaults:
         settings = ", ".join(f"{key} {word(key)} ({self.sources[key]})" for key in keys)
         if self.rule is None:
             return f"lattice_fill: {settings}; the default rule not needed (every key written in the case)"
-        label = {5: "; rule 5: phase 2 round 2", 6: "; rule 6: phase 2 round 4"}.get(self.rule, "")
+        label = {5: "; rule 5: phase 2 round 2", 6: "; rule 6: phase 2 round 4",
+                 7: "; rule 7: phase 2 round 5"}.get(self.rule, "")
         line = (f"lattice_fill defaults (round 9{label}): "
                 + (f"geometry class: {GEOMETRY_CLASSES[self.geometry_class]}; " if self.geometry_class else "")
                 + f"rule {self.rule}, {self.rule_description} -> {settings}")
-        if self.rule == 6 and self.values["wall_layout"] == "layered" and self.layered:
+        if self.rule in (6, 7) and self.values["wall_layout"] == "layered" and self.layered:
             line += "; layered: " + ", ".join(f"{key} {value}" for key, value in self.layered.items())
         if self.rule == 3 and any(self.sources[key] == "rule 3" for key in ("wall_layout",)):
             line += f"; the lattice because {DEFAULT_RULE_3_REASON}"
@@ -1855,6 +1882,8 @@ def resolve_lattice_fill_defaults(geometry: WallGeometry, spacing: float, suppor
             rule = 4
         elif angles.acute:
             rule = 5
+        elif geometry.dimension == 2 and kind == "other":
+            rule = 7
         elif geometry.dimension == 2:
             rule = 1
         elif kind == "other":

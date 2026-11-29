@@ -239,6 +239,25 @@ PHASE2_ROUND4_STATES = tuple(
 for _label, _case, _step in PHASE2_ROUND4_STATES:
     COVERAGE_STATES[_label] = (f"cases/general_geometry/{_case}/case.yaml",
                                f"{PHASE2_ROUND4_STATE_ROOT}/state_{_label}/checkpoints/c{_step:010d}.npz")
+# phase 2, round 5 (第五轮, section 4 item 4): every new case of the round, box_run.py to t ~ 1
+# (logs/geometry_p2/round5/regression/states.sh); the PST variants of the old-style box live in cases/
+PHASE2_ROUND5_STATE_ROOT = "logs/geometry_p2/round5/regression/box_run/box_run"
+PHASE2_ROUND5_STATES = tuple(
+    (f"p2r5_{label}", case, step) for label, case, step in (
+        ("hexagon_rule7", "general_geometry/hydrostatic_2d_hexagon_default_rule7", 33000),
+        ("prism_lattice", "general_geometry/hydrostatic_3d_hexagonal_prism", 8000),
+        ("prism_rule6", "general_geometry/hydrostatic_3d_hexagonal_prism_default", 8000),
+        ("square30_fitted", "general_geometry/hydrostatic_2d_square30_fitted_flush_relax", 33000),
+        ("box_fitted", "general_geometry/hydrostatic_2d_box_half_spaces_fitted_flush_relax", 33000),
+        ("couette_r10_cfl0p075", "general_geometry/taylor_couette_2d_r10_fitted_flush_relax_cfl0p075", 5000),
+        ("couette_r20_cfl0p075", "general_geometry/taylor_couette_2d_r20_fitted_flush_relax_cfl0p075", 10000),
+        ("couette_r40_cfl0p075", "general_geometry/taylor_couette_2d_r40_fitted_flush_relax_cfl0p075", 20000),
+        ("n250_pst0p05", "lid_driven_cavity_2d_n250_xi0p001_eps0p0025_crossing_pst0p05", 33000),
+        ("n250_pst0p02", "lid_driven_cavity_2d_n250_xi0p001_eps0p0025_crossing_pst0p02", 33000),
+        ("n250_pst0p01", "lid_driven_cavity_2d_n250_xi0p001_eps0p0025_crossing_pst0p01", 33000)))
+for _label, _case, _step in PHASE2_ROUND5_STATES:
+    COVERAGE_STATES[_label] = (f"cases/{_case}/case.yaml",
+                               f"{PHASE2_ROUND5_STATE_ROOT}/state_{_label}/checkpoints/c{_step:010d}.npz")
 for _label, _case, _step in ROUND9_STATES:
     COVERAGE_STATES[_label] = (f"cases/general_geometry/{_case}/case.yaml",
                                f"{ROUND9_STATE_ROOT}/state_{_label}/checkpoints/c{_step:010d}.npz")

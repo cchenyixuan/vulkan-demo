@@ -1,0 +1,68 @@
+schema_version: 2
+
+# PHASE 2 ROUND 5 (claude/general_geometry_phase2_report.md, 第五轮): taylor_couette_2d_r40 with phase 1's default walls (fitted, the hole fill, flush, the fluid relaxation); CFL 0.075 as its source (thesis check 3.6).
+# GENERAL GEOMETRY (claude/general_geometry_report.md, round 2 section 6, timing): taylor_couette_2d_r20 at
+# R1 / h = 40 (h = 0.0125 = 5 dx, dx = 0.0025) with the CFL number 0.075 (0.15 blows up at the start:
+# a viscous time-step limit); the defrag cadence 2000 keeps cadence x dt <= 0.2.
+
+time:
+  total: null
+  max_steps: null
+  output_cadence: null
+
+physics:
+  dimension: 2
+  h: 0.012500
+  particle_radius: 0.001250
+  lattice: grid
+  calibrate_volume: true
+  speed_of_sound: 20
+  power: 7
+  cfl: 0.075
+  gravity: [0.0, 0.0, 0.0]
+
+numerics:
+  use_density_diffusion: true
+  delta_coefficient: 0.1
+  use_kcg_correction: true
+  regularization:
+    xi: 0.001
+    det_threshold: 1.0e-4
+    frobenius_max: 10.0
+  epsilon_squared_factor: 0.0025
+  use_pst: true
+  pst_main: 0.1
+  pst_anti: 0.0005
+  defrag_enabled: true
+  defrag_cadence: 2000
+  wall_boundary: crossing
+  volume_constraint:
+    enabled: true
+  wall_crossing:
+    geometry:
+      primitives:
+        - {type: circle, name: inner, centre: [0.0, 0.0], radius: 0.5, fluid: outside, body: 1}
+        - {type: circle, name: outer, centre: [0.0, 0.0], radius: 1, fluid: inside}
+      bodies:
+        - {name: fixed, velocity: [0.0, 0.0]}
+        - {name: inner cylinder, velocity: [0.0, 0.0], angular_velocity: [0.0, 0.0, 2], centre: [0.0, 0.0]}
+      lattice_fill:
+        fluid_material: couette_fluid
+        wall_material: couette_wall
+        origin: [0.00125, 0.00125]
+        rotation_degrees: 0.0
+        extent: {lower: [-1.0174999999999998, -1.0174999999999998], upper: [1.0174999999999998, 1.0174999999999998]}
+        wall_layout: fitted
+        fluid_fill: flush
+        fluid_relax: on
+
+capacities:
+  pool_size: auto
+  max_per_voxel: 96
+  max_incoming: 16
+  workgroup: 128
+
+material_library: ../taylor_couette_2d_r20/materials.yaml
+
+geometry:
+  particles: []

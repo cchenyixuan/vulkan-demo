@@ -1,5 +1,7 @@
 schema_version: 2
 
+# PHASE 2 ROUND 5 (claude/general_geometry_phase2_report.md, 第五轮): written out from the old defaults: wall_layout fitted, fluid_fill flush, fluid_relax on;
+# (the round-5 defaults leave this case as it was).
 # ROUND 9 (claude/general_geometry_report.md, 第九轮): hydrostatic_2d_hexagon without wall_layout, fluid_fill and
 # fluid_relax: the loader's default rule gives them, rule 1 (2-D, closed and full).
 # GENERAL GEOMETRY (claude/general_geometry_report.md 4.4): hydrostatic container, a regular hexagon of side 0.5 (120 degree concave corners), flat top and bottom;
@@ -56,6 +58,9 @@ numerics:
         origin: [0.0, 0.0]
         rotation_degrees: 0.0
         extent: {lower: [-0.75, -0.75], upper: [0.75, 0.75]}
+        wall_layout: fitted
+        fluid_fill: flush
+        fluid_relax: on
 
 capacities:
   pool_size: auto
