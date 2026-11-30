@@ -1,0 +1,69 @@
+schema_version: 2
+
+# PHASE 2 ROUND 11 (claude/general_geometry_phase2_report.md, 第十一轮), section 4 (a control):
+# hydrostatic_3d_box_block_mesh (a cube solid block in a cube box, both triangle meshes, the fluid at rest) with the
+# walls of the box and of the block on the FILL LATTICE instead of the poisson-seeded layers. No setting of a case
+# gives that for a mesh: the run goes through experiment/wall_crossing/mesh_lattice_walls.py (python -m
+# experiment.wall_crossing.mesh_lattice_walls experiment.wall_crossing.hydrostatic run --case ...).
+# lattice_fill.origin is written here, half a spacing off the walls: the place the loader moves round 10's lattice to
+# by itself (with the walls seeded on a lattice at 0 there is no wall in layer 0, the gap g is undefined and the
+# loader would not move it). Loaded without the wrapper this is round 10's case with that origin written.
+
+time:
+  total: null
+  max_steps: null
+  output_cadence: null
+
+physics:
+  dimension: 3
+  h: 0.080000
+  particle_radius: 0.010000
+  lattice: grid
+  calibrate_volume: true
+  speed_of_sound: 100
+  power: 7
+  cfl: 0.15
+  gravity: [0.0, -10, 0.0]
+
+numerics:
+  use_density_diffusion: true
+  delta_coefficient: 0.1
+  use_kcg_correction: true
+  regularization:
+    xi: 0.001
+    det_threshold: 1.0e-4
+    frobenius_max: 10.0
+  epsilon_squared_factor: 0.0025
+  use_pst: true
+  pst_main: 0.1
+  pst_anti: 0.0005
+  defrag_enabled: true
+  defrag_cadence: 1000
+  defrag_order: prefix
+  wall_boundary: crossing
+  volume_constraint:
+    enabled: true
+  wall_crossing:
+    geometry:
+      mesh:
+        files:
+          - {file: box.obj}
+          - {file: block.obj, fluid: outside}
+      bodies:
+        - {name: fixed, velocity: [0.0, 0.0, 0.0]}
+      lattice_fill:
+        fluid_material: stick_water
+        wall_material: stick_wall
+        origin: [0.01, 0.01, 0.01]
+        extent: {lower: [-0.96, -0.96, -0.96], upper: [0.96, 0.96, 0.96]}
+
+capacities:
+  pool_size: auto
+  max_per_voxel: 128
+  max_incoming: 32
+  workgroup: 128
+
+material_library: ../../../materials/standard.yaml
+
+geometry:
+  particles: []

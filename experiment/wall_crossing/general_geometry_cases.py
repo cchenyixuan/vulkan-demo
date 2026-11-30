@@ -372,6 +372,7 @@ def main() -> int:
     write_phase2_round8(force)
     write_phase2_round9(force)
     write_phase2_round10(force)
+    write_phase2_round11(force)
     return 0
 
 
@@ -1326,7 +1327,9 @@ LATER_DEFAULT_CASES = ("hydrostatic_2d_triangle_default", "cavity_2d_n250_rot45_
                        "hydrostatic_3d_hexagonal_prism_default",   # phase 2 round 5, 2.3: rule 6 on a prism
                        # phase 2 round 10: a mesh's region with no key of the walls or the fluid written
                        "hydrostatic_3d_box_block_mesh", "hydrostatic_3d_box_block_mesh_normals",
-                       "cavity_3d_box_block_mesh", "cavity3d_re1000_n100_hdx4_mesh")
+                       "cavity_3d_box_block_mesh", "cavity3d_re1000_n100_hdx4_mesh",
+                       # phase 2 round 11: the block's two controls
+                       "hydrostatic_3d_box_block_mesh_lattice_walls", "hydrostatic_3d_box_block_mesh_h5")
 PHASE2_ROUND3_GENERATION = (   # 4.1: every geometry of round 2's re-judging and the two 45-degree ones
     "cavity_2d_n250_box_lattice", "cavity_2d_n250_rot30_walls", "cavity_2d_n250_rot45_walls", "hydrostatic_2d_hexagon",
     "hydrostatic_2d_triangle", "hydrostatic_2d_circle", "taylor_couette_2d_r10", "taylor_couette_2d_r20",
@@ -2385,6 +2388,44 @@ def write_phase2_round10(force: bool) -> None:
                     "(mesh.use region); no key of the walls, the fluid or the crossing is written (the defaults), nor "
                     "lattice_fill.origin.", force)
     write_mesh(ROUND10_BENCHMARK, "walls.obj", mesh_shapes.box_3d((-half,) * 3, (half,) * 3, groups={"y+": "lid"}), 3)
+
+
+ROUND11_LABEL = "PHASE 2 ROUND 11 (claude/general_geometry_phase2_report.md, 第十一轮)"
+ROUND11_BLOCK_LATTICE = "hydrostatic_3d_box_block_mesh_lattice_walls"
+ROUND11_BLOCK_SUPPORT = "hydrostatic_3d_box_block_mesh_h5"
+
+
+def write_phase2_round11(force: bool) -> None:
+    """Round 11 (the supplement to the close of phase 2), section 4: two controls of round 10's cube block at rest
+    (hydrostatic_3d_box_block_mesh), where fluid particles come to sit on the block's edge lines.
+      *_lattice_walls  the same case file; to be RUN THROUGH experiment/wall_crossing/mesh_lattice_walls.py, which
+                       takes the walls from the fill lattice (no case setting does that for a mesh);
+      *_h5             the default (poisson) walls with h = 5 dx instead of 4 dx (dx unchanged)."""
+    from experiment.wall_crossing import mesh_shapes
+    box, block = ROUND10_BLOCK_3D_BOX_HALF, ROUND10_BLOCK_3D_HALF
+    own_header_case(ROUND10_BLOCK_3D_STATIC, ROUND11_BLOCK_LATTICE,
+                    [("        wall_material: stick_wall\n",
+                      "        wall_material: stick_wall\n        origin: [0.01, 0.01, 0.01]\n")],
+                    f"{ROUND11_LABEL}, section 4 (a control): {ROUND10_BLOCK_3D_STATIC} (a cube solid block in a cube "
+                    "box, both triangle meshes, the fluid at rest) with the walls of the box and of the block on the "
+                    "FILL LATTICE instead of the poisson-seeded layers. No setting of a case gives that for a mesh: "
+                    "the run goes through experiment/wall_crossing/mesh_lattice_walls.py (python -m "
+                    "experiment.wall_crossing.mesh_lattice_walls experiment.wall_crossing.hydrostatic run --case "
+                    "...). lattice_fill.origin is written here, half a spacing off the walls: the place the loader "
+                    "moves round 10's lattice to by itself (with the walls seeded on a lattice at 0 there is no wall "
+                    "in layer 0, the gap g is undefined and the loader would not move it). Loaded without the wrapper "
+                    "this is round 10's case with that origin written.", force)
+    own_header_case(ROUND10_BLOCK_3D_STATIC, ROUND11_BLOCK_SUPPORT,
+                    [("  h: 0.080000\n", "  h: 0.100000\n"), ("  max_per_voxel: 128\n", "  max_per_voxel: 256\n"),
+                     ("  max_incoming: 32\n", "  max_incoming: 64\n")],
+                    f"{ROUND11_LABEL}, section 4 (a control): {ROUND10_BLOCK_3D_STATIC} with h = 5 dx (0.1) instead of "
+                    "4 dx, dx unchanged; the default walls (poisson-seeded layers, now 5 of them).", force)
+    for target in (ROUND11_BLOCK_LATTICE, ROUND11_BLOCK_SUPPORT):
+        for name, half in (("box.obj", box), ("block.obj", block)):
+            if not (CASE_ROOT / target / name).exists() or force:
+                vertices, elements, groups = mesh_shapes.box_3d((-half,) * 3, (half,) * 3)
+                mesh_shapes.write_obj(CASE_ROOT / target / name, vertices, elements, groups, 3)
+                print(f"[general_geometry_cases] wrote cases/general_geometry/{target}/{name} ({len(elements)} elements)")
 
 
 def rotor_mesh_3d(edge: float, equal_volume: bool = False):
