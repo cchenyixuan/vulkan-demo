@@ -557,8 +557,8 @@ def parse_wall_geometry(mapping: dict, dimension: int, base_directory=None) -> W
         if lattice.wall_volume not in WALL_VOLUMES:
             raise ValueError(f"lattice_fill.wall_volume: {lattice.wall_volume!r}, expected one of "
                              f"{', '.join(WALL_VOLUMES)}")
-        if not 2 <= lattice.wall_volume_samples <= 16:
-            raise ValueError(f"lattice_fill.wall_volume_samples: {lattice.wall_volume_samples}, expected 2 to 16")
+        if not 2 <= lattice.wall_volume_samples <= 32:
+            raise ValueError(f"lattice_fill.wall_volume_samples: {lattice.wall_volume_samples}, expected 2 to 32")
         if lattice.layer_relaxation not in LAYER_RELAXATIONS:
             raise ValueError(f"lattice_fill.layer_relaxation: {lattice.layer_relaxation!r}, expected one of "
                              f"{', '.join(LAYER_RELAXATIONS)}")

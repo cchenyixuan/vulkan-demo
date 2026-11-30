@@ -543,6 +543,132 @@ def slab_sample_counts(region, positions: np.ndarray, layers: np.ndarray, parent
     return counts
 
 
+INTERPOLATED_SAMPLES_FROM = 16       # lattice_fill.wall_volume_samples from here on: slab_sample_counts_interpolated
+SAMPLE_NODES_PER_SPACING = 8         # its exact sigma values: a lattice of dx / 8 in every parent's cell
+SAMPLE_THREADS = 8                   # its pool
+
+
+def slab_sample_counts_interpolated(region, positions: np.ndarray, layers: np.ndarray, parents: np.ndarray,
+                                    rotation: np.ndarray, corner: str, per_spacing: int,
+                                    nodes_per_spacing: int = SAMPLE_NODES_PER_SPACING, seed: int = POISSON_SEED + 1,
+                                    chunk_samples: int = 2_000_000, threads: int = SAMPLE_THREADS,
+                                    same_stream: bool = False) -> np.ndarray:
+    """Phase 2 round 8 (lattice_fill.wall_volume_samples >= 16, round corners): slab_sample_counts for dense samples.
+    The samples are made the same way (per_spacing^d jittered points per parent cell), but sigma at a sample is
+    interpolated (trilinear; 2-D bilinear) from its exact values at the nodes of a lattice of dx / nodes_per_spacing in
+    the parent's cell: the exact sigma of every sample is ~0.5 M samples/s, which dx / 32 (33 k samples per cell)
+    cannot pay. The interpolation is exact where sigma is linear (a flat wall away from its edges) and off by
+    <= (dx / nodes)^2 / (8 D) at the depth D behind an edge's round corner; it only moves samples lying that close to a
+    slab's boundary into the neighbouring layer (at dx / 8 on the N = 50 cube: the area ratio of a wall changes by at
+    most 0.012, rms 0.0005). The node values are computed in the calling thread, the samples of a chunk in a pool of
+    `threads`; every chunk has its own random stream (seed, chunk index), so the result does not depend on the threads.
+    same_stream (a check): one stream in slab_sample_counts' order, no pool."""
+    import concurrent.futures
+    import itertools
+    import threading
+    from scipy.spatial import cKDTree
+    if corner != "round":
+        raise ValueError("slab_sample_counts_interpolated: round corners only (the depth is -sigma)")
+    spacing, dimension = region.spacing, region.dimension
+    depths = layer_depths(spacing, region.support)
+    deepest = depths.size * spacing
+    tolerance = region.tolerance
+    axes = 3 if dimension == 3 else 2
+    positions = np.asarray(positions, dtype=np.float64)
+    layer = np.asarray(layers, dtype=np.int64)
+    rows_of = [np.flatnonzero(layer == index) for index in range(depths.size)]
+    trees = [cKDTree(positions[rows, :axes]) if rows.size else None for rows in rows_of]
+    counts = np.zeros(positions.shape[0], dtype=np.int64)
+    offsets = np.array(list(itertools.product(range(per_spacing), repeat=axes)), dtype=np.float64)
+    if axes == 2:
+        offsets = np.column_stack([offsets, np.zeros(offsets.shape[0])])
+    step = spacing / per_spacing
+    nodes = int(nodes_per_spacing)
+    side = nodes + 1
+    node_axis = np.arange(side) / nodes - 0.5
+    if axes == 3:
+        node_grid = np.stack(np.meshgrid(node_axis, node_axis, node_axis, indexing="ij"), axis=-1).reshape(-1, 3)
+        strides = (side * side, side, 1)
+    else:
+        node_grid = np.stack(np.meshgrid(node_axis, node_axis, indexing="ij"), axis=-1).reshape(-1, 2)
+        node_grid = np.column_stack([node_grid, np.zeros(node_grid.shape[0])])
+        strides = (side, 1)
+    node_offsets = (node_grid * spacing) @ rotation.T
+    corners = list(itertools.product((0, 1), repeat=axes))
+    block = max(1, (4_000_000 if same_stream else chunk_samples) // offsets.shape[0])
+    shared = np.random.default_rng(seed) if same_stream else None
+
+    def count_chunk(chunk: int, part: np.ndarray, values: np.ndarray) -> list:
+        rng = shared if same_stream else np.random.default_rng([seed, chunk])
+        local = offsets[None, :, :] + rng.random((part.shape[0], offsets.shape[0], 3))
+        if axes == 2:
+            local[:, :, 2] = 0.0
+        place = local[:, :, :axes] * (nodes / per_spacing)                  # in node spacings, [0, nodes)
+        cell = np.minimum(place.astype(np.int64), nodes - 1)
+        fraction = place - cell
+        base = (np.arange(part.shape[0], dtype=np.int64) * node_offsets.shape[0])[:, None]
+        for axis in range(axes):
+            base = base + cell[:, :, axis] * strides[axis]
+        signed = np.zeros(base.shape)
+        for corner_index in corners:
+            weight = np.ones(base.shape)
+            shift = 0
+            for axis in range(axes):
+                weight *= fraction[:, :, axis] if corner_index[axis] else 1.0 - fraction[:, :, axis]
+                shift += corner_index[axis] * strides[axis]
+            signed += weight * np.take(values, base + shift)
+        keep = (signed < -tolerance) & (-signed <= deepest)
+        parent_row, sample_row = np.nonzero(keep)
+        if parent_row.size == 0:
+            return []
+        depth = -signed[parent_row, sample_row]
+        # a parent's cell reaches half a spacing either way (as slab_sample_counts)
+        samples = part[parent_row] + ((local[parent_row, sample_row] - 0.5 * per_spacing) * step) @ rotation.T
+        sample_layer = np.minimum(np.floor(depth / spacing + 1e-12).astype(np.int64), depths.size - 1)
+        found = []
+        for index in range(depths.size):
+            mine = samples[sample_layer == index]
+            if trees[index] is None or mine.shape[0] == 0:
+                continue
+            nearest = trees[index].query(mine[:, :axes], k=1, workers=-1 if same_stream else 1)[1]
+            found.append((index, np.bincount(nearest, minlength=rows_of[index].size)))
+        return found
+
+    def node_values(part: np.ndarray) -> np.ndarray:
+        node_points = (part[:, None, :] + node_offsets[None, :, :]).reshape(-1, 3)
+        if dimension == 2:
+            node_points[:, 2] = 0.0
+        return region.sigma(node_points)                                    # (parents x nodes,) exact
+
+    def add(found: list) -> None:
+        for index, layer_counts in found:
+            counts[rows_of[index]] += layer_counts
+
+    starts = range(0, parents.shape[0], block)
+    if same_stream or threads <= 1:
+        for chunk, start in enumerate(starts):
+            part = parents[start:start + block]
+            add(count_chunk(chunk, part, node_values(part)))
+        return counts
+    slots = threading.Semaphore(2 * threads)                                # chunks waiting or running: bounds the memory
+    with concurrent.futures.ThreadPoolExecutor(max_workers=threads) as pool:
+        pending = set()
+        for chunk, start in enumerate(starts):
+            part = parents[start:start + block]
+            values = node_values(part)
+            slots.acquire()
+            future = pool.submit(count_chunk, chunk, part, values)
+            future.add_done_callback(lambda _: slots.release())
+            pending.add(future)
+            finished = {item for item in pending if item.done()}
+            for item in finished:
+                add(item.result())
+            pending -= finished
+        for item in concurrent.futures.as_completed(pending):
+            add(item.result())
+    return counts
+
+
 # ------------------------------------------------------------------------------------------------ structured (2-D)
 @dataclass
 class _Face:

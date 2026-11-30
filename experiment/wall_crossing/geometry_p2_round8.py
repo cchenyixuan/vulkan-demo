@@ -502,6 +502,339 @@ def branches(arguments) -> int:
     return 0
 
 
+# ------------------------------------------------------------------------------------------------ 4 the A layer
+ROUND7 = round7.ROUND
+A2_SETS = ((10, "0.15", 100, "80–100", 3), (20, "0.075", 40, "20–40", 2))
+A2_MODES = (("analytic", "解析"), ("unified", "统一写法"), ("unified_exact", "统一写法，平面和纹理取自解析式（加跑）"),
+            ("normals", "第七轮的组合（加跑）"))
+
+
+def couette_table(arguments) -> int:
+    """A2: Taylor-Couette R1/h = 10 at CFL 0.15 to t = 100 (window 80-100, 3 runs each) and R1/h = 20 at CFL 0.075 to
+    t = 40 (window 20-40, 2 runs each), the same particles, analytic against unified. The line: the torque error's
+    difference <= the largest difference among the analytic runs, or Welch p > 0.05; v_theta indistinguishable (Welch
+    p > 0.05) or <= 1.2 x."""
+    from scipy import stats
+    from experiment.wall_crossing import thesis_check
+    lines = ["| R₁/h | CFL，窗口 | 交点 | 次数 | v_θ 的 L2 误差 ×10⁻⁴（各次） | 平均 ± 标准差 | 力矩误差 %（各次） | 平均 | 粒子数守恒 | "
+             "对解析：力矩差（pp） | 解析各次之间最大的差（pp） | 力矩的 Welch p | v_θ 误差之比 | v_θ 的 Welch p | 线 |",
+             "|---|" + "---|" * 14]
+    record, verdicts = {}, {}
+    for ratio, cfl, end, window, runs in A2_SETS:
+        groups = {mode: [entry for entry in (thesis_check.couette_entry(ROUND / "couette_a2", f"r{ratio}_{mode}_r{run}")
+                                             for run in range(1, runs + 1)) if entry] for mode, _ in A2_MODES}
+        reference = groups["analytic"]
+        for mode, label in A2_MODES:
+            mine = groups[mode]
+            if not mine:
+                if mode in ("analytic", "unified"):
+                    lines.append(f"| {ratio} | {cfl}，{window} | {label} | 0 | 没跑完 |" + " |" * 10)
+                continue
+            velocity = np.array([1.0e4 * run["velocity"] for run in mine])
+            torque = np.array([100.0 * run["torque"] for run in mine])
+            entry = {"runs": len(mine), "velocity": velocity.tolist(), "torque": torque.tolist(),
+                     "alive": all(run["alive_constant"] for run in mine)}
+            cells = ["—"] * 6
+            if mode != "analytic" and reference:
+                reference_velocity = np.array([1.0e4 * run["velocity"] for run in reference])
+                reference_torque = np.array([100.0 * run["torque"] for run in reference])
+                difference = float(torque.mean() - reference_torque.mean())
+                spread = float(reference_torque.max() - reference_torque.min())
+                torque_p = float(stats.ttest_ind(torque, reference_torque, equal_var=False).pvalue)
+                velocity_ratio = float(velocity.mean() / reference_velocity.mean())
+                velocity_p = float(stats.ttest_ind(velocity, reference_velocity, equal_var=False).pvalue)
+                torque_passed = abs(difference) <= spread or torque_p > 0.05
+                velocity_passed = velocity_p > 0.05 or velocity_ratio <= 1.2
+                entry.update({"torque_difference": difference, "analytic_spread": spread, "torque_welch_p": torque_p,
+                              "velocity_ratio": velocity_ratio, "velocity_welch_p": velocity_p,
+                              "torque_passed": torque_passed, "velocity_passed": velocity_passed,
+                              "passed": torque_passed and velocity_passed})
+                verdict = ("过" if entry["passed"] else "**没过**（" + "、".join(
+                    name for name, passed in (("力矩", torque_passed), ("v_θ", velocity_passed)) if not passed) + "）")
+                if mode == "unified":
+                    verdicts[ratio] = entry["passed"]
+                else:
+                    verdict = "（加跑）" + ("在线内" if entry["passed"] else "在线外")
+                cells = [f"{difference:+.4f}", f"{spread:.4f}", f"{torque_p:.3f}", f"{velocity_ratio:.3f}",
+                         f"{velocity_p:.3f}", verdict]
+            record[f"{ratio}_{mode}"] = entry
+            lines.append(f"| {ratio} | {cfl}，{window} | {label} | {len(mine)} | "
+                         + "、".join(f"{value:.3f}" for value in velocity) + f" | {round7.mean_std(velocity, 3)} | "
+                         + "、".join(f"{value:+.4f}" for value in torque) + f" | {torque.mean():+.4f} | "
+                         f"{'是' if entry['alive'] else '**否**'} | " + " | ".join(cells) + " |")
+    write_table("couette.md", lines + [
+        "", "2-D Taylor–Couette，R₂ = 2R₁；同一组粒子（解析图元生成，`layered` + `structured`），纹理和记录里的平面来自两个圆的折线"
+            "（段长约 Δx）。误差对粒子自己所在的半径算，取窗口里的平均。解析和统一写法都是本轮从冻结的 f98e9495 跑的，本机 1 号卡，"
+            "两种交替着跑。线（统一写法对解析）：力矩误差之差不超过解析各次之间最大的差，或 Welch p > 0.05；且 v_θ 分不出"
+            "（Welch p > 0.05）或不超过解析的 1.2 倍。"])
+    save("couette.json", {"rows": record, "verdicts": verdicts})
+    return 0
+
+
+A1_RUNS = (("analytic", "解析（本轮）", ROUND / "remote" / "cavity", "a1_analytic"),
+           ("unified", "统一写法", ROUND / "remote" / "cavity", "a1_unified"),
+           ("analytic7", "第七轮：解析", ROUND7 / "remote" / "cavity", "a1_analytic"),
+           ("normals7", "第七轮的组合（第七轮的运行）", ROUND7 / "remote" / "cavity", "a1_normals"))
+
+
+def cavity_values(root, name, window):
+    from experiment.wall_crossing import geometry_p2_round1 as round1
+    saved = round1.CACHE
+    # the analysis is cached by the run's name: round 7's runs (the same names) keep round 7's cache
+    round1.CACHE = round7.CACHE if ROUND7 in pathlib.Path(root).parents else CACHE
+    try:
+        entry = round1.analyse(root, name, 250, window)
+    finally:
+        round1.CACHE = saved
+    return None if entry is None or "missing" in entry else entry
+
+
+def cavity_table(arguments) -> int:
+    """A1: the turned 250^2 cavity (walls only, smooth lid), one run each; the four quantities over the windows
+    80-100 and 90-110; the line: unified against analytic within 0.05 % in all four."""
+    from experiment.wall_crossing import general_geometry_round4 as general4
+    quantities, symbols = general4.QUANTITIES, general4.SYMBOLS
+    lines = ["| 交点 | 窗口 | " + " | ".join(symbols[key] for key in quantities) + " | 对本轮的解析的差 %："
+             + "、".join(symbols[key] for key in quantities) + " | 最大 \\|差\\| % | 线（≤ 0.05 %） |",
+             "|---|---|" + "---|" * (len(quantities) + 3)]
+    record, values = {}, {}
+    for key, label, root, name in A1_RUNS:
+        for window in ("80-100", "90-110"):
+            entry = cavity_values(root, name, window)
+            if entry is not None:
+                values[(key, window)] = {quantity: float(entry["values"][quantity]) for quantity in quantities}
+    for key, label, root, name in A1_RUNS:
+        largest_all, seen = 0.0, False
+        for window in ("80-100", "90-110"):
+            mine, reference = values.get((key, window)), values.get(("analytic", window))
+            if mine is None:
+                lines.append(f"| {label} | {window} | 没跑完 |" + " |" * (len(quantities) + 2))
+                continue
+            cells = " | ".join(f"{mine[quantity]:+.6f}" for quantity in quantities)
+            if key == "analytic" or reference is None:
+                lines.append(f"| {label} | {window} | {cells} | — | — | — |")
+                continue
+            differences = {quantity: 100.0 * (abs(mine[quantity]) - abs(reference[quantity])) / abs(reference[quantity])
+                           for quantity in quantities}
+            largest = max(abs(value) for value in differences.values())
+            largest_all, seen = max(largest_all, largest), True
+            record[f"{key}_{window}"] = {"values": mine, "differences": differences, "largest": largest}
+            verdict = ("过" if largest <= 0.05 else "**没过**") if key == "unified" else "—"
+            lines.append(f"| {label} | {window} | {cells} | " + "、".join(f"{differences[quantity]:+.4f}" for quantity in quantities)
+                         + f" | {largest:.4f} | {verdict} |")
+        if seen:
+            record[key] = {"largest": largest_all, "passed": largest_all <= 0.05}
+    write_table("cavity.md", lines + [
+        "", "旋转 30° 的方腔 250²，只转墙，光滑盖速，Re 1000；同一组粒子（`layered` + `structured` + `flush` + 松弛），`cavity_run.py` 到 t = 110，"
+            "各 1 次，远端的 5090（两个同时）。四个量和两个窗口同第四–八轮；差 = (|量| − |本轮解析的量|) / |本轮解析的量|。"
+            "第七轮的两行是当时的运行，对本轮的解析比（解析那一行给出解析自己两次之间的差）。"])
+    save("cavity.json", record)
+    return 0
+
+
+A3_RUNS = (("analytic", "解析（本轮）", ROUND / "a3" / "box_run" / "cube_analytic"),
+           ("unified", "统一写法", ROUND / "a3" / "box_run" / "cube_unified"),
+           ("analytic7", "第七轮：解析", ROUND7 / "a3" / "box_run" / "cube_analytic"),
+           ("normals7", "第七轮的组合", ROUND7 / "a3" / "box_run" / "cube_normals"),
+           ("hermite7", "第七轮：只用曲线法（诊断）", ROUND7 / "a3" / "box_run" / "cube_hermite"),
+           ("planes7", "第七轮：只用两平面法（诊断）", ROUND7 / "a3" / "box_run" / "cube_planes"),
+           ("level2_6", "第六轮：直线法", round7.ROUND6 / "a3" / "box_run" / "cube_level2"),
+           ("level3_6", "第六轮：三级（带标记的对）", round7.ROUND6 / "a3" / "box_run" / "cube_level3"))
+
+
+def cube_table(arguments) -> int:
+    """A3: the turned N = 50 cube cavity (walls only, uniform lid), box_run to t = 10, one run each; no line (the lid's
+    edges carry a velocity jump): expected within 0.5 % of analytic."""
+    lines = ["| 交点 | 到 t | 动能（末） | 对本轮的解析 % | 动能（t = 8–10 的平均） | 对本轮的解析 % | 粒子数 | 最大速度 | 离墙最小距离 / Δx | "
+             "回退 / 溢出 | 步 / 秒 |", "|---|" + "---|" * 10]
+    record = {}
+    reference = None
+    for mode, label, directory in A3_RUNS:
+        entry = round7.cube_entry(directory)
+        if entry is None:
+            lines.append(f"| {label} | 没跑完 |" + " |" * 9)
+            continue
+        if mode == "analytic":
+            reference = entry
+        cells = ["—", "—"]
+        if reference is not None and mode != "analytic":
+            entry["final_difference"] = 100.0 * (entry["final"] / reference["final"] - 1.0)
+            entry["mean_difference"] = 100.0 * (entry["mean"] / reference["mean"] - 1.0)
+            cells = [f"{entry['final_difference']:+.3f}", f"{entry['mean_difference']:+.3f}"]
+        record[mode] = entry
+        lines.append(f"| {label} | {entry['time']:.2f} | {entry['final']:.4f} | {cells[0]} | {entry['mean']:.4f} | {cells[1]} | "
+                     f"{'、'.join(f'{count:,}' for count in entry['alive'])} | {entry['speed']:.3f} | {entry['wall']:.3f} | "
+                     f"{entry['fallbacks']} / {entry['overflow']} | {entry['rate']:.0f} |")
+    write_table("cube.md", lines + [
+        "", "3-D 立方体方腔 N = 50，只转墙 30°，均匀盖速；同一组粒子（`layered` + `poisson` + 按层松弛 + `flush` + 松弛），纹理和记录里的平面"
+            "来自同一个立方体的 12 个三角形；`box_run.py` 到 t = 10，各 1 次，本机的无显示 5090。第六、七轮的各行是当时的运行，对本轮的解析比。"
+            "不设线：盖边有速度跳变；预期与解析相差 0.5 % 以内。"])
+    save("cube.json", record)
+    return 0
+
+
+ROTOR_SETS = (("a4", "A4：2-D 盒中转动的圆（R = 10 h，Re 50，到 t = 60，平均 55–60）",
+               (("analytic", "解析", 2), ("unified", "统一写法", 2))),
+              ("a5", "A5：3-D 立方体里转动的球（R = 6 h，Re 48，到 t = 10，平均 8–10）",
+               (("analytic", "解析", 2), ("unified", "统一写法，网格边长 ≈ Δx", 1),
+                ("unified_fine", "统一写法，网格边长 ≈ Δx/2", 1),
+                ("unified_exact", "统一写法，纹理和平面取自球的解析式", 1))))
+ROTOR_ROUND7 = {"a4": (("normals", "第七轮的组合（第七轮的运行）", 2),),
+                "a5": (("normals", "第七轮的组合（第七轮的运行）", 1),
+                       ("normals_texel_half", "第七轮的组合，texel = Δx/2（第七轮的运行）", 1))}
+
+
+def rotor_table(arguments) -> int:
+    """A4 and A5: the torque on the turning body (rotor_run's fit) and the kinetic energy over the window, analytic
+    against unified. The line (A4 as written; A5 the same): the difference of the means within the scatter of the two
+    analytic runs, or <= 0.1 %."""
+    lines = ["| 算例 | 交点 | 次数 | 力矩（各次） | 窗口里的平均动能（各次） | 粒子数守恒 | 力矩：对本轮解析的差 %（解析两次之差 %） | "
+             "动能：同 | 线 |", "|---|" + "---|" * 8]
+    record = {}
+
+    def summaries(root, key, mode, count):
+        return [json.loads(file.read_text(encoding="utf-8")) for file in
+                (root / "rotor" / f"{key}_{mode}_r{run}" / "summary.json" for run in range(1, count + 1))
+                if file.exists()]
+    for key, label, modes in ROTOR_SETS:
+        reference = summaries(ROUND, key, "analytic", 2)
+        rows = [(mode, mode_label, summaries(ROUND, key, mode, count), True) for mode, mode_label, count in modes]
+        rows += [(mode + "_round7", mode_label, summaries(ROUND7, key, mode, count), False)
+                 for mode, mode_label, count in ROTOR_ROUND7[key]]
+        for mode, mode_label, runs, judged in rows:
+            if not runs:
+                lines.append(f"| {label} | {mode_label} | 0 | 没跑完 |" + " |" * 5)
+                continue
+            torque = np.array([run["torque"] for run in runs])
+            energy = np.array([run["kinetic_energy_window_mean"] for run in runs])
+            entry = {"torque": torque.tolist(), "energy": energy.tolist(), "runs": len(runs),
+                     "alive": all(run["alive_constant"] for run in runs)}
+            cells = ["—", "—", "—"]
+            if mode != "analytic" and reference:
+                reference_torque = np.array([run["torque"] for run in reference])
+                reference_energy = np.array([run["kinetic_energy_window_mean"] for run in reference])
+                out = {}
+                for name, mine, base in (("torque", torque, reference_torque), ("energy", energy, reference_energy)):
+                    difference = 100.0 * (mine.mean() / base.mean() - 1.0)
+                    scatter = 100.0 * (base.max() - base.min()) / abs(base.mean()) if base.size > 1 else float("nan")
+                    out[name] = (difference, scatter, abs(difference) <= scatter or abs(difference) <= 0.1)
+                entry.update({"torque_difference": out["torque"][0], "torque_scatter": out["torque"][1],
+                              "energy_difference": out["energy"][0], "energy_scatter": out["energy"][1],
+                              "passed": out["torque"][2] and out["energy"][2]})
+                cells = [f"{out['torque'][0]:+.4f}（{out['torque'][1]:.4f}）", f"{out['energy'][0]:+.4f}（{out['energy'][1]:.4f}）",
+                         ("过" if entry["passed"] else "**没过**") if judged else "—"]
+            record[f"{key}_{mode}"] = entry
+            lines.append(f"| {label} | {mode_label} | {len(runs)} | " + "、".join(f"{value:.6f}" for value in torque) + " | "
+                         + "、".join(f"{value:.6f}" for value in energy)
+                         + f" | {'是' if entry['alive'] else '**否**'} | " + " | ".join(cells) + " |")
+    write_table("rotor.md", lines + [
+        "", "`rotor_run.py`（生产用的链，从静止起），本机 0 号卡，冻结的 f98e9495。力矩 = 对离转动物体表面 2h 以内的流体粒子做最小二乘拟合，"
+            "取平均窗口里的法方程之和；动能 = 平均窗口里的平均。线：与本轮解析的均值之差在解析两次运行的差以内，或 ≤ 0.1 %。"
+            "第七轮的各行是当时的运行，对本轮的解析比。A5 的三个变体：网格的三角形边长约 Δx（第七轮的网格）、约 Δx/2、"
+            "纹理和平面直接由球和立方体的解析式生成（`planes_source: primitives`，只为这个测试）。"])
+    save("rotor.json", record)
+    return 0
+
+
+def plates_table(arguments) -> int:
+    """The cylinders with end plates (3-D, a curved surface meeting planes), unified, two runs: no particle lost."""
+    lines = ["| 算例 | 次 | 到 t | 粒子数（各采样时刻） | 动能（末） | 最大速度 | 离墙最小距离 / Δx | 回退 / 溢出 | 步 / 秒 |",
+             "|---|" + "---|" * 8]
+    record = {}
+    for run in (1, 2):
+        entry = round7.cube_entry(ROUND / "plates" / "box_run" / f"plates_unified_r{run}")
+        if entry is None:
+            lines.append(f"| 圆柱加端板，统一写法 | {run} | 没跑完 |" + " |" * 6)
+            continue
+        record[f"r{run}"] = entry
+        lines.append(f"| 圆柱加端板，统一写法 | {run} | {entry['time']:.2f} | {'、'.join(f'{count:,}' for count in entry['alive'])} | "
+                     f"{entry['final']:.5f} | {entry['speed']:.3f} | {entry['wall']:.3f} | {entry['fallbacks']} / "
+                     f"{entry['overflow']} | {entry['rate']:.0f} |")
+    write_table("plates.md", lines + ["", "`box_run.py` 到 t = 10，本机 1 号卡。粒子数一栏只有一个数 = 全程没有丢粒子。"])
+    save("plates.json", record)
+    return 0
+
+
+# ------------------------------------------------------------------------------------------------ a reflex edge
+def reflex(arguments) -> int:
+    """The limit at a reflex feature edge, on the host: a square solid (side 20 h) in the fluid, as a polyline; the
+    fluid angle at its four corners is 270 degrees, the solid is the intersection of the faces' half-planes there, so
+    a segment enters it at the LAST of the two planes' crossings. The unified formula takes the first. Pairs: fluid
+    points on a lattice of dx outside within h, wall points on the lattice inside within h, |r_j - r_i| < h. The exact
+    crossing: the segment against the square (the latest entry over the four half-planes)."""
+    from scipy.spatial import cKDTree
+    from experiment.v7.utils import wall_planes_v7 as planes_module
+    from experiment.v7.utils.wall_mesh_surface_v7 import MeshSurface
+    spacing = 0.005
+    support = 4.0 * spacing
+    half = 10.0 * support
+    floor = 0.25 * spacing
+    # the square, counter-clockwise seen from the fluid's side: the normals point out of the fluid (into the square)
+    vertices = np.array([[-half, -half, 0.0], [-half, half, 0.0], [half, half, 0.0], [half, -half, 0.0]])
+    elements = np.array([[0, 1], [1, 2], [2, 3], [3, 0]])
+    surface = MeshSurface(dimension=2, vertices=vertices, elements=elements)
+    axis = (np.arange(-70, 70) + 0.5) * spacing
+    grid = np.stack(np.meshgrid(axis, axis, indexing="ij"), axis=-1).reshape(-1, 2)
+    grid = np.column_stack([grid, np.zeros(grid.shape[0])])
+    sigma = surface.signed_distance(grid)
+    if sigma[np.argmin(np.abs(grid).sum(axis=1))] > 0.0:
+        raise RuntimeError("the square's orientation: its inside should be the solid")
+    fluid = grid[(sigma > 0.0) & (sigma < support)]
+    walls = grid[(sigma < 0.0) & (sigma > -support)]
+    tree = cKDTree(walls[:, :2])
+    neighbours = tree.query_ball_point(fluid[:, :2], support * (1.0 - 1e-9))
+    counts = np.array([len(items) for items in neighbours])
+    first = np.repeat(np.arange(fluid.shape[0]), counts)
+    second = np.concatenate([np.asarray(items, dtype=np.int64) for items in neighbours])
+    start, end = fluid[first], walls[second]
+    segment = end - start
+    # the exact entry into the square: the latest crossing of the four half-planes n . x <= half the start lies outside
+    entry = np.zeros(first.size)
+    for normal in ((1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0)):
+        outside = start[:, 0] * normal[0] + start[:, 1] * normal[1] - half           # > 0: beyond this face
+        behind = half - (end[:, 0] * normal[0] + end[:, 1] * normal[1])              # > 0: the wall is inside it
+        crossing = np.where(outside > 0.0, outside / np.maximum(outside + behind, 1e-300), 0.0)
+        entry = np.maximum(entry, crossing)
+    exact_coefficient = np.minimum(1.0 / np.maximum(entry, 1e-12), 1.0 + support / floor)
+    planes = planes_module.wall_planes(surface, walls, support, 30.0)
+    words, bits = planes_module.pack_planes(planes, support)
+    decoded = planes_module.unpack_planes(words, bits, support, 2)
+    pair_planes = {key: value[second] for key, value in decoded.items()}
+    exact_sigma = surface.signed_distance(fluid)[first]
+    outcome = planes_module.pair_crossing(pair_planes, segment, exact_sigma)
+    unified = 1.0 + outcome["depth"] / np.maximum(outcome["phi"], floor)
+    # the same planes, the last crossing where the wall has a second plane (a plane the fluid end is behind counts 0)
+    along_1 = (pair_planes["normal_1"] * segment).sum(axis=1)
+    along_2 = (pair_planes["normal_2"] * segment).sum(axis=1)
+    fluid_1 = pair_planes["offset_1"] - along_1
+    fluid_2 = pair_planes["offset_2"] - along_2
+    crossing_1 = np.where(fluid_1 > 0.0, fluid_1 / np.maximum(fluid_1 - pair_planes["offset_1"], 1e-300), 0.0)
+    crossing_2 = np.where(fluid_2 > 0.0, fluid_2 / np.maximum(fluid_2 - pair_planes["offset_2"], 1e-300), 0.0)
+    two = pair_planes["offset_2"] < 0.0
+    last = np.where(two, np.maximum(crossing_1, crossing_2), crossing_1)
+    last_coefficient = np.minimum(1.0 / np.maximum(last, 1e-12), 1.0 + support / floor)
+    near = (surface.feature_distance(walls, 30.0) < support)[second]
+    lines = ["| 组 | 对数（占比） | 统一写法（取先到的平面）：中位数 / 95 % / 99 %；超过 10 % 的对占全部对 | 同样的平面，取后到的："
+             "中位数 / 95 % / 99 %；超过 10 % 的对占全部对 |", "|---|---|---|---|"]
+    record = {"pairs": int(first.size), "walls": int(walls.shape[0]), "fluid": int(fluid.shape[0]),
+              "walls_second_plane": float((planes["offset_2"] < 0.0).mean())}
+    everyone = np.ones(first.size, dtype=bool)
+    for label, mask in (("全部对", everyone), ("壁面粒子离凹棱不到 h", near), ("其余", ~near)):
+        cells = []
+        for key, coefficient in (("first", unified), ("last", last_coefficient)):
+            signed = (coefficient - exact_coefficient) / exact_coefficient
+            entry_statistics = round7.statistics_of(np.abs(signed), mask, signed)
+            record.setdefault(label, {})[key] = entry_statistics
+            cells.append(cell(entry_statistics))
+        lines.append(f"| {label} | {int(mask.sum()):,}（{100.0 * mask.mean():.1f} %） | " + " | ".join(cells) + " |")
+    write_table("reflex.md", lines + [
+        "", f"宿主上的检查，不跑算例：流体里一块方形固体（边长 20 h，Δx = h / 4，折线网格），四个角的流体角是 270°。"
+            f"流体点 {fluid.shape[0]:,} 个、壁面点 {walls.shape[0]:,} 个（都在格点上，离壁面不到 h），σ_i 取精确值。"
+            "精确交点 = 线段进入方形的位置（四个半平面里最后穿过的那个）。"])
+    save("reflex.json", record)
+    return 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -513,11 +846,16 @@ def main() -> int:
     sub.add_argument("--device", type=int, default=1)
     sub.add_argument("--fluid", type=int, default=20_000)
     commands.add_parser("branches")
+    commands.add_parser("reflex")
+    for name in ("couette", "cavity", "cube", "rotor", "plates"):
+        commands.add_parser(name)
     arguments = parser.parse_args()
     if arguments.command == "compare-tables":
         compare_tables(json.loads((CACHE / "compare.json").read_text(encoding="utf-8")))
         return 0
-    return {"compare": compare, "verify": verify, "branches": branches}[arguments.command](arguments)
+    return {"compare": compare, "verify": verify, "branches": branches, "reflex": reflex, "couette": couette_table,
+            "cavity": cavity_table, "cube": cube_table, "rotor": rotor_table,
+            "plates": plates_table}[arguments.command](arguments)
 
 
 if __name__ == "__main__":

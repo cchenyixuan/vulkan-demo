@@ -2072,7 +2072,7 @@ ROUND7_HEXAGON_MESH = "hydrostatic_2d_hexagon_mesh_normals"                     
 
 
 def local_volume_variant(source: str, name: str, comment: str, force: bool, replacements: tuple = (),
-                         samples: int | None = None) -> None:
+                         samples: int | None = None, label: str | None = None) -> None:
     """cases/general_geometry/<name>: <source> with the local wall volume, both switches written: lattice_fill.
     wall_volume local (after the extent line) and numerics.wall_crossing.wall_shift_volume wall. samples: lattice_fill.
     wall_volume_samples (poisson layers: the area samples per dx and axis; unwritten 2, the seeding's candidates)."""
@@ -2098,7 +2098,8 @@ def local_volume_variant(source: str, name: str, comment: str, force: bool, repl
         added += [f"        {key}: {PER_LAYER_KEYS[key]}" for key in FILL_KEYS if key in PER_LAYER_KEYS]
     lines[extent[0] + 1:extent[0] + 1] = added
     text = "\n".join(lines).replace("material_library: materials.yaml", f"material_library: ../{source}/materials.yaml")
-    text = text.replace("schema_version: 2\n\n", f"schema_version: 2\n\n# {ROUND7_LABEL}, section 3: {comment}\n", 1)
+    text = text.replace("schema_version: 2\n\n",
+                        f"schema_version: 2\n\n# {label or ROUND7_LABEL + ', section 3'}: {comment}\n", 1)
     directory.mkdir(parents=True, exist_ok=True)
     (directory / "case.yaml").write_text(text, encoding="utf-8", newline="\n")
     print(f"[general_geometry_cases] wrote {(directory / 'case.yaml').relative_to(REPOSITORY_ROOT)}")
@@ -2164,6 +2165,26 @@ def write_phase2_round8(force: bool) -> None:
     unified(ROUND6_SPHERE, f"{ROUND6_SPHERE}_sdf_normals", "{file: walls.obj}", "the device check")
     for ratio in (5, 10):
         unified(couette_2d_case(ratio), f"{couette_2d_case(ratio)}_sdf_normals", inner, "the device check")
+    # added (beyond the brief), to read A2's result: the same run with the texture and the planes from the two circles'
+    # formulas, and with round 7's crossing (normals)
+    unified(ROUND8_COUETTE[10], f"{couette_2d_case(10)}_sdf_normals", inner,
+            "A2 (added, TEST: the texture and the planes straight from the two circles' formulas, planes_source "
+            "primitives)", name=f"{ROUND8_COUETTE[10]}_sdf_unified_exact",
+            replacements=(("        crossing: unified\n", "        crossing: unified\n        planes_source: primitives\n"),))
+    mesh_case(ROUND8_COUETTE[10], f"{ROUND8_COUETTE[10]}_sdf_normals", [inner], {},
+              f"A2 (added): {ROUND8_COUETTE[10]} with round 7's crossing (normals), for the same measure as the unified "
+              "one.", force, "texture", crossing="normals", label=ROUND8_LABEL)
+    if not (CASE_ROOT / f"{ROUND8_COUETTE[10]}_sdf_normals" / "walls.obj").exists() or force:
+        shutil.copyfile(CASE_ROOT / f"{couette_2d_case(10)}_sdf_normals" / "walls.obj",
+                        CASE_ROOT / f"{ROUND8_COUETTE[10]}_sdf_normals" / "walls.obj")
+    # --- section 5 (3-D, rule 6's poisson walls): the local wall volume from denser area samples, dx / 16 and dx / 32
+    # (dx / 8 is round 7's *_wall_volume_ab_s8); from 16 on sigma at the samples is interpolated from exact nodes
+    for source, levels in ((ROUND6_CUBE_N50, (16, 32)), ("hydrostatic_3d_hexagonal_prism_default", (32,))):
+        for level in levels:
+            local_volume_variant(source, f"{source}_wall_volume_ab_s{level}",
+                                 f"{source} with the local wall volume, the wall's area from a jittered lattice of "
+                                 f"dx / {level} in its layer's slab (wall_volume_samples {level}).", force, samples=level,
+                                 label=ROUND8_LABEL + ", section 5")
 
 
 def write_phase2_round7_wall_volume(force: bool) -> None:

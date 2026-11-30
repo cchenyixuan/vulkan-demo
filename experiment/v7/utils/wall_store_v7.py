@@ -277,9 +277,13 @@ def local_wall_areas(positions: np.ndarray, layers: np.ndarray, samples: np.ndar
 def local_wall_areas_dense(region, layered, per_spacing: int) -> np.ndarray:
     """lattice_fill.wall_volume_samples > 2: the same ratio from wall_layers_v7.slab_sample_counts (a jittered lattice
     of dx / per_spacing in the layers' slabs, about the seeding's lattice points)."""
-    from experiment.v7.utils.wall_layers_v7 import slab_sample_counts
-    counts = slab_sample_counts(region, layered.positions, layered.layers, layered.sample_parents,
-                                layered.sample_rotation, layered.corner, int(per_spacing))
+    from experiment.v7.utils.wall_layers_v7 import (INTERPOLATED_SAMPLES_FROM, slab_sample_counts,
+                                                    slab_sample_counts_interpolated)
+    # phase 2 round 8: from dx / 16 on, sigma at the samples is interpolated from exact nodes (round corners)
+    count_samples = (slab_sample_counts_interpolated if int(per_spacing) >= INTERPOLATED_SAMPLES_FROM
+                     and layered.corner == "round" else slab_sample_counts)
+    counts = count_samples(region, layered.positions, layered.layers, layered.sample_parents,
+                           layered.sample_rotation, layered.corner, int(per_spacing))
     return counts / float(per_spacing) ** (2 if region.dimension == 2 else 3)
 
 
