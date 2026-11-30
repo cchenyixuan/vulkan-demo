@@ -1329,7 +1329,8 @@ LATER_DEFAULT_CASES = ("hydrostatic_2d_triangle_default", "cavity_2d_n250_rot45_
                        "hydrostatic_3d_box_block_mesh", "hydrostatic_3d_box_block_mesh_normals",
                        "cavity_3d_box_block_mesh", "cavity3d_re1000_n100_hdx4_mesh",
                        # phase 2 round 11: the block's two controls
-                       "hydrostatic_3d_box_block_mesh_lattice_walls", "hydrostatic_3d_box_block_mesh_h5")
+                       "hydrostatic_3d_box_block_mesh_lattice_walls", "hydrostatic_3d_box_block_mesh_h5",
+                       "cavity3d_re1000_n100_hdx4_mesh_frame")
 PHASE2_ROUND3_GENERATION = (   # 4.1: every geometry of round 2's re-judging and the two 45-degree ones
     "cavity_2d_n250_box_lattice", "cavity_2d_n250_rot30_walls", "cavity_2d_n250_rot45_walls", "hydrostatic_2d_hexagon",
     "hydrostatic_2d_triangle", "hydrostatic_2d_circle", "taylor_couette_2d_r10", "taylor_couette_2d_r20",
@@ -2420,6 +2421,30 @@ def write_phase2_round11(force: bool) -> None:
                      ("  max_incoming: 32\n", "  max_incoming: 64\n")],
                     f"{ROUND11_LABEL}, section 4 (a control): {ROUND10_BLOCK_3D_STATIC} with h = 5 dx (0.1) instead of "
                     "4 dx, dx unchanged; the default walls (poisson-seeded layers, now 5 of them).", force)
+    # ---- section 5: the mesh cavity of round 10 with a frame for the voxel grid. Without geometry.frame the grid's
+    # origin comes from the bounding box of every particle and the voxel boundaries fall 2.1-2.9 dx inside the fluid
+    # from each wall: every axis flags 13 dx of fluid as near-wall. With the frame [-0.564, 0.556]^3 the origin is
+    # -0.584 (= lower corner - h / 2): the boundaries lie 0.1 dx and 0.9 dx inside the walls (as the box path's, mirrored),
+    # 9 dx per axis.
+    target = ROUND10_BENCHMARK + "_frame"
+    own_header_case(ROUND10_BENCHMARK, target, [("geometry:\n  particles: []\n", "geometry:\n  frame: frame.obj\n  particles: []\n")],
+                    f"{ROUND11_LABEL}, section 5: {ROUND10_BENCHMARK} with geometry.frame (the bounding box "
+                    "[-0.564, 0.556]^3 that the voxel grid is anchored on: origin -0.584, 29 voxels a side), so that the "
+                    "voxel boundaries lie 0.1 dx and 0.9 dx inside the walls instead of 2.1-2.9 dx: the wall store "
+                    "flags 9 dx of fluid per axis as near-wall instead of 13 dx. A timing case; nothing else differs.",
+                    force)
+    for name, shape in (("walls.obj", mesh_shapes.box_3d((-ROUND10_BENCHMARK_HALF,) * 3, (ROUND10_BENCHMARK_HALF,) * 3,
+                                                         groups={"y+": "lid"})),):
+        if not (CASE_ROOT / target / name).exists() or force:
+            vertices, elements, groups = shape
+            mesh_shapes.write_obj(CASE_ROOT / target / name, vertices, elements, groups, 3)
+    if not (CASE_ROOT / target / "frame.obj").exists() or force:
+        low, high = -0.564, 0.556
+        (CASE_ROOT / target / "frame.obj").write_text(
+            "# the voxel grid's bounding box (8 corners)\n" + "".join(
+                f"v {x} {y} {z}\n" for x in (low, high) for y in (low, high) for z in (low, high)),
+            encoding="utf-8", newline="\n")
+        print(f"[general_geometry_cases] wrote cases/general_geometry/{target}/frame.obj")
     for target in (ROUND11_BLOCK_LATTICE, ROUND11_BLOCK_SUPPORT):
         for name, half in (("box.obj", box), ("block.obj", block)):
             if not (CASE_ROOT / target / name).exists() or force:

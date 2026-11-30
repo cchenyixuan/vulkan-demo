@@ -23,6 +23,9 @@ the case's initial state by the production orchestrator (ChainOrchestratorV7) an
 A row counts as written when any of its components is finite. wall_crossing_fluid_inverse is written for the
 particles with a wall pair only: there a row is a dropout when it is not written in a repeat but is in the repeats
 before and after it.
+  part A also reads acceleration and shift after every step and counts the alive fluid rows whose bits equal the
+         step before's: a row that force did not write keeps its old bits, so "no unchanged row" means "no row lost"
+         for these two buffers on two cards too (the reverse does not hold: a particle at rest may keep its bits).
 """
 
 from __future__ import annotations
@@ -198,7 +201,17 @@ def sentinel_worker(arguments) -> int:
         names_a = [name for name in STEP_BUFFERS if all(name in simulator.buffers for simulator in simulators)]
         histories = [[] for _ in simulators]
         fluids = [[] for _ in simulators]
+        previous = [None for _ in simulators]
+        unchanged = [{"acceleration": [], "shift": []} for _ in simulators]
         finite_all = True
+
+        def force_outputs(simulator, slab) -> dict:
+            raw = simulator.readback_buffers_batch(["acceleration", "shift"])
+            capacity = slab.capacities.total_pool_capacity()
+            first = simulator.own_first_pid()
+            rows = slice(first, first + slab.capacities.own_pool_size)
+            return {name: np.frombuffer(raw[name], dtype=np.uint32)[:capacity * 4].reshape(capacity, 4)[rows].copy()
+                    for name in ("acceleration", "shift")}
         for repeat in range(arguments.repeats):
             for simulator, slab in zip(simulators, chain.slabs):
                 fill(simulator, slab, names_a)
@@ -209,13 +222,23 @@ def sentinel_worker(arguments) -> int:
                 finite_all = finite_all and finite
                 fluids[index].append(fluid)
                 histories[index].append(written(simulator, slab, names_a))
+                bits = force_outputs(simulator, slab)
+                if previous[index] is not None:
+                    for name in ("acceleration", "shift"):
+                        same = (bits[name] == previous[index][name]).all(axis=1)
+                        unchanged[index][name].append(int((same & fluid).sum()))
+                previous[index] = bits
             if not finite_all:
                 break
         for index, simulator in enumerate(simulators):
             status = simulator.readback_global_status()
             record["slabs"].append({"fluid": [int(fluid.sum()) for fluid in fluids[index]],
                                     "alive": int(status["alive_particle_count"]),
-                                    "step": tally(histories[index], fluids[index], names_a)})
+                                    "step": tally(histories[index], fluids[index], names_a),
+                                    "near_wall_written": (histories[index][0]["wall_crossing_fluid_inverse"]
+                                                          & fluids[index][0]).sum().item()
+                                    if "wall_crossing_fluid_inverse" in names_a else None,
+                                    "unchanged": unchanged[index]})
         record["step_buffers"] = names_a
         record["state_finite_after_steps"] = finite_all
         record["step_repeats_done"] = len(histories[0])
@@ -305,11 +328,9 @@ def sentinel(arguments) -> int:
 
 def sentinel_table(arguments) -> int:
     out = ROUND / "sentinel"
-    short = {"correction_inverse": "修正矩阵的逆", "density_gradient_kernel_sum": "密度梯度和核和",
-             "density_pressure_scratch": "密度", "wall_crossing_fluid_inverse": "近墙的 A_f⁻¹", "acceleration": "加速度",
-             "shift": "位移修正"}
-    lines = ["| 路径和算例 | 卡 | 流体粒子 | 整步（融合遍在正式的一步里）：20 次里没写到的行，各缓冲的最大值 | "
-             "两遍单独录（融合遍 + 受力，一张卡）：同左，另加加速度和位移修正 | 20 次里漏写的行合计 |", "|---|---|---|---|---|---|"]
+    lines = ["| 路径和算例 | 卡 | 流体粒子 | 整步里漏写的行（融合遍的输出；20 步各缓冲的最大值） | 整步前后逐位没变的行：加速度 / 位移修正"
+             "（19 步里的最大值） | 两遍单独录时漏写的行（6 个缓冲的最大值；只有一张卡能做） | 20 次里漏写的行合计 |",
+             "|---|---|---|---|---|---|---|"]
     summary = {}
     for key, label, _, _, two in SENTINEL_CONFIGURATIONS:
         for devices, text in (("0", "0 号卡"), ("1", "1 号卡"), ("01", "两张卡")):
@@ -317,32 +338,36 @@ def sentinel_table(arguments) -> int:
                 continue
             file = out / f"{key}_cards{devices}.json"
             if not file.exists():
-                lines.append(f"| {label} | {text} | 没做 | | | |")
+                lines.append(f"| {label} | {text} | 没做 | | | | |")
                 continue
             record = json.loads(file.read_text(encoding="utf-8"))
             total = 0
-            cells = []
-            for part in ("step", "passes"):
-                parts = []
-                for index, slab in enumerate(record["slabs"]):
-                    if part not in slab:
-                        continue
-                    values = {name: entry["missing"] for name, entry in slab[part].items()}
-                    total += sum(sum(items) for items in values.values())
-                    text_values = "，".join(f"{short[name]} {max(items) if items else 0}" for name, items in values.items())
-                    parts.append((f"块 {index}：" if len(record["slabs"]) > 1 else "") + text_values)
-                cells.append("；".join(parts) if parts else "—（两张卡上做不了，见下）")
-            if not record.get("state_finite_after_steps", True):
-                cells[0] += "；**状态里出现了非有限值**"
+            step, same, passes = [], [], []
+            for slab in record["slabs"]:
+                values = [max(entry["missing"] or [0]) for entry in slab["step"].values()]
+                total += sum(sum(entry["missing"]) for entry in slab["step"].values())
+                step.append(str(max(values)))
+                same.append(f"{max(slab['unchanged']['acceleration'] or [0])} / {max(slab['unchanged']['shift'] or [0])}")
+                if "passes" in slab:
+                    total += sum(sum(entry["missing"]) for entry in slab["passes"].values())
+                    passes.append(str(max(max(entry["missing"] or [0]) for entry in slab["passes"].values())))
             fluid = " + ".join(f"{slab['fluid'][0]:,}" for slab in record["slabs"])
-            summary[f"{key}_{devices}"] = total
-            lines.append(f"| {label} | {text} | {fluid} | {cells[0]} | {cells[1]} | {'**' + str(total) + '**' if total else '0'} |")
-    done = [value for value in summary.values()]
-    lines += ["", f"本机，驱动 576.88，默认构建。每个配置：正式的调度器从算例的初始状态起步，先走 {arguments.warmup if hasattr(arguments, 'warmup') else 200} 步，"
-                  "然后重复 20 次。“整步”= 每次在正式的一步之前把这一步会重新算的缓冲填成 NaN，走完一步数还是 NaN 的流体粒子行；"
-                  "“两遍单独录”= 把融合遍和受力遍按一步里的录法（拆分的地方拆分）单独录一次，这样加速度和位移修正也能先填 NaN。"
-                  "近墙的 A_f⁻¹ 只有近墙粒子会写，那一栏数的是“前后两次都写了、这一次没写”的行。",
-              "", f"做了 {len(done)} 个配置，其中漏写不为 0 的 {sum(1 for value in done if value)} 个。"]
+            flag = "" if record.get("state_finite_after_steps", True) else "；**状态里出现了非有限值**"
+            summary[f"{key}_{devices}"] = {"missing": total, "unchanged": same,
+                                           "near_wall": [slab.get("near_wall_written") for slab in record["slabs"]]}
+            lines.append(f"| {label} | {text} | {fluid} | {' + '.join(step)}{flag} | {'；'.join(same)} | "
+                         f"{passes[0] if passes else '—'} | {'**' + str(total) + '**' if total else '0'} |")
+    done = [entry["missing"] for entry in summary.values()]
+    lines += ["", "本机，驱动 576.88，默认构建，不带时间戳。每个配置：正式的调度器从算例的初始状态起步，先走 200 步，然后重复 20 次。",
+              "", "- **整步**：每次在正式的一步之前，把这一步会重新算的缓冲（修正矩阵的逆、密度梯度和核和、密度的暂存，一般几何和盒子路径的 "
+                  "crossing 另有近墙的 A_f⁻¹）在每一块上填成 NaN，走完一步，数流体粒子里还是 NaN 的行。两张卡时就是真的在两张卡上走一步。"
+                  "近墙的 A_f⁻¹ 只有近墙粒子会写，数的是“前后两次都写了、这一次没写”的行。",
+              "- **逐位没变的行**：加速度和位移修正在一步的开头被预测步读，不能预先填 NaN；改成每步之后读回来，数与上一步逐位相同的行。"
+                  "受力遍没写到的行会保留旧值，所以“没有不变的行”就说明“没有漏写的行”；反过来不成立（静止不动的粒子的值可以不变）。",
+              "- **两遍单独录**：把融合遍和受力遍按一步里的录法（拆分的地方拆分）单独录一次，六个缓冲（上面四个加上加速度、位移修正）"
+                  "全部先填 NaN。这要一块占满一张卡，两张卡的链上做不了。",
+              "", f"做了 {len(done)} 个配置，其中漏写不为 0 的 {sum(1 for value in done if value)} 个。"
+                  "检查本身核对过：同样的填法但不走那一步，2-D 方腔的 63,001 个流体粒子行全部被数成没写到。"]
     write_table("sentinel.md", lines)
     save("sentinel.json", summary)
     return 0
@@ -454,6 +479,254 @@ def lattice_table(record: dict) -> None:
     write_table("lattice_check.md", lines)
 
 
+# ------------------------------------------------------------------------------------------------ section 5
+VOXEL_BOX = "cases/cavity3d_re1000_n100_hdx4_crossing/case.yaml"
+VOXEL_MESH = f"{G}/cavity3d_re1000_n100_hdx4_mesh/case.yaml"
+VOXEL_MESH_FRAME = f"{G}/cavity3d_re1000_n100_hdx4_mesh_frame/case.yaml"
+VOXEL_WALL = 0.505
+
+
+def near_wall_count(case, grid) -> int:
+    """The fluid particles in the wall store's near-wall voxels of a grid: the solver's rule
+    (wall_store_v7.near_wall_flags; SphSimulatorV7.wall_crossing_near_wall_fluid_count counts the same)."""
+    from experiment.v7.utils.wall_store_v7 import _voxel_coordinates, _voxel_ids, near_wall_flags
+    support = float(case.wall_source.smoothing_length)
+    flags = near_wall_flags(case.wall_source, grid)
+    positions = np.asarray(case.initial.positions, dtype=np.float64)
+    coordinates = _voxel_coordinates(positions, grid, support)
+    return int((flags[_voxel_ids(coordinates, grid)] != 0).sum())
+
+
+def boundary_offsets(grid, support: float, spacing: float) -> list:
+    """Per axis: how far inside the fluid the first voxel boundary lies from the wall at -0.505 and from the wall at
+    +0.505, in dx."""
+    out = []
+    for origin in (grid.origin_x, grid.origin_y, grid.origin_z):
+        low = (-VOXEL_WALL - origin) / support
+        first = origin + np.ceil(low - 1e-9) * support            # the first boundary at or inside the low wall
+        high = (VOXEL_WALL - origin) / support
+        last = origin + np.floor(high + 1e-9) * support           # the last boundary at or inside the high wall
+        out.append(((first + VOXEL_WALL) / spacing, (VOXEL_WALL - last) / spacing))
+    return out
+
+
+def voxels(arguments) -> int:
+    import dataclasses
+    from scipy.spatial import cKDTree
+    record = {"cases": {}, "shifts": []}
+    for key, case_path in (("box", VOXEL_BOX), ("mesh", VOXEL_MESH), ("mesh_frame", VOXEL_MESH_FRAME)):
+        if not (REPOSITORY_ROOT / case_path).exists():
+            continue
+        case = cached_case((REPOSITORY_ROOT / case_path).resolve())
+        support = float(case.wall_source.smoothing_length)
+        spacing = support / 4.0
+        fluid = np.asarray(case.initial.positions, dtype=np.float64)
+        walls = case.wall_source.positions.astype(np.float64)
+        # strictly closer than h (a lattice's fluid layer 3.5 dx from the wall has a wall at exactly h)
+        distance, _ = cKDTree(walls).query(fluid, k=1, distance_upper_bound=support * (1.0 - 1.0e-5))
+        grid = case.grid
+        entry = {"fluid": int(fluid.shape[0]), "walls": int(walls.shape[0]),
+                 "origin": [grid.origin_x, grid.origin_y, grid.origin_z],
+                 "dims": [grid.grid_dimension_x, grid.grid_dimension_y, grid.grid_dimension_z],
+                 "boundaries": boundary_offsets(grid, support, spacing),
+                 "near_wall": near_wall_count(case, grid), "within_support": int(np.isfinite(distance).sum()),
+                 "walls_lowest": walls.min(axis=0).tolist(), "walls_highest": walls.max(axis=0).tolist()}
+        record["cases"][key] = entry
+        print(f"[voxels] {key}: {json.dumps(entry, default=float)}", flush=True)
+        if key == "mesh":
+            for quarter in (0, 1, 2, 3):
+                # the origin moved by quarter / 4 of a voxel along the three axes together (toward -, one voxel more
+                # per axis so that the grid still holds every particle)
+                shift = quarter * support / 4.0
+                moved = dataclasses.replace(grid, origin_x=grid.origin_x - shift, origin_y=grid.origin_y - shift,
+                                            origin_z=grid.origin_z - shift,
+                                            grid_dimension_x=grid.grid_dimension_x + (1 if quarter else 0),
+                                            grid_dimension_y=grid.grid_dimension_y + (1 if quarter else 0),
+                                            grid_dimension_z=grid.grid_dimension_z + (1 if quarter else 0))
+                row = {"quarter": quarter, "origin": [moved.origin_x, moved.origin_y, moved.origin_z],
+                       "boundaries": boundary_offsets(moved, support, spacing), "near_wall": near_wall_count(case, moved)}
+                record["shifts"].append(row)
+                print(f"[voxels] mesh, origin moved by -{quarter}/4 voxel: {json.dumps(row, default=float)}", flush=True)
+        save("voxels.json", record)
+    voxels_table(record)
+    return 0
+
+
+def voxels_table(record: dict) -> None:
+    def thickness(pair) -> float:
+        """The near-wall thickness on the two sides of an axis for boundaries s_low, s_high inside the fluid: a voxel
+        whose near face is closer than 3.5 dx to the wall plane (h less the half spacing of the first wall layer) is
+        flagged whole."""
+        return sum(value + 4.0 if value < 3.5 else value for value in pair)
+
+    def cells(entry_boundaries) -> str:
+        return "；".join(f"{low:.2f} / {high:.2f}" for low, high in entry_boundaries)
+
+    lines = ["| 算例和体素原点 | 原点（x, y, z） | 第一条体素边界在流体里离墙多远（Δx）：每个轴 低侧 / 高侧 | 每个轴两侧标成近墙的厚度之和（Δx） | "
+             "近墙体素里的流体粒子 | 占流体 |", "|---|---|---|---|---|---|"]
+    names = {"box": "盒子路径（原点由 `frame.obj` 的包围盒定）", "mesh": "**网格路径，默认（原点由全部粒子的包围盒定）**",
+             "mesh_frame": "网格路径，加一个 `geometry.frame`（体素边界贴着墙）"}
+    for key in ("box", "mesh"):
+        if key not in record["cases"]:
+            continue
+        entry = record["cases"][key]
+        lines.append(f"| {names[key]} | " + ", ".join(f"{value:.4f}" for value in entry["origin"]) + f" | {cells(entry['boundaries'])} | "
+                     + " / ".join(f"{thickness(pair):.1f}" for pair in entry["boundaries"])
+                     + f" | {entry['near_wall']:,} | {100.0 * entry['near_wall'] / entry['fluid']:.1f} % |")
+        if key == "mesh":
+            for row in record["shifts"][1:]:
+                lines.append(f"| 网格路径，原点沿三个轴一起挪 {row['quarter']}/4 个体素 | "
+                             + ", ".join(f"{value:.4f}" for value in row["origin"]) + f" | {cells(row['boundaries'])} | "
+                             + " / ".join(f"{thickness(pair):.1f}" for pair in row["boundaries"])
+                             + f" | {row['near_wall']:,} | {100.0 * row['near_wall'] / entry['fluid']:.1f} % |")
+    if "mesh_frame" in record["cases"]:
+        entry = record["cases"]["mesh_frame"]
+        lines.append(f"| {names['mesh_frame']} | " + ", ".join(f"{value:.4f}" for value in entry["origin"])
+                     + f" | {cells(entry['boundaries'])} | " + " / ".join(f"{thickness(pair):.1f}" for pair in entry["boundaries"])
+                     + f" | {entry['near_wall']:,} | {100.0 * entry['near_wall'] / entry['fluid']:.1f} % |")
+    for key, label in (("box", "盒子路径"), ("mesh", "网格路径")):
+        if key in record["cases"]:
+            entry = record["cases"][key]
+            lines.append(f"| 下限，{label}：离某个壁面粒子不到 h 的流体粒子（按粒子判定） | — | — | 每侧 3 层粒子 | "
+                         f"{entry['within_support']:,} | {100.0 * entry['within_support'] / entry['fluid']:.1f} % |")
+    lines += ["", "3-D 方腔 N = 100（盒子 ±0.505，Δx = 0.01，h = 4Δx = 体素边长，每边 101 个流体粒子）。计数用求解器启动时标近墙体素的同一条规则"
+                  "（`wall_store_v7.near_wall_flags`：体素的立方体离某个壁面粒子不到 h 就标），在宿主上数，不运行。",
+              "", "规则的后果：第一层壁面粒子在墙后 0.5Δx，所以近面离墙不到 3.5Δx 的体素整个被标上。设第一条体素边界在流体里离墙 s："
+                  "s < 3.5 时这一侧标到 s + 4，s ≥ 3.5 时只标到 s。盒子宽 101Δx，除以 4 余 1，所以两侧的 s 之和是 1 或 5："
+                  "和是 1（或一侧 ≥ 3.5）时两侧共 9Δx，两侧都在 2.5 左右时共 13Δx。"]
+    write_table("voxels.md", lines)
+
+
+# ------------------------------------------------------------------------------------------------ section 4: the run
+def block_runs(arguments) -> int:
+    """The block at rest to t = 2: round 10's default walls (its run to t = 5, cut at t = 2 for the histories; its
+    last state is t = 5's) next to the lattice walls (and the h = 5 dx control when it ran)."""
+    import csv
+    from experiment.wall_crossing import geometry_p2_round10 as round10
+    rows_out = []
+    record = {}
+    for key, label, directory, case, spacing, support in (
+            ("default", "默认的壁面（泊松撒种加松弛；第十轮的运行）",
+             ROUND10 / "remote" / "rest" / "hydrostatic" / "block3d_rest", BLOCK_DEFAULT, 0.02, 0.08),
+            ("lattice", "**规整的点阵壁面（对照）**",
+             ROUND / "remote" / "rest" / "hydrostatic" / "block3d_lattice_walls", BLOCK_LATTICE, 0.02, 0.08),
+            ("support", "默认的壁面，h = 5Δx（加跑）",
+             ROUND / "remote" / "rest" / "hydrostatic" / "block3d_h5", BLOCK_SUPPORT, 0.02, 0.10)):
+        if not (directory / "series.csv").exists():
+            continue
+        with open(directory / "series.csv", encoding="utf-8") as handle:
+            rows = list(csv.DictReader(handle))
+        summary = json.loads((directory / "summary.json").read_text(encoding="utf-8"))
+        scale = round10.rest_scale(summary)
+        moments = np.array([float(row["time"]) for row in rows])
+        distance = np.array([float(row["wall_distance_minimum"]) for row in rows]) / spacing
+        early = moments <= 2.05
+        tail = [row for row in rows if 1.6 - 1e-6 <= float(row["time"]) <= 2.05]
+        rms = float(np.sqrt(np.mean([float(row["speed_root_mean_square"]) ** 2 for row in tail]))) / scale
+        peak = max(float(row["speed_maximum"]) for row in tail) / scale
+        where = round10.nearest_particles(case, directory, spacing, support)
+        entry = {"alive": sorted({int(row["alive"]) for row in rows}), "minimum": float(distance[early].min()),
+                 "minimum_time": float(moments[early][distance[early].argmin()]),
+                 "negative": int((distance[early] < 0.0).sum()), "samples": int(early.sum()),
+                 "history": [[float(moment), float(value)] for moment, value in zip(moments[early], distance[early])],
+                 "rms": rms, "max": peak, "where": where, "final_time": float(summary["time"]),
+                 "energy": [round10.value_at(rows, "kinetic_energy", moment) for moment in (1.0, 2.0)]}
+        record[key] = entry
+        history = "，".join(f"{value:+.2f}" for moment, value in entry["history"][2::3])
+        rows_out.append(f"| {label} | {', '.join(f'{count:,}' for count in entry['alive'])} | {entry['minimum']:+.3f}（t = "
+                        f"{entry['minimum_time']:.2f}）；{entry['negative']} / {entry['samples']} | {history} | "
+                        f"{where['behind']}；{where['below_floor']}（{where['block_edges']} / {where['block_faces']} / "
+                        f"{where['box']}），t = {entry['final_time']:.1f} | {rms:.2e} / {peak:.2e} | "
+                        + " / ".join(f"{value:.2e}" for value in entry["energy"]) + " |")
+    lines = ["| 壁面 | 流体粒子 | 到 t = 2 为止离墙最小距离 / Δx（出现在 t）；为负的采样时刻 | 离墙最小距离的历史（每 0.36 一个，从 t = 0.36 起） | "
+             "末状态：墙后的流体粒子数；离墙不到 0.25Δx 的（块的棱线上 / 块的面上 / 盒壁旁），末状态的时刻 | "
+             "t = 1.6–2.0 的速度：rms / 最大（√(gH)） | 动能：t = 1 / t = 2 |", "|---|---|---|---|---|---|---|"] + rows_out
+    verdict = ""
+    if "lattice" in record:
+        entry = record["lattice"]
+        good = entry["minimum"] > 0.0 and entry["where"]["block_edges"] <= 4
+        bad = entry["minimum"] < 0.0
+        verdict = ("**好了**：全程离墙最小距离为正，末状态棱线上离墙不到 0.25Δx 的粒子 " + str(entry["where"]["block_edges"])
+                   + " 个（线：不超过 4 个；默认 21 个）。原因是 3-D 壁面的随机排布。" if good else
+                   ("**没好**：离墙最小距离仍然为负。" if bad else "介于两者之间，不下结论。"))
+        record["verdict"] = "good" if good else ("bad" if bad else "between")
+    lines += ["", "`hydrostatic.py` 到 t = 2，远端的 RTX 5090；同一个几何（盒 64Δx、块 24Δx）、同样的流体（贴壁填充加松弛，248,320 个）、"
+                  "同样的交点（统一写法）。默认那一行是第十轮跑到 t = 5 的那次：历史取到 t = 2 为止，末状态是 t = 5 的。", "", "按任务书的规则："
+              + verdict]
+    write_table("block_runs.md", lines)
+    save("block_runs.json", record)
+    return 0
+
+
+# ------------------------------------------------------------------------------------------------ section 3
+SPEED_REMOTE = ROUND / "remote" / "speed"
+# the local machine (driver 576.88), claude/thesis_check_report.md 3.8 (kernel_timing.py, a stamp per step; one card)
+SPEED_LOCAL = {"n250": {"label": "2-D 250²", "simple": 205.0, "crossing": 218.8, "adami": 285.2},
+               "n500": {"label": "2-D 500²", "simple": 425.3, "crossing": 391.4, "adami": 512.7},
+               "n1000": {"label": "2-D 1000²", "simple": 1335.6, "crossing": 1210.0, "adami": 1481.7},
+               "3d": {"label": "3-D 1M（101³）", "simple": 8962.3, "crossing": 8253.7, "adami": 10575.2}}
+
+
+def kernel_timing_step(directory: pathlib.Path, label: str):
+    """(median, minimum, maximum) of the whole-step time in µs over the rounds of a kernel_timing.py run."""
+    file = directory / "summary.json"
+    if not file.exists():
+        return None
+    entry = json.loads(file.read_text(encoding="utf-8"))["labels"].get(label)
+    if entry is None:
+        return None
+    value = (entry.get("kernels") or {}).get("step_total_us")       # the GPU time of a whole step (11.7.3's number)
+    if value is None:
+        return None
+    return float(value["median_us"]), float(value["minimum_us"]), float(value["maximum_us"])
+
+
+def plain_step(directory: pathlib.Path, label: str):
+    file = directory / "summary.json"
+    if not file.exists():
+        return None
+    entry = json.loads(file.read_text(encoding="utf-8"))["labels"].get(label)
+    if entry is None or not entry.get("steady_fps"):
+        return None
+    rate = entry["steady_fps"]
+    return 1.0e6 / rate["median"], 1.0e6 / rate["maximum"], 1.0e6 / rate["minimum"]
+
+
+def speed(arguments) -> int:
+    record = {}
+    lines = ["| 算例（一张卡） | 量法 | 远端（驱动 610.88）：simple / crossing / adami，每步 µs | 远端：crossing ÷ simple | "
+             "本机（576.88）：同 | 差（百分点） | 远端：crossing ÷ adami | 本机：同 | 差（百分点） |",
+             "|---|---|---|---|---|---|---|---|---|"]
+    for key, local in SPEED_LOCAL.items():
+        for method, label, reader, directory in (
+                ("stamped", "每步打一个时间戳（与本机的量法相同）", kernel_timing_step, SPEED_REMOTE / f"stamped_{key}"),
+                ("plain", "不带任何时间戳", plain_step, SPEED_REMOTE / f"plain_{key}")):
+            values = {wall: reader(directory, wall) for wall in ("simple", "crossing", "adami")}
+            if any(value is None for value in values.values()):
+                lines.append(f"| {local['label']} | {label} | 没量到 | | | | | | |")
+                continue
+            ratios = (values["crossing"][0] / values["simple"][0], values["crossing"][0] / values["adami"][0])
+            local_ratios = (local["crossing"] / local["simple"], local["crossing"] / local["adami"])
+            differences = (100.0 * (ratios[0] - local_ratios[0]), 100.0 * (ratios[1] - local_ratios[1]))
+            record[f"{key}_{method}"] = {"values": values, "ratios": ratios, "local": local_ratios,
+                                         "differences": differences}
+
+            def mark(value: float) -> str:
+                return f"**{value:+.1f}**" if abs(value) > 3.0 else f"{value:+.1f}"
+
+            lines.append(f"| {local['label']} | {label} | "
+                         + " / ".join(f"{values[wall][0]:,.1f}" for wall in ("simple", "crossing", "adami"))
+                         + f" | {ratios[0]:.3f} | {local_ratios[0]:.3f} | {mark(differences[0])} | {ratios[1]:.3f} | "
+                           f"{local_ratios[1]:.3f} | {mark(differences[1])} |")
+    lines += ["", "远端：RTX 5090，驱动 610.88，一张卡，冻结的 e924d765，三种壁面交错 3 轮取中位数。“每步打一个时间戳”= `kernel_timing.py`"
+                  "（`V7_BENCH_TICK_DETAIL=step`；2-D 4000 步丢前 2000，3-D 2000 步丢前 1000），与本机的数量法相同；"
+                  "“不带任何时间戳”= `dual_timing.py --device-map 0 --no-anatomy`（2-D 4000 / 2000，3-D 3000 / 1000）。"
+                  "本机的数引自 `thesis_check_report.md` 3.8（每步 µs：见该表），没有重量。差超过 3 个百分点的加粗。"]
+    write_table("speed.md", lines)
+    save("speed.json", record)
+    return 0
+
+
 # ------------------------------------------------------------------------------------------------ main
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -470,14 +743,18 @@ def main() -> int:
         sub.add_argument("--warmup", type=int, default=200)
         sub.add_argument("--only", default="")
         sub.add_argument("--limit", type=float, default=3300.0)
-    for name in ("lattice-check", "lattice-table"):
+    for name in ("lattice-check", "lattice-table", "voxels", "voxels-table", "block-runs", "speed"):
         commands.add_parser(name)
     arguments = parser.parse_args()
     if arguments.command == "lattice-table":
         lattice_table(load("lattice_check.json"))
         return 0
+    if arguments.command == "voxels-table":
+        voxels_table(load("voxels.json"))
+        return 0
     return {"sentinel-worker": sentinel_worker, "sentinel": sentinel, "sentinel-table": sentinel_table,
-            "lattice-check": lattice_check}[arguments.command](arguments)
+            "lattice-check": lattice_check, "voxels": voxels, "block-runs": block_runs,
+            "speed": speed}[arguments.command](arguments)
 
 
 if __name__ == "__main__":

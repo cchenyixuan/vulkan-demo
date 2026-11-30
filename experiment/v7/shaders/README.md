@@ -511,6 +511,18 @@ runs. The remote card (driver 610.88) runs the same SPIR-V at 104 steps/s for bo
 without). Changing only the order of the two dispatches is erratic (the turned cube 97, the mesh box 62). No default
 was changed.
 
+Phase 2, round 11 (`claude/general_geometry_phase2_report.md` 第十一轮: the supplement to the close of phase 2).
+**No shader changed and no default changed.** Decided: the split dispatch stays the default for the `*_mesh_planes`
+modules; on the local machine (driver 576.88) a mesh case is run with `V7_WALL_CROSSING_SPLIT_DISPATCH=0` by hand.
+Recorded on the old driver before any update: with NaN-filled outputs, 24 configurations x 20 repeats (the box path's
+crossing / simple / adami, the general path, the `*_mesh_planes` modules with and without the split; each local card
+alone and both together) leave no row unwritten. The box path's speed ratios hold on the remote driver 610.88 (crossing
+/ simple 0.90-0.93 from 500^2 up and in 3-D, crossing / adami 0.74-0.85; only the 2-D 250^2 case moves, by 5-8
+percentage points). The near-wall flags (`wall_store_v7.near_wall_flags`: a voxel whose cube is closer than h to a
+wall) mark 9 dx of fluid per axis in the box path's N = 100 cavity and 13 dx in the mesh path's, whose grid origin
+(from the particles' bounding box) falls at the worst place; a `geometry.frame` moves it (349k -> 252k near-wall fluid
+particles) but the step rate gains 0.7 % only.
+
 Free: none in 116-130. `_test_seam_layout.py` (`check_packed_shader_layout`) fails when one id names two constants.
 
 ---

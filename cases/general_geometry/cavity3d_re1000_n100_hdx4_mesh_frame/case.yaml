@@ -1,0 +1,66 @@
+schema_version: 2
+
+# PHASE 2 ROUND 11 (claude/general_geometry_phase2_report.md, 第十一轮), section 5: cavity3d_re1000_n100_hdx4_mesh with
+# geometry.frame (the bounding box [-0.564, 0.556]^3 that the voxel grid is anchored on: origin -0.584, 29 voxels a
+# side), so that the voxel boundaries lie 0.1 dx and 0.9 dx inside the walls instead of 2.1-2.9 dx: the wall store
+# flags 9 dx of fluid per axis as near-wall instead of 13 dx. A timing case; nothing else differs.
+
+time:
+  total: null
+  max_steps: null
+  output_cadence: null
+
+physics:
+  dimension: 3
+  h: 0.040000
+  particle_radius: 0.005000
+  lattice: grid
+  calibrate_volume: true
+  speed_of_sound: 100
+  power: 7
+  cfl: 0.15
+  gravity: [0.0, 0.0, 0.0]
+
+numerics:
+  use_density_diffusion: true
+  delta_coefficient: 0.1
+  use_kcg_correction: true
+  regularization:
+    xi: 0.001
+    det_threshold: 1.0e-4
+    frobenius_max: 10.0
+  epsilon_squared_factor: 0.0025
+  use_pst: true
+  pst_main: 0.1
+  pst_anti: 0.0005
+  defrag_enabled: true
+  defrag_cadence: 1000
+  defrag_order: prefix
+  wall_boundary: crossing
+  volume_constraint:
+    enabled: true
+  wall_crossing:
+    geometry:
+      mesh:
+        files:
+          - {file: walls.obj, groups: {lid: 1}}
+        use: region
+      bodies:
+        - {name: fixed, velocity: [0.0, 0.0, 0.0]}
+        - {name: lid, velocity: [1.0, 0.0, 0.0]}
+      lattice_fill:
+        fluid_material: stick_water
+        wall_material: stick_wall
+        extent: {lower: [-0.625, -0.625, -0.625], upper: [0.625, 0.625, 0.625]}
+
+capacities:
+  pool_size: auto
+  max_per_voxel: 128
+  max_incoming: 32
+  workgroup: 128
+
+material_library: ../../cavity3d_re1000_n100/materials.yaml
+
+geometry:
+  frame: frame.obj
+  particles: []
