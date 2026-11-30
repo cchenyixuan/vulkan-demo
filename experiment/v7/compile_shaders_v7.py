@@ -239,6 +239,8 @@ SHADER_VARIANTS = (
     # relaxation's shift with every neighbour's own volume (fluid_relax_v7.WALL_VOLUME_SHADER)
     *WALL_VOLUME_VARIANTS,
     ("fluid_relax_wall_volume", "fluid_relax.comp", ("FLUID_RELAX_WALL_VOLUME_SHIFT",)),
+    # phase 2 round 9: wall_shift_volume relative in the fluid relaxation (walls packed with -V_j)
+    ("fluid_relax_wall_volume_relative", "fluid_relax.comp", ("FLUID_RELAX_WALL_VOLUME_RELATIVE",)),
     # general geometry phase 2 round 7: the crossing from distances and normals (MESH_NORMAL_VARIANTS above)
     *MESH_NORMAL_VARIANTS,
     # general geometry phase 2 round 8: the unified crossing (MESH_PLANES_VARIANTS above)

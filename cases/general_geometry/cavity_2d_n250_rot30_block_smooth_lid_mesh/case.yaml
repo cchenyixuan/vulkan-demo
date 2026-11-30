@@ -1,0 +1,80 @@
+schema_version: 2
+
+# PHASE 2 ROUND 9 (claude/general_geometry_phase2_report.md, 第九轮), 3.2: the turned 250^2 cavity (smooth lid) with a square solid block (side 0.2 = 10 h, turned with the cavity) at its centre. Crossing unified (the default).
+# PHASE 2 ROUND 7 (claude/general_geometry_phase2_report.md, 第七轮): written out from the old default: geometry.mesh.crossing samples (round 7's default, normals, leaves this case as it was).
+# PHASE 2 ROUND 6 (claude/general_geometry_phase2_report.md, 第六轮): B1: the turned 250^2 cavity (smooth lid) from a polyline alone (mesh.use region).
+# PHASE 2 ROUND 4 (claude/general_geometry_phase2_report.md, 第四轮): cavity_2d_n250_rot30_walls_smooth_lid with the layered walls (round corners) laid out by layer_seeding structured (equal spacing piece by piece, no
+# seeding, no relaxation), flush and the fluid relaxation.
+# GENERAL GEOMETRY round 4 (claude/general_geometry_report.md 第四轮, diagnostic (b)): cavity_2d_n250_rot30_walls
+# (only the walls and the lid velocity turned 30 degrees, the lattice dx 0.004 axis-aligned) with a smooth lid.
+# The lid's velocity_profile (round 4, (b)): v_w(x_c) = U f(s) t, f(s) = 16 s^2 (1 - s)^2 (0 outside
+# [0, 1]), s = (x_c - p0) . t / L, p0 = the upper-left corner (in the lid's frame), L = the side; Re 1000
+# with U = the largest lid speed.
+# analysis_rotation: the tools turn positions and velocities back by -30 degrees before the analysis.
+
+time:
+  total: null
+  max_steps: null
+  output_cadence: null
+
+physics:
+  dimension: 2
+  h: 0.020000
+  particle_radius: 0.002000
+  lattice: grid
+  calibrate_volume: true
+  speed_of_sound: 100
+  power: 7
+  cfl: 0.15
+  gravity: [0.0, 0.0, 0.0]
+
+numerics:
+  use_density_diffusion: true
+  delta_coefficient: 0.1
+  use_kcg_correction: true
+  regularization:
+    xi: 0.001
+    det_threshold: 1.0e-4
+    frobenius_max: 10.0
+  epsilon_squared_factor: 0.0025
+  use_pst: true
+  pst_main: 0.1
+  pst_anti: 0.0005
+  defrag_enabled: true
+  defrag_cadence: 1000
+  wall_boundary: crossing
+  volume_constraint:
+    enabled: true
+  wall_crossing:
+    geometry:
+      mesh:
+        files:
+          - {file: walls.obj, groups: {lid: 1}}
+          - {file: block.obj, fluid: outside}
+      bodies:
+        - {name: fixed, velocity: [0.0, 0.0]}
+        - {name: lid, velocity: [0.86602540378443871, 0.49999999999999994], velocity_profile: {kind: quartic, start: [-0.68574475269978818, 0.18374475269978827], length: 1.004}}
+      analysis_rotation: {degrees: 30, centre: [0.0, 0.0]}
+      lattice_fill:
+        fluid_material: stick_water
+        wall_material: stick_wall
+        origin: [0.0, 0.0]
+        rotation_degrees: 0.0
+        extent: {lower: [-0.75, -0.75], upper: [0.75, 0.75]}
+        wall_layout: layered
+        layer_corner: round
+        layer_seeding: poisson
+        layer_relaxation: per_layer
+        fluid_fill: flush
+        fluid_relax: on
+
+capacities:
+  pool_size: auto
+  max_per_voxel: 96
+  max_incoming: 16
+  workgroup: 128
+
+material_library: ../../../materials/standard.yaml
+
+geometry:
+  particles: []

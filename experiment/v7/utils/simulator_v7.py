@@ -2683,7 +2683,7 @@ class SphSimulatorV7:
                         # second differences), 164 = 1 the particle shifting takes the wall record's volume
                         wall_crossing_entries += [
                             (163, 'f', float(sdf.spacing)),
-                            (164, 'I', 1 if getattr(settings, "wall_shift_volume", "fluid") == "wall" else 0)]
+                            (164, 'I', 1 if getattr(settings, "wall_shift_volume", "fluid") in ("wall", "relative") else 0)]
                     elif crossing != "samples":
                         # phase 2 round 7 (the WALL_CROSSING_MESH_NORMAL builds): 162 the formula (0 hermite, 1 planes,
                         # 2 planes at flagged walls and hermite elsewhere), 163 the texel (the step of n_i's central
@@ -2691,7 +2691,16 @@ class SphSimulatorV7:
                         from experiment.v7.utils.wall_mesh_v7 import CROSSING_FORMULAS
                         wall_crossing_entries += [
                             (162, 'I', int(CROSSING_FORMULAS[crossing])), (163, 'f', float(sdf.spacing)),
-                            (164, 'I', 1 if getattr(settings, "wall_shift_volume", "fluid") == "wall" else 0)]
+                            (164, 'I', 1 if getattr(settings, "wall_shift_volume", "fluid") in ("wall", "relative") else 0)]
+                if getattr(settings, "wall_shift_volume", "fluid") == "relative":
+                    # phase 2 round 9: 165 = 1 / the walls' uniform volume (the *_wall_volume, *_mesh_normal and
+                    # *_mesh_planes builds of force: the wall terms of the particle shifting weigh the fluid particle's
+                    # own volume x the record's volume / the uniform one)
+                    reference = float(getattr(settings, "wall_shift_volume_reference", 0.0))
+                    if not reference > 0.0:
+                        raise ValueError("numerics.wall_crossing.wall_shift_volume relative: no uniform wall volume "
+                                         "(it needs a lattice_fill)")
+                    wall_crossing_entries += [(165, 'f', 1.0 / reference)]
                 # round 2 section 6: 146 the primitive kinds present, 147 the most primitives of a wall record
                 if _WALL_CROSSING_PRUNE and sdf is None:
                     kinds, per_wall = self._wall_crossing_geometry_usage()
@@ -2915,7 +2924,7 @@ class SphSimulatorV7:
         numerics.wall_crossing.wall_shift_volume wall (builds for the default items only; not with a mesh, the shift
         correction or a debug / diagnostic build)."""
         settings = getattr(self.case.numerics, "wall_crossing", None)
-        if not self._wall_crossing or getattr(settings, "wall_shift_volume", "fluid") != "wall":
+        if not self._wall_crossing or getattr(settings, "wall_shift_volume", "fluid") not in ("wall", "relative"):
             return ""
         sdf = self._wall_crossing_sdf
         if sdf is not None and getattr(sdf, "crossing", "samples") != "samples":

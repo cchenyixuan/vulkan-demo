@@ -40,6 +40,15 @@ layout(constant_id = 14) const float CELL_SIZE                      = 0.02;
 layout(constant_id = 15) const float GRID_ORIGIN_X                  = 0.0;
 layout(constant_id = 16) const float GRID_ORIGIN_Y                  = 0.0;
 layout(constant_id = 17) const float GRID_ORIGIN_Z                  = 0.0;
+#ifdef FLUID_RELAX_WALL_VOLUME_RELATIVE
+// phase 2 round 9 (numerics.wall_crossing.wall_shift_volume relative; the fluid_relax_wall_volume_relative build): a
+// wall is packed with -V_j (a fluid particle with +V), 18 = 1 / the walls' uniform volume; the shift weighs a wall
+// neighbour by the fluid's volume x V_j / the uniform one, a fluid neighbour by the fluid's volume
+layout(constant_id = 18) const float WALL_VOLUME_INVERSE_REFERENCE  = 1.0;
+#define NEIGHBOR_VOLUME(packed_volume) abs(packed_volume)
+#else
+#define NEIGHBOR_VOLUME(packed_volume) (packed_volume)
+#endif
 
 layout(std430, set = 0, binding = 0) readonly buffer Particles   { vec4 particles[]; };     // sorted by cell
 layout(std430, set = 0, binding = 1) readonly buffer CellStart   { uint cell_start[]; };    // cells + 1
@@ -107,9 +116,9 @@ void main() {
                     if (distance >= SUPPORT || distance < 1e-12) continue;
                     vec3 kernel_gradient_value = evaluate_kernel_gradient(position_difference_neighbor_to_self,
                                                                           distance);
-                    correction_matrix += neighbor.w * outerProduct(-position_difference_neighbor_to_self,
-                                                                   kernel_gradient_value);
-                    kernel_sum += neighbor.w * evaluate_kernel(distance);
+                    correction_matrix += NEIGHBOR_VOLUME(neighbor.w) * outerProduct(-position_difference_neighbor_to_self,
+                                                                                    kernel_gradient_value);
+                    kernel_sum += NEIGHBOR_VOLUME(neighbor.w) * evaluate_kernel(distance);
                 }
             }
         }
@@ -172,7 +181,10 @@ void main() {
                     // (phase 2 round 6, the wall-volume experiment: the fluid_relax_wall_volume build takes the
                     // neighbour's own volume here, a wall's from its record-to-be; the plain build the fluid's for
                     // every neighbour, as before, and compiles to the same bytes)
-#ifdef FLUID_RELAX_WALL_VOLUME_SHIFT
+#ifdef FLUID_RELAX_WALL_VOLUME_RELATIVE
+#define RELAX_SHIFT_VOLUME ((particles[slot].w < 0.0) \
+    ? VOLUME_UNIFORM * (-particles[slot].w * WALL_VOLUME_INVERSE_REFERENCE) : VOLUME_UNIFORM)
+#elif defined(FLUID_RELAX_WALL_VOLUME_SHIFT)
 #define RELAX_SHIFT_VOLUME particles[slot].w
 #else
 #define RELAX_SHIFT_VOLUME VOLUME_UNIFORM

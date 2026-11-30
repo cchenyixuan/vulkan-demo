@@ -1,0 +1,77 @@
+schema_version: 2
+
+# PHASE 2 ROUND 9 (claude/general_geometry_phase2_report.md, 第九轮), 3.2: a square solid block (side 0.2 = 10 h) at the centre of the box [-0.5, 0.5]^2, the fluid at rest around it; two polylines, the block's with the fluid outside. Crossing unified (the default).
+# PHASE 2 ROUND 8 (claude/general_geometry_phase2_report.md, 第八轮, section 5): 2-D layered walls with structured
+# seeding (rule 7's walls, a 2-D mesh's) now take lattice_fill.wall_volume local when the key is not written. This
+# case ran with the uniform volume: written out.
+# PHASE 2 ROUND 7 (claude/general_geometry_phase2_report.md, 第七轮): B2 again: the regular hexagon at rest from a polyline alone, crossing normals (the uniform wall volume).
+# PHASE 2 ROUND 4 (claude/general_geometry_phase2_report.md, 第四轮): hydrostatic_2d_hexagon with the layered walls (round corners) laid out by layer_seeding structured (equal spacing piece by piece, no
+# seeding, no relaxation), flush and the fluid relaxation.
+# GENERAL GEOMETRY (claude/general_geometry_report.md 4.4): hydrostatic container, a regular hexagon of side 0.5 (120 degree concave corners), flat top and bottom;
+# full of fluid at rest, gravity -y (|g| = 10: |g| H / c0^2 = 1e-3 for H = 1), the dx, h and c0 of the 250^2
+# hydrostatic box (cases/wall_crossing/hydrostatic_2d_n250_gy_crossing), volume constraint on.
+
+time:
+  total: null
+  max_steps: null
+  output_cadence: null
+
+physics:
+  dimension: 2
+  h: 0.020000
+  particle_radius: 0.002000
+  lattice: grid
+  calibrate_volume: true
+  speed_of_sound: 100
+  power: 7
+  cfl: 0.15
+  gravity: [0.0, -10, 0.0]
+
+numerics:
+  use_density_diffusion: true
+  delta_coefficient: 0.1
+  use_kcg_correction: true
+  regularization:
+    xi: 0.001
+    det_threshold: 1.0e-4
+    frobenius_max: 10.0
+  epsilon_squared_factor: 0.0025
+  use_pst: true
+  pst_main: 0.1
+  pst_anti: 0.0005
+  defrag_enabled: true
+  defrag_cadence: 1000
+  wall_boundary: crossing
+  volume_constraint:
+    enabled: true
+  wall_crossing:
+    geometry:
+      mesh:
+        files:
+          - {file: box.obj}
+          - {file: block.obj, fluid: outside}
+      bodies:
+        - {name: fixed, velocity: [0.0, 0.0]}
+      lattice_fill:
+        fluid_material: stick_water
+        wall_material: stick_wall
+        origin: [0.0, 0.0]
+        rotation_degrees: 0.0
+        extent: {lower: [-0.75, -0.75], upper: [0.75, 0.75]}
+        wall_layout: layered
+        layer_corner: round
+        layer_seeding: poisson
+        layer_relaxation: per_layer
+        fluid_fill: flush
+        fluid_relax: on
+
+capacities:
+  pool_size: auto
+  max_per_voxel: 96
+  max_incoming: 16
+  workgroup: 128
+
+material_library: ../../../materials/standard.yaml
+
+geometry:
+  particles: []

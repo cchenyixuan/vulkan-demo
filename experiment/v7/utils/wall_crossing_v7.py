@@ -99,7 +99,12 @@ class WallCrossingSettings:
     # phase 2 round 6 (an experiment, off by default): the volume force's wall segment takes in the particle shifting,
     # "fluid" (the fluid particle's own, as the fluid pairs: the default) or "wall" (the wall record's volume; the
     # *_wall_volume builds of force_lean.comp)
+    # Phase 2 round 9: "relative" = the fluid particle's own volume x the wall record's volume / the walls' uniform
+    # volume (wall_shift_volume_reference, set by the loader): a wall at the spacing dx weighs as with "fluid", only
+    # a wall whose own area differs changes (the record's volume carries the walls' calibration, 1.129, which "wall"
+    # puts into every wall term).
     wall_shift_volume: str = "fluid"
+    wall_shift_volume_reference: float = 0.0
     # phase 2 round 7: whether the case writes the key; unwritten, the loader sets wall with lattice_fill.wall_volume
     # local (the two switches go together: section 3 of 第七轮) and leaves fluid otherwise
     wall_shift_volume_written: bool = False
@@ -187,6 +192,9 @@ def box_pair_geometry(fluid_positions: np.ndarray, wall_positions: np.ndarray, b
     return normal, depth_ratio, 2.0 * outside
 
 
+WALL_SHIFT_VOLUMES = ("fluid", "wall", "relative")
+
+
 def parse_wall_crossing_settings(numerics_mapping: dict, dimension: Optional[int] = None,
                                  base_directory=None) -> WallCrossingSettings:
     """numerics.wall_crossing of case.yaml (optional mapping; every key optional):
@@ -228,8 +236,9 @@ def parse_wall_crossing_settings(numerics_mapping: dict, dimension: Optional[int
                              f"{rule_set}")
         rule_set = "continuity_normal"
     wall_shift_volume = str(mapping.get("wall_shift_volume", "fluid"))
-    if wall_shift_volume not in ("fluid", "wall"):
-        raise ValueError(f"numerics.wall_crossing.wall_shift_volume: {wall_shift_volume!r}, expected fluid or wall")
+    if wall_shift_volume not in WALL_SHIFT_VOLUMES:
+        raise ValueError(f"numerics.wall_crossing.wall_shift_volume: {wall_shift_volume!r}, expected one of "
+                         f"{', '.join(WALL_SHIFT_VOLUMES)}")
     split_order = mapping.get("split_order")
     if split_order is not None and split_order not in ("interior_first", "near_wall_first"):
         raise ValueError(f"numerics.wall_crossing.split_order: {split_order!r}, expected interior_first or "

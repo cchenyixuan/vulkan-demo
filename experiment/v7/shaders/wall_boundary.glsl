@@ -690,25 +690,31 @@ void wall_crossing_mesh_normal_pair_geometry(vec3 fluid_position, vec3 wall_posi
 //   The wall record (still 32 B): the 12 bytes of the mirror displacement hold two planes, read as integers
 //   (WallParticle.planes_identity): x = n_1, y = n_2 (octahedral, 16 + 16 bits), z = c_1 | c_2 << 16 (16 bits each over
 //   [-h, h]). A plane k: the unit normal n_k (into the fluid) and c_k, the signed distance of r_j to it; the distance
-//   of x is c_k + n_k . (x - r_j). Plane 1: the tangent plane at the wall's nearest point (on a feature edge: the more
-//   curved of the two faces); plane 2: the other face of the nearest feature edge when it is nearer than h, else
-//   c_2 = +h (a plane with c_k >= 0 never acts). Identity bits 5-15: kappa_j h, the largest |curvature| of plane 1's
-//   face (11 bits over [0, 2]); bit 16: the nearest point is on a feature edge; bit 17: the mirror fell back to the
-//   nearest point.
+//   of x is c_k + n_k . (x - r_j). Plane 1: the plane through the wall's nearest point with the face's normal there
+//   (round 9: the interpolated corner normals; on a feature edge: the more curved of the two faces; at a vertex of
+//   three faces: the plane perpendicular to x_j - r_j); plane 2: the other face of the nearest feature edge when it is
+//   nearer than h, else c_2 = +h (a plane with c_k >= 0 never acts). Identity bit 4 (round 9): plane 2's edge pokes
+//   into the fluid; bits 5-15: kappa_j h, the largest |curvature| of plane 1's face (11 bits over [0, 2]); bit 16: the
+//   nearest point is on a feature edge; bit 17: the mirror fell back to the nearest point.
 //   Per near-wall fluid particle and pass (wall_crossing_sample_fluid_sigma_corrected): sigma_i only, the linear
 //   filter with its second-order term taken off: sigma_lin(x) - 1/2 sum_k u_k (1 - u_k) D_k, D_k the second
 //   difference one texel either way along the axis k, u_k the place of x in its cell (1 + 2 samples per axis; 163 =
 //   the texel). No normal.
 //   Per pair (dr = r_j - r_i), nothing is sampled and nothing branches on the data:
 //     a_k = c_k - n_k . dr                       the distance of r_i to the plane k
-//     the plane k acts iff a_k > 0 and c_k < 0;  s_k = 2 otherwise ("not crossed")
-//     s_2 = a_2 / (a_2 - c_2)
 //     plane 1, with the curvature:  t^2 = |dr|^2 - (n_1 . dr)^2,
-//         eps = clamp(sigma_i - a_1, -beta kappa_j t^2, +beta kappa_j t^2), beta = 0.75;  eps = max(eps, -a_1)
+//         eps = clamp(sigma_i - a_1, -beta kappa_j t^2, +beta kappa_j t^2), beta = 0.75
+//         it acts iff a_1 + eps > 0 and c_1 < 0 (round 9: the corrected distance decides; round 8: a_1 > 0)
 //         s_1 = 2 (a_1 + eps) / (B + sqrt(B^2 - 4 eps (a_1 + eps))),  B = (a_1 - c_1) + 2 eps
-//         (the zero of a_1 - s (a_1 - c_1) + eps (1 - s)^2: sigma_i at the fluid end, c_1 at the wall end)
-//     s = min(s_1, s_2), k* its plane; phi = s (a_k* - c_k*), d = (1 - s)(a_k* - c_k*); x_c = r_i + s dr; n_c = n_k*
-//     neither plane acts (the fluid particle is behind plane 1): phi = a_1, d = -c_1, x_c = r_i
+//         (the zero of a_1 - s (a_1 - c_1) + eps (1 - s)^2: sigma_i at the fluid end, c_1 at the wall end; the root's
+//         argument is (a_1 - c_1)^2 - 4 eps c_1 >= 0 whenever the plane acts)
+//     plane 2: it acts iff a_2 > 0 and c_2 < 0;  s_2 = a_2 / (a_2 - c_2)
+//     s = min over the acting planes (the fluid is the intersection of the half-spaces: the FIRST crossing);
+//     identity bit 4 (round 9: the edge pokes into the fluid, the solid is the intersection): s = max, a plane that
+//     does not act counting 0 (the fluid particle is behind it already: the LAST crossing)
+//     k* the plane of s; S its span (plane 1: a_1 + eps - c_1, plane 2: a_2 - c_2); phi = s S, d = (1 - s) S;
+//     x_c = r_i + s dr; n_c = n_k*
+//     no plane acts (the fluid particle is behind them): phi = a_1 + eps, d = -c_1, x_c = r_i
 //   The mirror displacement r_j - r_j' is rebuilt: on a face 2 c_1 n_1; on an edge 2 (alpha n_1 + beta n_2), the offset
 //   of r_j from the nearest point of the two planes' line (n_k . (r_j - x) = c_k); half of it with the fallback.
 //   164 = 1: the particle shifting's wall segment takes the wall record's volume (as the *_mesh_normal builds).
@@ -719,6 +725,7 @@ const float WALL_CROSSING_PLANES_CORRECTION_LIMIT = 0.75;            // beta
 const uint  WALL_CROSSING_PLANES_CURVATURE_SHIFT  = 5u;
 const uint  WALL_CROSSING_PLANES_CURVATURE_MASK   = 2047u;
 const float WALL_CROSSING_PLANES_CURVATURE_RANGE  = 2.0;            // kappa h is stored over [0, 2]
+const uint  WALL_CROSSING_PLANES_REFLEX_BIT       = 16u;            // 1 << 4
 const uint  WALL_CROSSING_PLANES_EDGE_BIT         = 65536u;         // 1 << 16
 const uint  WALL_CROSSING_PLANES_FALLBACK_BIT     = 131072u;        // 1 << 17
 const float WALL_CROSSING_PLANES_NOT_CROSSED      = 2.0;
@@ -772,34 +779,43 @@ void wall_crossing_mesh_planes_pair_geometry(vec3 fluid_position, vec3 wall_posi
     float along_2   = dot(normal_2, segment);
     float fluid_1   = offset_1 - along_1;                               // a_1
     float fluid_2   = offset_2 - along_2;                               // a_2
-    float span_1    = fluid_1 - offset_1;
-    float span_2    = fluid_2 - offset_2;
-    bool  fluid_before_1 = fluid_1 > 0.0;
+    // plane 1 with the curvature: the correction from sigma_i, no more than the curvature explains
+    float tangential_squared = max(dot(segment, segment) - along_1 * along_1, 0.0);                    // t^2
+    float limit      = WALL_CROSSING_PLANES_CORRECTION_LIMIT * curvature * tangential_squared;
+    float correction = clamp(wall_crossing_fluid_sigma - fluid_1, -limit, limit);                      // eps
+    float corrected  = fluid_1 + correction;                            // a_1 + eps
+    float span_1     = corrected - offset_1;
+    float span_2     = fluid_2 - offset_2;
+    bool  fluid_before_1 = corrected > 0.0;                             // round 9: the corrected distance decides
     bool  wall_behind_1  = offset_1 < 0.0;
     bool  fluid_before_2 = fluid_2 > 0.0;
     bool  wall_behind_2  = offset_2 < 0.0;
     bool  acts_1 = fluid_before_1 && wall_behind_1;
     bool  acts_2 = fluid_before_2 && wall_behind_2;
-    // plane 1 with the curvature: the correction from sigma_i, no more than the curvature explains
-    float tangential_squared = max(dot(segment, segment) - along_1 * along_1, 0.0);                    // t^2
-    float limit      = WALL_CROSSING_PLANES_CORRECTION_LIMIT * curvature * tangential_squared;
-    float correction = clamp(wall_crossing_fluid_sigma - fluid_1, -limit, limit);                      // eps
-    correction       = max(correction, -fluid_1);
-    float corrected  = fluid_1 + correction;                            // a_1 + eps
-    float linear     = span_1 + 2.0 * correction;                       // B
+    float linear     = span_1 + correction;                             // B = (a_1 - c_1) + 2 eps
     float root       = sqrt(max(linear * linear - 4.0 * correction * corrected, 0.0));
-    float crossing_1 = mix(WALL_CROSSING_PLANES_NOT_CROSSED, 2.0 * corrected / max(linear + root, 1e-30), acts_1);
-    float crossing_2 = mix(WALL_CROSSING_PLANES_NOT_CROSSED, fluid_2 / max(span_2, 1e-30), acts_2);
-    bool  first      = crossing_1 <= crossing_2;                        // k* = 1 (also when neither plane acts)
-    float crossing   = min(crossing_1, crossing_2);
-    bool  crossed    = crossing < 0.5 * (1.0 + WALL_CROSSING_PLANES_NOT_CROSSED);
+    float value_1    = 2.0 * corrected / max(linear + root, 1e-30);     // s_1
+    float value_2    = fluid_2 / max(span_2, 1e-30);                    // s_2
+    // the first crossing, or (round 9) the last one where plane 2's edge pokes into the fluid; a plane that does
+    // not act is never the first (2) / never the last (0)
+    bool  reflex     = (wall_identity & WALL_CROSSING_PLANES_REFLEX_BIT) != 0u;
+    float idle       = mix(WALL_CROSSING_PLANES_NOT_CROSSED, 0.0, reflex);
+    float crossing_1 = mix(idle, value_1, acts_1);
+    float crossing_2 = mix(idle, value_2, acts_2);
+    bool  first_of_two = crossing_1 <= crossing_2;
+    bool  last_of_two  = crossing_1 >= crossing_2;
+    bool  first      = mix(first_of_two, last_of_two, reflex);          // k* = 1 (also when no plane acts)
+    float lowest     = min(crossing_1, crossing_2);
+    float highest    = max(crossing_1, crossing_2);
+    float crossing   = mix(lowest, highest, reflex);
+    bool  crossed    = acts_1 || acts_2;
     float span       = mix(span_2, span_1, first);
     float clamped_crossing = clamp(crossing, 0.0, 1.0);
     crossing         = mix(0.0, clamped_crossing, crossed);
     float crossed_phi   = crossing * span;
     float crossed_depth = (1.0 - crossing) * span;
     float behind_depth  = -offset_1;
-    float phi   = mix(fluid_1, crossed_phi, crossed);
+    float phi   = mix(corrected, crossed_phi, crossed);
     float depth = mix(behind_depth, crossed_depth, crossed);
     wall_velocity_point = fluid_position + crossing * segment;         // x_c
     depth_ratio         = depth / max(phi, WALL_CROSSING_DISTANCE_FLOOR);

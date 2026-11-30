@@ -75,7 +75,8 @@ MESH_KEYS = {"files", "use", "feature_angle_degrees", "flag_radius", "texture_sp
 # without a sample or a branch (the *_mesh_planes builds); planes_source primitives is a TEST of it
 CROSSING_MODES = ("normals", "hermite", "planes", "samples", "unified")
 PLANES_SOURCES = ("mesh", "primitives")
-DEFAULT_CROSSING = "normals"
+THIN_WALL_SUPPORTS = 2.0             # a wall thinner than this many h behind a mesh element is an error
+DEFAULT_CROSSING = "unified"         # round 9 (rounds 7 and 8: normals)
 CROSSING_FORMULAS = {"hermite": 0, "planes": 1, "normals": 2}       # spec const 162
 FILE_KEYS = {"file", "fluid", "body", "groups"}
 DEFAULT_FEATURE_ANGLE_DEGREES = 30.0
@@ -889,6 +890,7 @@ def attach_planes(source, geometry, support: float, spacing: float) -> dict:
     statistics = {
         "walls": int(positions.shape[0]), "on_edge": int(planes["on_edge"].sum()),
         "second_plane": int((planes["offset_2"] < 0.0).sum()), "several": int(several.sum()),
+        "reflex": int(planes["reflex"].sum()), "vertex": int(planes["vertex"].sum()),
         "curvature_support_maximum": float(planes["curvature"].max() * support) if positions.shape[0] else 0.0,
         "decode_normal_radians": float(np.arccos(cosine).max()) if positions.shape[0] else 0.0,
         "decode_offset_over_spacing": float(np.abs(decoded["offset_1"] - planes["offset_1"]).max() / spacing)
@@ -903,10 +905,11 @@ def attach_planes(source, geometry, support: float, spacing: float) -> dict:
         "several_rows": np.flatnonzero(several).tolist()}
     print(f"[wall_mesh_v7] unified crossing: the planes of {statistics['walls']:,} walls from the {spec.planes_source} "
           f"in {statistics['seconds']:.1f} s; {statistics['on_edge']:,} with the nearest point on a feature edge, "
-          f"{statistics['several']:,} with three or more faces within h; the mirror displacement rebuilt from the "
-          f"planes differs from the stored one by at most {statistics['mirror_maximum_two_faces']:.2e} dx "
-          f"({statistics['mirror_above_tolerance_two_faces']:,} walls above {limit:g} dx; with three or more faces: "
-          f"at most {statistics['mirror_maximum']:.2e} dx, {statistics['mirror_above_tolerance']:,} walls above)",
+          f"{statistics['reflex']:,} at an edge that pokes into the fluid (the last crossing), "
+          f"{statistics['several']:,} with three or more faces within h ({statistics['vertex']:,} nearest to the "
+          f"vertex itself); the mirror displacement rebuilt from the planes differs from the stored one (the mesh's "
+          f"nearest point; with smooth normals a curved wall's differs by the facet's turning) by at most "
+          f"{statistics['mirror_maximum']:.2e} dx ({statistics['mirror_above_tolerance']:,} walls above {limit:g} dx)",
           flush=True)
     return statistics
 
@@ -956,12 +959,32 @@ def mesh_check_rows(geometry, support: float, spacing: float) -> tuple:
         if angles.min() < ACUTE_ANGLE_DEGREES:
             errors.append(f"a {name[:-1]} with a fluid angle of {angles.min():.1f} degrees (< {ACUTE_ANGLE_DEGREES:g}): "
                           "acute corners are not supported with a mesh")
-        reflex = int((angles > 180.0 + spec.feature_angle_degrees).sum())
+        reflex = int((angles > 180.0).sum())
         if reflex:
-            warnings.append(f"{reflex:,} {name} where the solid pokes into the fluid (fluid angle > "
-                            f"{180.0 + spec.feature_angle_degrees:g} degrees): NOT VERIFIED, the run goes on")
+            # round 9: the unified crossing takes the last of the two planes' crossings there (identity bit 4)
+            rows.append((f"{name} where the solid pokes into the fluid (fluid angle > 180 degrees)", f"{reflex:,}", "-",
+                         "info" if spec.crossing == "unified" else "WARNING"))
+            if spec.crossing != "unified":
+                warnings.append(f"{reflex:,} {name} where the solid pokes into the fluid: crossing {spec.crossing} "
+                                "takes the first of the two faces' crossings there (crossing unified takes the last)")
     else:
         rows.append((f"{name} (normals differing by > {spec.feature_angle_degrees:g} degrees)", "none", "-", "info"))
+    # round 9: a thin wall. The point 2 h behind an element's centroid (less a hair) must still be solid: a wall
+    # thinner than 2 h shows a fluid particle the wall particles of its far side
+    if len(surface.elements):
+        centroids = surface.element_centroids
+        behind = centroids + (THIN_WALL_SUPPORTS * float(support) * (1.0 - 1.0e-6)) * surface.element_normals
+        if geometry.dimension == 2:
+            behind[:, 2] = 0.0
+        through = surface.signed_distance(behind) > 0.0
+        rows.append((f"wall thickness behind every element (>= {THIN_WALL_SUPPORTS:g} h)",
+                     "ok" if not through.any() else f"{int(through.sum()):,} elements with a thinner wall", "0 thinner",
+                     "ok" if not through.any() else "ERROR"))
+        if through.any():
+            place = centroids[int(np.flatnonzero(through)[0])]
+            errors.append(f"the wall is thinner than {THIN_WALL_SUPPORTS:g} h behind {int(through.sum()):,} mesh "
+                          f"elements (the first at {[round(float(value), 6) for value in place[:geometry.dimension]]}): "
+                          "thin walls are not supported")
     return rows, errors, warnings
 
 

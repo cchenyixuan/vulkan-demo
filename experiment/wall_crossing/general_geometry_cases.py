@@ -363,11 +363,14 @@ def main() -> int:
     write_phase2_round5(force)
     write_phase2_round5_old_values(force)
     write_phase2_round6(force)
-    write_phase2_round7_old_values(force)
+    # Phase 2 round 9: the old-value passes of rounds 7 and 8 (write_phase2_round7_old_values: crossing samples and
+    # wall_shift_volume fluid; write_phase2_round8_old_values: wall_volume uniform) are no longer run. The values they
+    # wrote stay in the cases they wrote them into; a case without a key now follows the current default (phase 2 is
+    # in development: its earlier cases need not be kept bit for bit).
     write_phase2_round7(force)
     write_phase2_round7_wall_volume(force)
     write_phase2_round8(force)
-    write_phase2_round8_old_values(force)
+    write_phase2_round9(force)
     return 0
 
 
@@ -2163,6 +2166,74 @@ def write_phase2_round8_old_values(force: bool) -> None:
             print(f"[general_geometry_cases] wall_volume {volumes[0]} written into {path.relative_to(REPOSITORY_ROOT)}")
     finally:
         wall_geometry_v7.LOCAL_WALL_VOLUME_DEFAULT.update(current)
+
+
+ROUND9_LABEL = "PHASE 2 ROUND 9 (claude/general_geometry_phase2_report.md, 第九轮)"
+ROUND9_BLOCK_HALF = 0.1                      # the square block of 3.2: side 0.2 = 10 h
+ROUND9_BLOCK_STATIC = "hydrostatic_2d_box_block_mesh"
+ROUND9_BLOCK_CAVITY = "cavity_2d_n250_rot30_block_smooth_lid_mesh"
+ROUND9_UNIFIED_MESHES = (("hydrostatic_2d_hexagon_mesh_normals", "hydrostatic_2d_hexagon_mesh_unified", "walls.obj"),
+                         ("hydrostatic_3d_torus_mesh", "hydrostatic_3d_torus_mesh_unified", "torus.obj"),
+                         ("taylor_couette_3d_mesh", "taylor_couette_3d_mesh_unified", "walls.obj"),
+                         ("cavity3d_n50_rot30_walls_mesh", "cavity3d_n50_rot30_walls_mesh_unified", "walls.obj"))
+
+
+def write_phase2_round9(force: bool) -> None:
+    """Round 9 (triangle meshes, round 4): crossing unified is the default of a mesh.
+    2.5  the two rest cases of rule 7's walls with the local wall volume and wall_shift_volume relative;
+    3.2  a square solid block (side 10 h, a polyline with the fluid outside) in a box: the fluid angle at its four
+         corners is 270 degrees. At rest in a square box, and in the turned 250^2 cavity with the smooth lid. The walls
+         are poisson-seeded and relaxed per layer (the structured layers refuse a corner that pokes into the fluid);
+    3.3  end to end, the particles made from the mesh too: the hexagon, the torus, the cylinders with end plates and
+         the turned cube with the keys of the crossing and of the wall volume not written (the defaults)."""
+    import shutil
+    from experiment.wall_crossing import mesh_shapes
+    for source in ("hydrostatic_2d_box_cylinder_layered_structured", "hydrostatic_2d_hexagon_layered_structured"):
+        text_variant(CASE_ROOT / f"{source}_wall_volume_ab", CASE_ROOT / f"{source}_wall_volume_relative",
+                     [("    wall_shift_volume: wall\n", "    wall_shift_volume: relative\n")],
+                     f"{ROUND9_LABEL}, 2.5: {source} with the local wall volume and wall_shift_volume relative (the "
+                     "shift's wall terms weigh the fluid's own volume x the wall's volume / the uniform one).", force)
+
+    def copy(source: str, target: str, name: str) -> None:
+        if not (CASE_ROOT / target / name).exists() or force:
+            shutil.copyfile(CASE_ROOT / source / name, CASE_ROOT / target / name)
+            print(f"[general_geometry_cases] copied {name} of {source} to {target}")
+
+    def write_mesh(target: str, name: str, shape) -> None:
+        if not (CASE_ROOT / target / name).exists() or force:
+            vertices, elements, groups = shape
+            mesh_shapes.write_obj(CASE_ROOT / target / name, vertices, elements, groups, 2)
+            print(f"[general_geometry_cases] wrote cases/general_geometry/{target}/{name} ({len(elements)} elements)")
+
+    poisson = ("        layer_seeding: structured\n", "        layer_seeding: poisson\n        layer_relaxation: per_layer\n")
+    block = "          - {file: block.obj, fluid: outside}\n"
+    text_variant(CASE_ROOT / "hydrostatic_2d_hexagon_mesh_normals", CASE_ROOT / ROUND9_BLOCK_STATIC,
+                 [("          - {file: walls.obj}\n        crossing: normals\n", "          - {file: box.obj}\n" + block),
+                  ("        wall_volume: uniform\n", ""), poisson],
+                 f"{ROUND9_LABEL}, 3.2: a square solid block (side {2 * ROUND9_BLOCK_HALF:g} = 10 h) at the centre of "
+                 "the box [-0.5, 0.5]^2, the fluid at rest around it; two polylines, the block's with the fluid "
+                 "outside. Crossing unified (the default).", force)
+    half = 0.5
+    write_mesh(ROUND9_BLOCK_STATIC, "box.obj", mesh_shapes.polygon_2d(
+        [(-half, -half), (half, -half), (half, half), (-half, half)]))
+    write_mesh(ROUND9_BLOCK_STATIC, "block.obj", mesh_shapes.rotated_square_2d(2 * ROUND9_BLOCK_HALF, 0.0, lid_group=False))
+    text_variant(CASE_ROOT / "cavity_2d_n250_rot30_walls_smooth_lid_mesh", CASE_ROOT / ROUND9_BLOCK_CAVITY,
+                 [("          - {file: walls.obj, groups: {lid: 1}}\n        crossing: samples\n",
+                   "          - {file: walls.obj, groups: {lid: 1}}\n" + block), poisson],
+                 f"{ROUND9_LABEL}, 3.2: the turned 250^2 cavity (smooth lid) with a square solid block (side "
+                 f"{2 * ROUND9_BLOCK_HALF:g} = 10 h, turned with the cavity) at its centre. Crossing unified (the "
+                 "default).", force)
+    copy("cavity_2d_n250_rot30_walls_smooth_lid_mesh", ROUND9_BLOCK_CAVITY, "walls.obj")
+    write_mesh(ROUND9_BLOCK_CAVITY, "block.obj", mesh_shapes.rotated_square_2d(2 * ROUND9_BLOCK_HALF, 30.0, lid_group=False))
+    for source, target, mesh in ROUND9_UNIFIED_MESHES:
+        old_crossing = "normals" if source.endswith("_normals") else "samples"
+        replacements = [(f"        crossing: {old_crossing}\n", "")]
+        if source.endswith("_normals"):
+            replacements.append(("        wall_volume: uniform\n", ""))
+        text_variant(CASE_ROOT / source, CASE_ROOT / target, replacements,
+                     f"{ROUND9_LABEL}, 3.3 / 3.4: {source} without the crossing key (the default, unified) and "
+                     "without a wall-volume key (the defaults).", force)
+        copy(source, target, mesh)
 
 
 def rotor_mesh_3d(edge: float):

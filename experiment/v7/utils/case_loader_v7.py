@@ -742,8 +742,16 @@ def load_case_v7(case_yaml_path: str | pathlib.Path) -> CaseV7:
                                   "wall_candidates": int(filled.wall_positions.shape[0]),
                                   "defaults": fill_defaults})
         if lattice_fill.wall_volume == "local" and not numerics.wall_crossing.wall_shift_volume_written:
-            # phase 2 round 7: the two switches go together unless the case writes the second one
-            numerics.wall_crossing = dataclasses.replace(numerics.wall_crossing, wall_shift_volume="wall")
+            # phase 2 round 7: the two switches go together unless the case writes the second one (round 9: the
+            # value is wall_geometry_v7.LOCAL_WALL_SHIFT_VOLUME_DEFAULT)
+            from experiment.v7.utils.wall_geometry_v7 import LOCAL_WALL_SHIFT_VOLUME_DEFAULT
+            numerics.wall_crossing = dataclasses.replace(numerics.wall_crossing,
+                                                         wall_shift_volume=LOCAL_WALL_SHIFT_VOLUME_DEFAULT)
+        if numerics.wall_crossing.wall_shift_volume == "relative":
+            # phase 2 round 9: the walls' uniform volume, the reference of the relative weight
+            numerics.wall_crossing = dataclasses.replace(
+                numerics.wall_crossing, wall_shift_volume_reference=float(
+                    materials[material_name_to_group[lattice_fill.wall_material]].volume))
         if lattice_fill.wall_volume == "local":
             # phase 2 round 6, the wall-volume experiment: structured walls take the spacing along their layer x dx
             # (the material's calibrated volume x spacing / dx), computed here, before the fluid relaxation, from the
@@ -843,7 +851,8 @@ def load_case_v7(case_yaml_path: str | pathlib.Path) -> CaseV7:
                 engine = relax_fast if lattice_fill.wall_layout == "layered" else relax
                 # phase 2 round 6, the wall-volume experiment: with wall_volume local the walls' own volumes (as
                 # their records will hold them), and with wall_shift_volume wall the shift takes V_j
-                shift_wall_volume = getattr(numerics.wall_crossing, "wall_shift_volume", "fluid") == "wall"
+                shift_wall_volume = getattr(numerics.wall_crossing, "wall_shift_volume", "fluid")
+                shift_wall_volume = shift_wall_volume if shift_wall_volume in ("wall", "relative") else False
                 relaxed = engine(wall_geometry, filled.fluid_positions, filled.wall_positions,
                                 materials[fluid_group].volume, wall_volume, h, fill_spacing, dimension, cfl,
                                 numerics.pst_main_shift_coefficient, numerics.pst_anti_shift_coefficient,

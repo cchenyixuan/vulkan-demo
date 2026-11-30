@@ -304,6 +304,9 @@ WALL_VOLUMES = ("uniform", "local")
 # unwritten wall_volume this changes has `wall_volume: uniform` written (write_phase2_round8_old_values). 3-D stays
 # uniform: with the wall's area from samples as dense as dx / 32 there is no net gain (the report's 第八轮).
 LOCAL_WALL_VOLUME_DEFAULT = {2: True, 3: False}
+# Phase 2 round 9 (第九轮, 2.5): the numerics.wall_crossing.wall_shift_volume an unwritten key takes with
+# lattice_fill.wall_volume local ("wall" in rounds 7 and 8).
+LOCAL_WALL_SHIFT_VOLUME_DEFAULT = "wall"
 
 
 def default_wall_volume(dimension: int, wall_layout: str, layer_seeding: str) -> str:

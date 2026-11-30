@@ -11,6 +11,13 @@
 #include "common.glsl"
 #include "helpers.glsl"
 #include "wall_boundary.glsl"
+#if defined(WALL_CROSSING_WALL_VOLUME_SHIFT) || defined(WALL_CROSSING_MESH_NORMAL) || defined(WALL_CROSSING_MESH_PLANES)
+// phase 2 round 9 (numerics.wall_crossing.wall_shift_volume relative), in the builds whose particle shifting can take
+// the wall record's volume: 165 > 0 = 1 / the walls' uniform volume, and the wall terms' weight is the fluid particle's
+// own volume x the record's volume / the uniform one (a wall at the spacing dx then weighs what it does with
+// wall_shift_volume fluid; only a wall whose own area differs changes). 0: the record's volume itself (wall).
+layout(constant_id = 165) const float WALL_CROSSING_SHIFT_VOLUME_INVERSE_REFERENCE = 0.0;
+#endif
 #ifdef SHIFT_CORRECTION
 // general geometry round 3 (numerics.shift_correction, shift_correction.glsl): the crossing copy's builds only. With
 // A the fused pass sums the shift, so force's shift code is out (FORCE_USE_PST).
@@ -655,12 +662,17 @@ void process_particle(uint self_particle_id) {
                         // (phase 2 round 6, the wall-volume experiment: the *_wall_volume builds take the wall
                         // record's volume here, WALL_SHIFT_VOLUME; the other builds the fluid particle's own, as
                         // before, and compile to the same bytes)
+#if defined(WALL_CROSSING_WALL_VOLUME_SHIFT) || defined(WALL_CROSSING_MESH_NORMAL) || defined(WALL_CROSSING_MESH_PLANES)
+// round 9: wall (165 = 0) or relative (165 = 1 / the walls' uniform volume)
+#define WALL_RECORD_SHIFT_VOLUME ((WALL_CROSSING_SHIFT_VOLUME_INVERSE_REFERENCE > 0.0) \
+    ? volume_ij_uniform * (neighbor_volume * WALL_CROSSING_SHIFT_VOLUME_INVERSE_REFERENCE) : neighbor_volume)
+#endif
 #ifdef WALL_CROSSING_WALL_VOLUME_SHIFT
-#define WALL_SHIFT_VOLUME neighbor_volume
+#define WALL_SHIFT_VOLUME WALL_RECORD_SHIFT_VOLUME
 #elif defined(WALL_CROSSING_MESH_NORMAL) || defined(WALL_CROSSING_MESH_PLANES)
 // round 7: the *_mesh_normal builds pick the volume by spec const 164 (no *_wall_volume copies of them); round 8: the
 // *_mesh_planes builds too
-#define WALL_SHIFT_VOLUME (WALL_CROSSING_MESH_WALL_SHIFT_VOLUME ? neighbor_volume : volume_ij_uniform)
+#define WALL_SHIFT_VOLUME (WALL_CROSSING_MESH_WALL_SHIFT_VOLUME ? WALL_RECORD_SHIFT_VOLUME : volume_ij_uniform)
 #else
 #define WALL_SHIFT_VOLUME volume_ij_uniform
 #endif
