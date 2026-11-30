@@ -883,13 +883,92 @@ def benchmark_table(record: dict) -> None:
             "（`--lines-time`），网格路径这次没有取，另加了每 20,000 步一次的非有限值检查。"])
 
 
+# ------------------------------------------------------------------------------------------------ the step rate
+SPEED = ROUND / "speed"
+SPEED_REMOTE = REMOTE / "speed"
+
+
+def steady_rate(directory: pathlib.Path, label: str):
+    file = directory / "summary.json"
+    if not file.exists():
+        return None
+    entry = json.loads(file.read_text(encoding="utf-8"))["labels"].get(label)
+    return None if entry is None or not entry.get("steady_fps") else float(entry["steady_fps"]["median"])
+
+
+def speed(arguments) -> int:
+    """The follow-up on the step rate (report P10.11): dual_timing.py without time stamps, 3000 steps (1000 warm-up),
+    one round each; this machine's two cards (driver 576.88) and the remote card (driver 610.88)."""
+    def cell(value) -> str:
+        return "—" if value is None else f"{value:.1f}"
+
+    record = {"ladder": {}, "cube": {}}
+    rows = (("盒子路径（点阵壁面，6 个平面）", "box", (SPEED / "k1", "box"), (SPEED / "k2", "box"), (SPEED_REMOTE / "k1", "box")),
+            ("一般几何，同一组粒子，六个半空间", "general_box", (SPEED / "k1", "general_box"), (SPEED / "k2", "general_box"),
+             (SPEED_REMOTE / "k1", "general_box")),
+            ("**网格（统一写法），默认**", "mesh_box", (SPEED / "k1", "mesh_box"), (SPEED / "k2", "mesh_box"),
+             (SPEED_REMOTE / "k1", "mesh_box")),
+            ("网格，内部那一批先发（`V7_WALL_CROSSING_SPLIT_ORDER=interior_first`）", "mesh_box_interior_first",
+             (SPEED / "k1_order", "mesh_box_interior_first"), (SPEED / "k2_order", "mesh_box_interior_first"),
+             (SPEED_REMOTE / "k1_order", "mesh_box_interior_first")),
+            ("**网格，不拆分（`V7_WALL_CROSSING_SPLIT_DISPATCH=0`）**", "mesh_box_no_split",
+             (SPEED / "k1_order", "mesh_box_no_split"), (SPEED / "k2_order", "mesh_box_no_split"), None),
+            ("网格，默认，开着逐对计数（长跑的设置）", "mesh_box_counters", None, (SPEED / "k2", "mesh_box_counters"), None),
+            ("盒子路径，内部那一批先发", "box_interior_first", (SPEED / "k1_order", "box_interior_first"),
+             (SPEED / "k2_order", "box_interior_first"), None))
+    lines = ["| 3-D 方腔 N = 100（103 万流体粒子） | 本机一张卡 | 本机两张卡 | 远端一张卡 |", "|---|---|---|---|"]
+    for label, key, one, two, remote in rows:
+        values = [None if source is None else steady_rate(*source) for source in (one, two, remote)]
+        record["ladder"][key] = values
+        lines.append(f"| {label} | {cell(values[0])} | {cell(values[1])} | {cell(values[2])} |")
+    rows = (("解析的交点，默认", "analytic", (SPEED / "k1", "analytic_rot"), (SPEED / "k2", "analytic_rot"),
+             (SPEED_REMOTE / "k1", "analytic_rot")),
+            ("**统一写法，默认**", "unified", (SPEED / "k1", "unified_rot"), (SPEED / "k2", "unified_rot"),
+             (SPEED_REMOTE / "k1", "unified_rot")),
+            ("统一写法，内部那一批先发", "unified_interior_first", (SPEED / "k1_switches", "unified_interior_first"),
+             (SPEED / "k2_order", "unified_interior_first"), (SPEED_REMOTE / "k1_order", "unified_interior_first")),
+            ("**统一写法，不拆分**", "unified_no_split", (SPEED / "k1_switches", "unified_no_split"),
+             (SPEED / "k2_order", "unified_no_split"), (SPEED_REMOTE / "k1_order", "unified_no_split")),
+            ("统一写法，近墙粒子每个 2 / 4 次调用", "unified_lanes", (SPEED / "k1_switches", "unified_lanes2"), None, None),
+            ("第七轮的组合（也读纹理）", "normals", (SPEED / "k1_switches", "normals"),
+             (ROUND / "timing" / "cube_k2_variants", "normals"), (SPEED_REMOTE / "k1", "normals_rot")),
+            ("第六轮的取样（也读纹理）", "samples", (SPEED / "k1_switches", "samples"),
+             (ROUND / "timing" / "cube_k2_variants", "samples"), None),
+            ("解析的交点，不拆分", "analytic_no_split", (SPEED / "k1_switches", "analytic_no_split"), None, None),
+            ("解析的交点，内部那一批先发", "analytic_interior_first", (SPEED / "k1_order", "analytic_interior_first"),
+             (SPEED / "k2_order", "analytic_interior_first"), None))
+    lines += ["", "| 立方体 N = 100，转 30°（同一组粒子） | 本机一张卡 | 本机两张卡 | 远端一张卡 |", "|---|---|---|---|"]
+    for label, key, one, two, remote in rows:
+        values = [None if source is None else steady_rate(*source) for source in (one, two, remote)]
+        if key == "unified_lanes":
+            other = steady_rate(SPEED / "k1_switches", "unified_lanes4")
+            record["cube"][key] = [values[0], other]
+            lines.append(f"| {label} | {cell(values[0])} / {cell(other)} | — | — |")
+            continue
+        record["cube"][key] = values
+        lines.append(f"| {label} | {cell(values[0])} | {cell(values[1])} | {cell(values[2])} |")
+    stamped = {key: steady_rate(SPEED / directory, label) for key, directory, label in (
+        ("box_k1", "k1_anatomy", "box"), ("mesh_k1", "k1_anatomy", "mesh_box"), ("box_k2", "k2_anatomy", "box"),
+        ("mesh_k2", "k2_anatomy", "mesh_box"))}
+    record["stamped"] = stamped
+    lines += ["", "步 / 秒；`dual_timing.py --no-anatomy`（不带时间戳），3000 步（前 1000 步不计，从静止起），各 1 次；冻结的 1ea25765。"
+                  "本机 = 两张 RTX 5090、驱动 576.88，一张卡用的是 1 号卡（换成 0 号卡：解析 99.3、统一写法 64.5、网格方腔 72.0）；"
+                  "远端 = 一张 RTX 5090、驱动 610.88。",
+              "", f"带时间戳时（每个核之间写一次时间戳），本机上盒子路径和网格路径一样快：一张卡 {cell(stamped['box_k1'])} 对 "
+                  f"{cell(stamped['mesh_k1'])}，两张卡 {cell(stamped['box_k2'])} 对 {cell(stamped['mesh_k2'])}。"]
+    write_table("speed.md", lines)
+    save("speed.json", record)
+    return 0
+
+
 # ------------------------------------------------------------------------------------------------ main
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
     sub = commands.add_parser("vertex")
     sub.add_argument("--fluid", type=int, default=30_000)
-    for name in ("gap", "gap-table", "block", "block-table", "vertex-table", "runs", "benchmark", "benchmark-table"):
+    for name in ("gap", "gap-table", "block", "block-table", "vertex-table", "runs", "benchmark", "benchmark-table",
+                 "speed"):
         commands.add_parser(name)
     arguments = parser.parse_args()
     if arguments.command == "gap-table":
@@ -904,8 +983,8 @@ def main() -> int:
     if arguments.command == "benchmark-table":
         benchmark_table(load("benchmark.json"))
         return 0
-    return {"vertex": vertex, "gap": gap, "block": block, "runs": runs,
-            "benchmark": benchmark}[arguments.command](arguments)
+    return {"vertex": vertex, "gap": gap, "block": block, "runs": runs, "benchmark": benchmark,
+            "speed": speed}[arguments.command](arguments)
 
 
 if __name__ == "__main__":

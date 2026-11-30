@@ -503,8 +503,13 @@ of the block's pairs are off by more than 10 %, all of this kind, while every pa
 (none lost; the same with the `*_mesh_normal` modules; not seen at a 2-D corner); (3) **on two cards the
 `*_mesh_planes` modules run 15 % slower per step than the analytic crossing** (turned N = 100 cube: 8826 against 7669
 us; equal on one card, 9560 us), while the `*_mesh_normal` modules run 5 % faster than the analytic ones and the
-`*_mesh` ones 5 % slower. The bench's breakdown with time stamps has the kernels within -1 .. +4 %, one frame in flight
-shows the same gap, the long slab is slab 1: the cause is not found.
+`*_mesh` ones 5 % slower. **This is THIS MACHINE (driver 576.88) with the split dispatch (organisation (B)), not the
+modules' own cost** (report P10.11): on one local card the `*_mesh_planes` modules run 64 steps/s against the analytic
+100 with the split and 100 without it (`V7_WALL_CROSSING_SPLIT_DISPATCH=0`; two cards: 113 -> 140, the analytic ones
+130); with the bench's time stamps both run alike; the card is 100 % busy at 410 W instead of 550 W in the slow
+runs. The remote card (driver 610.88) runs the same SPIR-V at 104 steps/s for both, and faster WITH the split (95
+without). Changing only the order of the two dispatches is erratic (the turned cube 97, the mesh box 62). No default
+was changed.
 
 Free: none in 116-130. `_test_seam_layout.py` (`check_packed_shader_layout`) fails when one id names two constants.
 
