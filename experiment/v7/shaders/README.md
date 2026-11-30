@@ -294,6 +294,9 @@ General geometry (branch `v7-crossing-general-geometry`, `claude/general_geometr
 | 155-157 | `WALL_CROSSING_SDF_ORIGIN_X/Y/Z` | the position of texture coordinate 0 (the first texel's centre less half a texel) |
 | 158-160 | `WALL_CROSSING_SDF_SCALE_X/Y/Z` | 1 / (texel count x texel size) along each axis |
 | 161 | `WALL_CROSSING_SDF_LAYER_SPACING` | dx: a wall of layer k has sigma_j = -(k + 1/2) dx. In a mesh case the wall record's identity bits 0-3 hold k and bit 4 the flag (within h of a feature edge, or radius of curvature < `flag_radius` h) instead of the plane ids |
+| 162 | `WALL_CROSSING_SDF_FORMULA` | phase 2 round 7, only in the `*_mesh_normal` modules (macros `WALL_CROSSING_MESH` + `WALL_CROSSING_MESH_NORMAL`; `geometry.mesh.crossing`): the crossing from sigma_i, n_i (the texture, once per near-wall fluid particle and pass: 1 + 2 samples per axis) and the wall record's d_j, n_j, no sample per pair. 0 `hermite` (the zero of the cubic through the two ends' values and slopes, two Newton steps from s0, DIAGNOSTIC), 1 `planes` (the first of the two ends' tangent planes, DIAGNOSTIC), **2 `normals` (the default: planes for a wall whose flag bit is set = within h of a feature edge, hermite for the others)** |
+| 163 | `WALL_CROSSING_SDF_TEXEL` | the texel (the step of n_i's central differences) |
+| 164 | `WALL_CROSSING_SDF_WALL_SHIFT_VOLUME` | **0 the particle shifting's wall terms take the fluid particle's volume**, 1 the wall record's (`numerics.wall_crossing.wall_shift_volume wall`; in the other builds this switch is the `force_*_wall_volume` modules) |
 | 153 | `WALL_CROSSING_VELOCITY_PROFILE` | round 4, **0 off (the default: the code is left out)**; 1 a body's `velocity_profile`: v_b(x) = V_b 16 s²(1 − s)² on [0, 1] (0 outside), s = (x − p0)·t/L, t = V_b/\|V_b\|, at x_c (the smooth lid; translating bodies only). The host keeps 1/(L\|V_b\|) and −(p0·t)/L in the w of body rows 0 and 2 |
 
 The particle generation of the general geometry's lattice fill has switches of its own that change **no** shader and
@@ -412,6 +415,28 @@ the layer / dx, computed before the fluid relaxation, `wall_store_v7.local_wall_
 volume: `force_*_wall_volume` builds, macro `WALL_CROSSING_WALL_VOLUME_SHIFT`, and `fluid_relax_wall_volume`, macro
 `FLUID_RELAX_WALL_VOLUME_SHIFT`). With both on the hexagon's maximum speed at rest falls from 2.03x to 0.46x the lattice
 walls'; either alone does not help.
+
+Phase 2, round 7 (`claude/general_geometry_phase2_report.md` 第七轮: triangle meshes, round 2). **The crossing from the
+two ends' distances and normals**: `geometry.mesh.crossing: normals | samples | hermite | planes` (default `normals`;
+round 6's cases carry `crossing: samples`, their three levels and `*_mesh` modules unchanged). **12 new modules**
+`<module>_mesh_normal` (`compile_shaders_v7.MESH_NORMAL_VARIANTS`; the 136 earlier ones byte-identical), spec consts
+162-164. `wall_crossing_sample_fluid_sigma_and_normal` takes sigma_i and n_i (central differences one texel either way)
+once per near-wall fluid particle and pass; `wall_crossing_mesh_normal_pair_geometry` (the same four outputs) finds s
+without a sample: for a wall within h of a feature edge the first of the tangent planes at i (s_A = sigma_i / -g_i) and
+at j (s_B = 1 + d_j / g_j), for the others the zero of the cubic Hermite (two Newton steps from sigma_i / (sigma_i +
+d_j)); g_i = n_i . (r_j - r_i), g_j = n_j . (r_j - r_i), n_j from the record's mirror displacement, d_j = (k + 1/2) dx.
+With this crossing the record's flag bit means "within h of a feature edge" only (no curvature flag; `refine` and
+`flag_radius` are rejected). `_test_wall_mesh_normal.comp` runs the two functions on host-given pairs
+(`geometry_p2_round7.py verify`: the device against the host's formula to 1e-7). Results: with exact inputs the formula's
+error is next to nothing (95 % quantile of the coefficient error <= 0.01 % on curved walls), with the texture's inputs
+(texel = dx) the error left is the texture's (the linear filter's bias on curved walls, the smeared kink of sigma at an
+edge: n_i off by 40 degrees within h of an edge). A layer (analytic against normals): the 2-D turned cavity 0.022 % (line 0.05 %), Taylor-Couette R1/h = 10 passes (torque -0.006 pp, v_theta 1.13x; round 6 failed), R1/h = 20 undecided (the analytic runs' own torque scatter, 0.03 pp, exceeds the 0.01 pp line), the turning circle in a 2-D box passes (-0.022 % torque), the turning sphere in a cube FAILS (-0.12 % torque, -0.17 % energy; -0.065 / -0.092 % at a texel of dx / 2), the 3-D turned cube's kinetic energy is 4.5 % low (1.8 % at dx / 2, 0.7 % at dx / 4; round 6's level 2 was 1.5 % low at dx). Cost against the analytic crossing: +2.0 % (N = 100 cube), -12.6 % (cylinders with end plates). **Wall volume**:
+`lattice_fill.wall_volume local` now also for poisson-seeded layers (2-D, 3-D, a mesh's: the wall's area on its layer from
+the seeding's candidates, `wall_store_v7.local_wall_areas`, or from a denser jittered lattice,
+`lattice_fill.wall_volume_samples: N`, `wall_layers_v7.slab_sample_counts`); an unwritten `wall_shift_volume` follows
+`wall_volume local`; both dimensions' defaults stay uniform (`wall_geometry_v7.LOCAL_WALL_VOLUME_DEFAULT`): the 2-D
+circle in a box is 1.12x / 1.13x the uniform volume's rest velocities (line 1.1x), and in 3-D the candidates' area
+(8 samples per wall, 23 % scatter) loses every particle at once (dx / 8 samples, 4 % scatter, run).
 
 Free: none in 116-130. `_test_seam_layout.py` (`check_packed_shader_layout`) fails when one id names two constants.
 

@@ -2052,6 +2052,17 @@ def write_phase2_round7(force: bool) -> None:
         mesh_case(ROUND6_CUBE_N50, f"{ROUND6_CUBE_N50}_sdf_{crossing}", [lid], {"walls.obj": cube(ROUND6_CUBE_N50)},
                   f"A3 (added, DIAGNOSTIC): {ROUND6_CUBE_N50} with the texture's pair geometry, crossing {crossing} "
                   "(one formula for every pair).", force, "texture", crossing=crossing, label=ROUND7_LABEL)
+    # added: a texel of dx / 2 (the texture's part of the error: the linear filter's bias on a curved surface, the
+    # kink of sigma at an edge) on the two 3-D cases
+    mesh_case(ROUND6_CUBE_N50, f"{ROUND6_CUBE_N50}_sdf_normals_texel_half", [lid], {"walls.obj": cube(ROUND6_CUBE_N50)},
+              f"A3 (added): {ROUND6_CUBE_N50}_sdf_normals with a texel of dx / 2 (texture_spacing 0.5).", force,
+              "texture", texture_spacing=0.5, crossing="normals", label=ROUND7_LABEL)
+    mesh_case(ROUND6_CUBE_N50, f"{ROUND6_CUBE_N50}_sdf_normals_texel_quarter", [lid], {"walls.obj": cube(ROUND6_CUBE_N50)},
+              f"A3 (added): {ROUND6_CUBE_N50}_sdf_normals with a texel of dx / 4 (texture_spacing 0.25; 337^3 texels, 146 MiB).", force,
+              "texture", texture_spacing=0.25, crossing="normals", label=ROUND7_LABEL)
+    mesh_case(ROTOR_3D, f"{ROTOR_3D}_sdf_normals_texel_half", ["{file: walls.obj, groups: {sphere: 1}}"],
+              {"walls.obj": rotor_mesh}, f"A5 (added): {ROTOR_3D}_sdf_normals with a texel of dx / 2 "
+              "(texture_spacing 0.5).", force, "texture", texture_spacing=0.5, crossing="normals", label=ROUND7_LABEL)
 
 
 ROUND7_VOLUME_2D = ("hydrostatic_2d_box_cylinder_layered_structured", ROUND6_CAVITY_2D)          # section 3.1
@@ -2108,6 +2119,10 @@ def write_phase2_round7_wall_volume(force: bool) -> None:
         local_volume_variant(source, f"{source}_wall_volume_ab_s8",
                              f"{source} with the local wall volume from denser area samples (wall_volume_samples 8; "
                              "added).", force, samples=8)
+    # added: the prism with dx / 4 samples (scatter 7 %), between the candidates' 23 % (the run blows up) and 4 %
+    local_volume_variant("hydrostatic_3d_hexagonal_prism_default", "hydrostatic_3d_hexagonal_prism_default_wall_volume_ab_s4",
+                         "hydrostatic_3d_hexagonal_prism_default with the local wall volume from dx / 4 area samples "
+                         "(wall_volume_samples 4; added).", force, samples=4)
     # the hexagon from a polyline with round 7's crossing (round 6's hydrostatic_2d_hexagon_mesh keeps crossing samples)
     mesh_case("hydrostatic_2d_hexagon_layered_structured", ROUND7_HEXAGON_MESH, ["{file: walls.obj}"],
               {"walls.obj": lambda: mesh_shapes.regular_polygon_2d(6, 0.5)},

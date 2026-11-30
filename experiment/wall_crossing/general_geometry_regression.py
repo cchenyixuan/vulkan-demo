@@ -301,6 +301,43 @@ for _label, _case in PHASE2_ROUND6_STATES:
     COVERAGE_STATES[_label] = (f"cases/general_geometry/{_case}/case.yaml",
                                f"{PHASE2_ROUND6_STATE_ROOT}/state_{_label}/checkpoints/"
                                + (_checkpoints[-1].name if _checkpoints else "none.npz"))
+# phase 2, round 7 (第七轮, section 5): every new case of the round (the crossing from distances and normals on the
+# A layer's cases, the two rotor cases, the one-formula and half-texel copies, the local wall volume's cases), box_run.py
+# to t ~ 1 or ~ 0.5 (logs/geometry_p2/round7/regression/states.sh); the state is the run's newest checkpoint. The two
+# 3-D cases whose local wall volume comes from the seeding's candidates (*_wall_volume_ab of the cube, of the prism and
+# of the cylinders with end plates) lose their particles before any checkpoint and have no state.
+PHASE2_ROUND7_STATE_ROOT = "logs/geometry_p2/round7/regression/box_run/box_run"
+PHASE2_ROUND7_CASES = (
+    "cavity_2d_n250_rot30_walls_smooth_lid_layered_structured_sdf_normals",
+    "taylor_couette_2d_r5_layered_structured_cfl0p075_sdf_normals",
+    "taylor_couette_2d_r10_layered_structured_cfl0p075_sdf_normals",
+    "taylor_couette_2d_r20_layered_structured_cfl0p075_sdf_normals",
+    "cavity3d_n50_rot30_walls_layered_poisson_per_layer_sdf_normals",
+    "cavity3d_n50_rot30_walls_layered_poisson_per_layer_sdf_hermite",
+    "cavity3d_n50_rot30_walls_layered_poisson_per_layer_sdf_planes",
+    "cavity3d_n50_rot30_walls_layered_poisson_per_layer_sdf_normals_texel_half",
+    "cavity3d_n50_rot30_walls_layered_poisson_per_layer_sdf_normals_texel_quarter",
+    "hydrostatic_3d_sphere_layered_poisson_per_layer_sdf_normals",
+    "rotating_cylinder_2d_box_layered_structured", "rotating_cylinder_2d_box_layered_structured_sdf_normals",
+    "rotating_sphere_3d_box_layered_poisson_per_layer", "rotating_sphere_3d_box_layered_poisson_per_layer_sdf_normals",
+    "rotating_sphere_3d_box_layered_poisson_per_layer_sdf_normals_texel_half",
+    "cavity3d_n100_rot30_walls_layered_poisson_sdf_normals", "taylor_couette_3d_layered_poisson_per_layer_sdf_normals",
+    # section 3: the local wall volume
+    "hydrostatic_2d_box_cylinder_layered_structured_wall_volume_ab",
+    "cavity_2d_n250_rot30_walls_smooth_lid_layered_structured_wall_volume_ab",
+    "hydrostatic_2d_hexagon_mesh_normals", "hydrostatic_2d_hexagon_mesh_normals_wall_volume_ab",
+    "hydrostatic_3d_hexagonal_prism_default_wall_volume_ab_s4", "hydrostatic_3d_hexagonal_prism_default_wall_volume_ab_s8",
+    "cavity3d_n50_rot30_walls_layered_poisson_per_layer_wall_volume_ab_s8",
+    "taylor_couette_3d_layered_poisson_per_layer_wall_volume_ab_s8")
+PHASE2_ROUND7_NO_STATE = ("cavity3d_n50_rot30_walls_layered_poisson_per_layer_wall_volume_ab",
+                          "hydrostatic_3d_hexagonal_prism_default_wall_volume_ab",
+                          "taylor_couette_3d_layered_poisson_per_layer_wall_volume_ab")
+PHASE2_ROUND7_STATES = tuple((f"p2r7_{_case}", _case) for _case in PHASE2_ROUND7_CASES)
+for _label, _case in PHASE2_ROUND7_STATES:
+    _checkpoints = sorted((REPOSITORY_ROOT / PHASE2_ROUND7_STATE_ROOT / f"state_{_label}" / "checkpoints").glob("c*.npz"))
+    COVERAGE_STATES[_label] = (f"cases/general_geometry/{_case}/case.yaml",
+                               f"{PHASE2_ROUND7_STATE_ROOT}/state_{_label}/checkpoints/"
+                               + (_checkpoints[-1].name if _checkpoints else "none.npz"))
 for _label, _case, _step in ROUND9_STATES:
     COVERAGE_STATES[_label] = (f"cases/general_geometry/{_case}/case.yaml",
                                f"{ROUND9_STATE_ROOT}/state_{_label}/checkpoints/c{_step:010d}.npz")

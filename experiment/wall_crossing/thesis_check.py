@@ -606,6 +606,169 @@ def step_size(arguments) -> int:
     return 0
 
 
+# ------------------------------------------------------------------------------------------------ 3.11 long runs
+ROUND7_COUETTE = REPOSITORY_ROOT / "logs" / "geometry_p2" / "round7" / "remote" / "couette"
+LONG_RUNS = ((10, "0.15", "r10_cfl0p15_long", COUETTE_CFL015[10]), (20, "0.075", "r20_cfl0p075_long", COUETTE_CFL0075[20]))
+LONG_BLOCK = 4                 # windows in a block: 20 time units
+LONG_TOLERANCE = 0.05          # "steady": successive blocks differ by less
+
+
+def window_measures(sums: dict, edges: np.ndarray) -> dict:
+    """The measures of one set of bin sums (taylor_couette.py's windows.npz, one window or several added): the v_theta
+    error (relative L2 against the analytic value at the particles' own radii), the signed mean error in the inner /
+    middle / outer third of the gap (over the rms of the analytic value), the torque error of the profile fit."""
+    count = np.maximum(sums["count"], 1)
+    velocity = sums["velocity"] / count
+    exact = sums["exact_velocity"] / count
+    scale = np.sqrt(np.mean(exact ** 2))
+    error = (velocity - exact) / scale
+    centres = 0.5 * (edges[:-1] + edges[1:])
+    place = (centres - 0.5) / 0.5
+    fit = np.linalg.lstsq(np.column_stack([sums["radius"] / count, sums["inverse_radius"] / count]), velocity,
+                          rcond=None)[0]
+    b_exact = (1.0 / 0.5) * 0.5 ** 2 * 1.0 ** 2 / (1.0 ** 2 - 0.5 ** 2)
+    return {"velocity": float(np.sqrt(np.mean(error ** 2))),
+            "thirds": [float(error[(place >= low) & (place < high)].mean())
+                       for low, high in ((0.0, 1.0 / 3.0), (1.0 / 3.0, 2.0 / 3.0), (2.0 / 3.0, 1.01))],
+            "torque": float(fit[1] / b_exact - 1.0)}
+
+
+def long_run(arguments) -> int:
+    """3.11 (phase 2 round 7, section 4): the two long Taylor-Couette runs (the default walls; R1/h = 10 at CFL 0.15 to
+    t = 200, R1/h = 20 at CFL 0.075 to t = 150), every 5 time units: the v_theta error, the signed mean error in the
+    three thirds of the gap, the torque error; from when successive 20-unit blocks differ by less than 5 %, and the
+    mean from then on."""
+    keys = ("velocity", "count", "exact_velocity", "radius", "inverse_radius")
+    lines = ["| R₁/h | CFL | 窗口 | v_θ 误差 e × 10⁴ | 带符号的平均误差 %：内 | 中 | 外 | 力矩误差 % | "
+             "到本窗口为止 20 个单位的 e × 10⁴ | 与再往前 20 个单位之比 − 1 |", "|---|---|---|---|---|---|---|---|---|---|"]
+    block_lines = ["| R₁/h | CFL | 时间段 | v_θ 误差 e × 10⁴ | 与前一段之比 − 1 | 带符号的平均误差 %：内 | 中 | 外 | 力矩误差 % |",
+                   "|---|---|---|---|---|---|---|---|---|"]
+    summary_lines = ["| R₁/h | CFL | Δt | 跑到 | t = 35–40 的 e × 10⁴：本次；以前跑到 t = 40 的各次 | 从哪个时刻起每 20 个单位的变化 < 5 % | "
+                     "那以后的平均：e × 10⁴（整段剖面；各段的范围） | 带符号的平均误差 %（内 / 中 / 外） | 力矩误差 % | "
+                     "每 5 个单位滑动一次再比（更严）：其后超过 5 % 的 |", "|---|---|---|---|---|---|---|---|---|---|"]
+    record, curves = {}, {}
+    for ratio, cfl, name, earlier in LONG_RUNS:
+        directory = ROUND7_COUETTE / name
+        if not (directory / "windows.npz").exists():
+            summary_lines.append(f"| {ratio} | {cfl} | | 没跑完 | | | | | | |")
+            continue
+        data = np.load(directory / "windows.npz")
+        summary = json.loads((directory / "summary.json").read_text(encoding="utf-8"))
+        length = float(data["length"])
+        edges = data["edges"]
+        total = int(round(summary["time"] / length))            # whole windows (the last one may hold one stray sample)
+        windows = [{key: data[key][index] for key in keys} for index in range(min(total, data["samples"].size))]
+        single = [window_measures(window, edges) for window in windows]
+
+        def added(first: int, last: int) -> dict:
+            return window_measures({key: sum(window[key] for window in windows[first:last]) for key in keys}, edges)
+        # sliding: the 20 units up to each window against the 20 units before them
+        sliding, changes = [None] * len(windows), [None] * len(windows)
+        for index in range(LONG_BLOCK - 1, len(windows)):
+            sliding[index] = added(index - LONG_BLOCK + 1, index + 1)["velocity"]
+            if index >= 2 * LONG_BLOCK - 1:
+                changes[index] = sliding[index] / sliding[index - LONG_BLOCK] - 1.0
+        for index, measures in enumerate(single):
+            lines.append(f"| {ratio} | {cfl} | {index * length:g}–{(index + 1) * length:g} | {1e4 * measures['velocity']:.3f} | "
+                         + " | ".join(f"{100 * value:+.4f}" for value in measures["thirds"])
+                         + f" | {100 * measures['torque']:+.4f} | "
+                         + (f"{1e4 * sliding[index]:.3f}" if sliding[index] is not None else "—") + " | "
+                         + (f"{100 * changes[index]:+.1f} %" if changes[index] is not None else "—") + " |")
+        # the blocks 0-20, 20-40, ... (a shorter last one is listed and left out of the verdict)
+        blocks = []
+        for first in range(0, len(windows), LONG_BLOCK):
+            last = min(first + LONG_BLOCK, len(windows))
+            blocks.append({"start": first * length, "end": last * length, "whole": last - first == LONG_BLOCK,
+                           **added(first, last)})
+        whole_blocks = [block for block in blocks if block["whole"]]
+        for index, block in enumerate(blocks):
+            change = (block["velocity"] / blocks[index - 1]["velocity"] - 1.0) if index else None
+            block["change"] = change
+            block_lines.append(
+                f"| {ratio} | {cfl} | {block['start']:g}–{block['end']:g}" + ("" if block["whole"] else "（不满 20）")
+                + f" | {1e4 * block['velocity']:.2f} | " + ("—" if change is None else f"{100 * change:+.1f} %") + " | "
+                + " | ".join(f"{100 * value:+.4f}" for value in block["thirds"]) + f" | {100 * block['torque']:+.4f} |")
+        # the first block from which the change to the next one is below the tolerance, and the later exceptions
+        first_steady = next((index for index in range(1, len(whole_blocks))
+                             if abs(whole_blocks[index]["change"]) < LONG_TOLERANCE), None)
+        entry = {"timestep": summary["timestep"], "time": summary["time"], "length": length, "windows": single,
+                 "sliding": sliding, "changes": changes, "blocks": blocks,
+                 "window_35_40": single[7]["velocity"] if len(single) > 7 else None,
+                 "earlier_35_40": [e["velocity"] for e in couette_group(earlier)]}
+        steady_text, after_cells, sliding_text = "没有", ["—", "—", "—"], "—"
+        if first_steady is not None:
+            start_block = whole_blocks[first_steady - 1]
+            start_window = int(round(start_block["start"] / length))
+            late = [block for block in whole_blocks[first_steady:] if abs(block["change"]) >= LONG_TOLERANCE]
+            after = added(start_window, len(windows))
+            values = [block["velocity"] for block in whole_blocks[first_steady - 1:]]
+            entry.update({"steady_from": start_block["start"], "steady": after, "steady_block_range": [min(values), max(values)],
+                          "late_exceptions": [(block["start"], block["end"], block["change"]) for block in late]})
+            steady_text = f"t = {start_block['start']:g}" + (
+                "" if not late else "；但其后 " + "、".join(f"{block['start']:g}–{block['end']:g} 对前一段 {100 * block['change']:+.1f} %"
+                                                       for block in late))
+            after_cells = [f"{1e4 * after['velocity']:.2f}；{1e4 * min(values):.2f}–{1e4 * max(values):.2f}",
+                           " / ".join(f"{100 * value:+.4f}" for value in after["thirds"]), f"{100 * after['torque']:+.4f}"]
+            over = [(index, changes[index]) for index in range(start_window + 2 * LONG_BLOCK - 1, len(windows))
+                    if abs(changes[index]) >= LONG_TOLERANCE]
+            sliding_text = ("没有" if not over else "、".join(
+                f"到 t = {(index + 1) * length:g} 的 20 个单位 {100 * change:+.1f} %" for index, change in over))
+        summary_lines.append(
+            f"| {ratio} | {cfl} | {summary['timestep']:.4g} | t = {summary['time']:.1f} | "
+            + (f"{1e4 * entry['window_35_40']:.2f}" if entry["window_35_40"] else "—") + "；"
+            + "、".join(f"{1e4 * value:.2f}" for value in entry["earlier_35_40"])
+            + f" | {steady_text} | " + " | ".join(after_cells) + f" | {sliding_text} |")
+        record[f"{ratio}|{cfl}"] = entry
+        curves[(ratio, cfl)] = entry
+    write_table("long_run.md", summary_lines + [
+        "", "默认设置（贴体 + 补洞 + `flush` + 松弛；`taylor_couette_2d_r10_fitted_flush_relax`、`taylor_couette_2d_r20_fitted_flush_relax_cfl0p075`），"
+            "各 1 次，远端的 5090，冻结的 e8d797a（`taylor_couette.py --windows 5`：每 5 个时间单位把分箱的和存一次）。"
+            "“每 20 个单位的变化” = 把 0–20、20–40、… 各段的分箱和加起来算 e，后一段与前一段之比减 1；“从哪个时刻起” = "
+            "第一对变化 < 5 % 的相邻段里前一段的起点。最后一栏是把 20 个单位的段每 5 个单位滑动一次再比的结果。", ""]
+        + block_lines + [""] + lines)
+    save("long_run.json", record)
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    set_font(plt)
+    figure_, axes = plt.subplots(1, 3, figsize=(11.0, 3.6))
+    rows = []
+    for (ratio, cfl), entry in curves.items():
+        colour = STEP_SIZE_COLOURS[ratio]
+        ends = entry["length"] * (np.arange(len(entry["windows"])) + 1)
+        middles = ends - 0.5 * entry["length"]
+        label = f"R1/h = {ratio}，CFL {cfl}"
+        axes[0].plot(middles[1:], [1e4 * m["velocity"] for m in entry["windows"]][1:], "o-", color=colour, markersize=3,
+                     linewidth=1.0, label=label)
+        if entry.get("steady_from") is not None:
+            axes[0].axvline(entry["steady_from"], color=colour, linewidth=0.8, linestyle=":")
+        for third, style, name in ((0, "-", "内"), (1, "--", "中"), (2, ":", "外")):
+            axes[1].plot(middles[1:], [100 * m["thirds"][third] for m in entry["windows"]][1:], style, color=colour,
+                         linewidth=1.0, label=f"{label}，{name}三分之一")
+        axes[2].plot(middles[1:], [100 * m["torque"] for m in entry["windows"]][1:], "o-", color=colour, markersize=3,
+                     linewidth=1.0, label=label)
+        for end, measures in zip(ends, entry["windows"]):
+            rows.append(f"{ratio},{cfl},{end:g},{measures['velocity']:.8e},"
+                        + ",".join(f"{value:.8e}" for value in measures["thirds"]) + f",{measures['torque']:.8e}")
+    axes[0].set_ylabel("v_θ 误差 e × 10⁴（每 5 个时间单位一个窗口）")
+    axes[1].set_ylabel("带符号的平均误差 %")
+    axes[2].set_ylabel("力矩误差 %")
+    axes[0].set_ylim(0.0, 10.0)
+    axes[1].set_ylim(-0.13, 0.02)
+    axes[2].set_ylim(-0.08, 0.0)
+    for axis in axes:
+        axis.set_xlabel("t（第一个窗口 0–5 是起动，不画）")
+        axis.grid(color="#e6e6e6", linewidth=0.5)
+        axis.legend(fontsize=6, frameon=False)
+    figure_.tight_layout()
+    FIGURES.mkdir(parents=True, exist_ok=True)
+    figure_.savefig(FIGURES / "long_run.png", dpi=160)
+    (FIGURES / "long_run.csv").write_text("ratio,cfl,window_end,velocity_error,signed_inner,signed_middle,signed_outer,"
+                                          "torque_error\n" + "\n".join(rows) + "\n", encoding="utf-8", newline="\n")
+    print(f"wrote {FIGURES / 'long_run.png'}", flush=True)
+    return 0
+
+
 # ------------------------------------------------------------------------------------------------ 3.7 table
 def stability_table(arguments) -> int:
     trials = [json.loads(line) for line in (BISECT / "trials.jsonl").read_text(encoding="utf-8").splitlines()] \
@@ -820,7 +983,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
     for name in ("couette-window", "couette-cfl", "hydrostatic", "free-surface", "stability", "timing",
-                 "step-size"):
+                 "step-size", "long-run"):
         commands.add_parser(name)
     commands.add_parser("pst").add_argument("--cut", type=float, default=100.0,
                                             help="cut every run at this time; the last 20 time units are averaged")
@@ -840,7 +1003,8 @@ def main() -> int:
     arguments = parser.parse_args()
     return {"bisect": bisect, "trial": trial, "couette-window": couette_window, "couette-cfl": couette_cfl,
             "hydrostatic": hydrostatic_table, "free-surface": free_surface, "stability": stability_table,
-            "timing": timing_table, "pst": pst_table, "step-size": step_size}[arguments.command](arguments)
+            "timing": timing_table, "pst": pst_table, "step-size": step_size,
+            "long-run": long_run}[arguments.command](arguments)
 
 
 if __name__ == "__main__":
