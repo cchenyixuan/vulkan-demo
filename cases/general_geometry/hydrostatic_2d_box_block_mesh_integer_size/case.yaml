@@ -1,0 +1,71 @@
+schema_version: 2
+
+# PHASE 2 ROUND 10 (claude/general_geometry_phase2_report.md, 第十轮), 2.2: a square solid block (side 0.2 = 50 dx) at
+# the centre of a box of side 1.0 = 250 dx, the fluid at rest around it (gravity -y); two polylines, the block's with
+# the fluid outside. Every wall lies on a row of the fill lattice's points when the lattice starts at 0;
+# lattice_fill.origin is NOT written, so the loader moves the lattice by half a spacing (the gap g). The walls are
+# poisson-seeded and relaxed per layer (written: the structured layers refuse a corner that pokes into the fluid).
+
+time:
+  total: null
+  max_steps: null
+  output_cadence: null
+
+physics:
+  dimension: 2
+  h: 0.020000
+  particle_radius: 0.002000
+  lattice: grid
+  calibrate_volume: true
+  speed_of_sound: 100
+  power: 7
+  cfl: 0.15
+  gravity: [0.0, -10, 0.0]
+
+numerics:
+  use_density_diffusion: true
+  delta_coefficient: 0.1
+  use_kcg_correction: true
+  regularization:
+    xi: 0.001
+    det_threshold: 1.0e-4
+    frobenius_max: 10.0
+  epsilon_squared_factor: 0.0025
+  use_pst: true
+  pst_main: 0.1
+  pst_anti: 0.0005
+  defrag_enabled: true
+  defrag_cadence: 1000
+  wall_boundary: crossing
+  volume_constraint:
+    enabled: true
+  wall_crossing:
+    geometry:
+      mesh:
+        files:
+          - {file: box.obj}
+          - {file: block.obj, fluid: outside}
+      bodies:
+        - {name: fixed, velocity: [0.0, 0.0]}
+      lattice_fill:
+        fluid_material: stick_water
+        wall_material: stick_wall
+        rotation_degrees: 0.0
+        extent: {lower: [-0.75, -0.75], upper: [0.75, 0.75]}
+        wall_layout: layered
+        layer_corner: round
+        layer_seeding: poisson
+        layer_relaxation: per_layer
+        fluid_fill: flush
+        fluid_relax: on
+
+capacities:
+  pool_size: auto
+  max_per_voxel: 96
+  max_incoming: 16
+  workgroup: 128
+
+material_library: ../../../materials/standard.yaml
+
+geometry:
+  particles: []

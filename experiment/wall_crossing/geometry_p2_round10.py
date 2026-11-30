@@ -1,0 +1,415 @@
+"""
+geometry_p2_round10.py - general geometry phase 2, round 10 (claude/general_geometry_phase2_report.md 第十轮): the
+close of phase 2. Three small repairs on the generation side, four added checks, one long run. Tables in
+claude/general_geometry_phase2/round10/tables/.
+
+    python -m experiment.wall_crossing.geometry_p2_round10 vertex      2.1 on the host: the face of a three-face vertex
+    python -m experiment.wall_crossing.geometry_p2_round10 gap         2.2: the gap g of the listed cases (fill only)
+    python -m experiment.wall_crossing.geometry_p2_round10 block       3.1 on the host: the 3-D block's own pairs
+    python -m experiment.wall_crossing.geometry_p2_round10 runs        the tables of the runs (2.2, 3.1, 3.2, 3.3)
+    python -m experiment.wall_crossing.geometry_p2_round10 benchmark   3.4: the mesh cavity against the box path's
+
+vertex, block: the fluid relaxation of the loaded case runs on V7_FLUID_RELAX_DEVICE.
+"""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import json
+import pathlib
+import sys
+import time
+
+import numpy as np
+
+REPOSITORY_ROOT = pathlib.Path(__file__).resolve().parents[2]
+if str(REPOSITORY_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPOSITORY_ROOT))
+
+from experiment.wall_crossing import geometry_p2_round6 as round6                                      # noqa: E402
+from experiment.wall_crossing import geometry_p2_round7 as round7                                      # noqa: E402
+from experiment.wall_crossing import geometry_p2_round8 as round8                                      # noqa: E402
+
+ROUND = REPOSITORY_ROOT / "logs" / "geometry_p2" / "round10"
+ROUND9 = REPOSITORY_ROOT / "logs" / "geometry_p2" / "round9"
+ROUND8 = round8.ROUND
+CACHE = ROUND / "run_analysis"
+TABLES = REPOSITORY_ROOT / "claude" / "general_geometry_phase2" / "round10" / "tables"
+CASES = REPOSITORY_ROOT / "cases" / "general_geometry"
+cell = round8.cell
+
+
+def write_table(name: str, lines: list) -> None:
+    TABLES.mkdir(parents=True, exist_ok=True)
+    (TABLES / name).write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+    print("\n".join(lines), flush=True)
+
+
+def save(name: str, data) -> None:
+    CACHE.mkdir(parents=True, exist_ok=True)
+    (CACHE / name).write_text(json.dumps(data, indent=1, default=float), encoding="utf-8")
+
+
+def load(name: str) -> dict:
+    return json.loads((CACHE / name).read_text(encoding="utf-8"))
+
+
+# ------------------------------------------------------------------------------------------------ 2.1
+VERTEX_CASE = "cavity3d_n50_rot30_walls_layered_poisson_per_layer_sdf_level3"
+VERTEX_MEDIAN_LINE = 0.01        # the vertex pairs' median error
+VERTEX_SHARE_BEFORE = 0.00020    # the share of all pairs off by > 10 % before the change (round 9: 0.020 %)
+MIRROR_LINE = 1.0e-3             # dx
+
+
+def vertex(arguments) -> int:
+    """2.1 on the host (the turned N = 50 cube, the pairs of round 9's comparison made again: every fluid particle
+    within h of a wall up to --fluid of them, sigma_i exact): plane 2 of a wall nearest to a vertex of three faces =
+    the nearest of the three (round 9) against the deepest (the default now)."""
+    from scipy.spatial import cKDTree
+    from experiment.v7.utils import wall_planes_v7 as planes_module
+    from experiment.v7.utils.wall_geometry_v7 import length_scale
+    started = time.perf_counter()
+    case = round6.load_case(VERTEX_CASE)
+    source = case.wall_source
+    geometry = case.numerics.wall_crossing.geometry
+    dimension = int(case.physics.dimension)
+    support = float(source.smoothing_length)
+    spacing = float(source.sdf.layer_spacing)
+    floor = float(case.numerics.wall_crossing.distance_floor(spacing / 2.0))
+    fluid = np.asarray(case.initial.positions, dtype=np.float64)
+    walls = source.positions.astype(np.float64)
+    tree = cKDTree(walls)
+    near = np.flatnonzero(tree.query(fluid, k=1)[0] < support)
+    rng = np.random.default_rng(round6.SEED)
+    if near.size > arguments.fluid:
+        near = np.sort(rng.choice(near, arguments.fluid, replace=False))
+    neighbours = tree.query_ball_point(fluid[near], support * (1.0 - 1e-9))
+    counts = np.array([len(items) for items in neighbours])
+    first_local = np.repeat(np.arange(near.size), counts)
+    second = np.concatenate([np.asarray(items, dtype=np.int64) for items in neighbours])
+    fluid_positions = fluid[near].astype(np.float32).astype(np.float64)
+    wall_positions = walls[second].astype(np.float32).astype(np.float64)
+    pair_fluid = fluid_positions[first_local]
+    segment = wall_positions - pair_fluid
+    exact = round6.exact_crossing(geometry, pair_fluid, wall_positions)
+    exact_coefficient = np.minimum(1.0 / np.maximum(exact, 1.0e-12), 1.0 + support / floor)
+    everything = np.concatenate([walls, fluid])
+    scale = length_scale(geometry, everything.min(axis=0), everything.max(axis=0))
+    surface = geometry.mesh.surface()
+    angle = geometry.mesh.feature_angle_degrees
+    exact_sigma, _ = round7.analytic_sigma_gradient(geometry, fluid_positions, 2.0 * support, scale)
+    fallback = np.asarray(source.fallback, dtype=bool)
+    record = {"case": VERTEX_CASE, "pairs": int(second.size), "fluid": int(near.size), "walls": int(walls.shape[0])}
+    for key in ("nearest", "deepest", "default"):
+        raw = (planes_module.wall_planes(surface, walls, support, angle) if key == "default" else
+               planes_module.wall_planes(surface, walls, support, angle, vertex_face=key))
+        words, bits = planes_module.pack_planes(raw, support)
+        decoded = planes_module.unpack_planes(words, bits, support, dimension)
+        outcome = planes_module.pair_crossing({name: value[second] for name, value in decoded.items()}, segment,
+                                              exact_sigma[first_local])
+        coefficient = 1.0 + outcome["depth"] / np.maximum(outcome["phi"], floor)
+        signed = (coefficient - exact_coefficient) / exact_coefficient
+        group = raw["vertex"][second]
+        rebuilt = planes_module.mirror_from_planes(decoded, fallback)
+        own = np.where(fallback[:, None], 1.0, 2.0) * (walls - raw["nearest"])
+        to_own = np.linalg.norm(rebuilt - own, axis=1) / spacing
+        record[key] = {"vertex_walls": int(raw["vertex"].sum()), "vertex_pairs": int(group.sum()),
+                       "vertex": round7.statistics_of(np.abs(signed), group, signed),
+                       "all": round7.statistics_of(np.abs(signed), np.ones(second.size, dtype=bool), signed),
+                       "mirror_maximum": float(to_own.max()), "mirror_above": int((to_own > MIRROR_LINE).sum()),
+                       "second_plane_changed": 0}
+    record["default_is_deepest"] = bool(record["default"]["vertex"] == record["deepest"]["vertex"])
+    record["seconds"] = time.perf_counter() - started
+    save("vertex.json", record)
+    vertex_table(record)
+    return 0
+
+
+def vertex_table(record: dict) -> None:
+    lines = ["| 平面 2 取哪个面 | 这类壁面粒子 / 这类对（占全部对） | 这类对的系数误差：中位数 / 95 % / 99 %；偏差的平均 | "
+             "误差超过 10 % 的这类对占全部对 | 全部对：中位数 / 95 % / 99 %；超过 10 % 的占比 | "
+             "重建的镜像位移与网格最近点之差：最大 / Δx（超过 10⁻³Δx 的壁面粒子数） |", "|---|---|---|---|---|---|"]
+    for key, label in (("nearest", "三个面里最近的（第九轮）"), ("deepest", "**三个面里最深的（本轮的默认）**")):
+        entry = record[key]
+        group = entry["vertex"]
+        lines.append(f"| {label} | {entry['vertex_walls']:,} / {entry['vertex_pairs']:,}（"
+                     f"{100.0 * entry['vertex_pairs'] / record['pairs']:.3f} %） | {100 * group['median']:.2f} / "
+                     f"{100 * group['p95']:.1f} / {100 * group['p99']:.1f} %；{100 * group['bias']:+.1f} % | "
+                     f"{100 * group['share']:.4f} % | {cell(entry['all'])} | {entry['mirror_maximum']:.2e}（"
+                     f"{entry['mirror_above']}） |")
+    chosen = record["deepest"]
+    verdicts = [chosen["vertex"]["median"] <= VERTEX_MEDIAN_LINE, chosen["vertex"]["share"] <= VERTEX_SHARE_BEFORE,
+                chosen["mirror_maximum"] <= MIRROR_LINE]
+    lines += ["", f"宿主上的检查，`{record['case']}`（旋转 30° 的立方体 N = 50，粒子来自解析图元，平面取自 12 个三角形的网格）："
+                  f"离墙 h 以内的流体粒子随机取 {record['fluid']:,} 个，它们与 h 以内全部壁面粒子组成 {record['pairs']:,} 对，σ_i "
+                  "取精确值，精确交点 = 连线穿出立方体的位置。两行是同一批对。",
+              "", f"三条线：这类对的中位误差 ≤ 1 %（{'过' if verdicts[0] else '没过'}）；误差超过 10 % 的对占全部对的比例不高于改之前"
+                  f"（第九轮报告的 0.020 %；{'过' if verdicts[1] else '没过'}）；全部壁面粒子重建的镜像位移与网格最近点之差 ≤ 10⁻³Δx"
+                  f"（{'过' if verdicts[2] else '没过'}）。"
+                  + ("三条都满足，采用。" if all(verdicts) else "**没有全部满足，不采用。**")
+                  + f" 代码的默认值算出来的与“最深的”一行相同：{'是' if record['default_is_deepest'] else '**否**'}。"]
+    write_table("vertex.md", lines)
+
+
+# ------------------------------------------------------------------------------------------------ 2.2
+GAP_OLD_BLOCK = pathlib.Path("C:/Users/cchen/PycharmProjects/vulkan-demo-wall-crossing-p2r9a/cases/general_geometry/"
+                             "hydrostatic_2d_box_block_mesh/case.yaml")
+GAP_CASES = (
+    ("旋转 30° 的方腔 250²（解析图元，规则 7）", "cavity_2d_n250_rot30_walls_smooth_lid_layered_structured"),
+    ("Taylor–Couette R₁/h = 10（解析图元，规则 7）", "taylor_couette_2d_r10_layered_structured"),
+    ("正六边形（折线）", "hydrostatic_2d_hexagon_mesh_unified"),
+    ("立方体 N = 50，转 30°（网格）", "cavity3d_n50_rot30_walls_mesh_unified"),
+    ("圆环面（网格）", "hydrostatic_3d_torus_mesh_unified"),
+    ("上一轮的方块，第一版（盒 1.0、块 0.2，写了 origin）", GAP_OLD_BLOCK),
+    ("上一轮的方块，第二版（盒 1.004、块 0.204，写了 origin）", "hydrostatic_2d_box_block_mesh"),
+    ("本轮：方块第一版的几何，不写 origin", "hydrostatic_2d_box_block_mesh_integer_size"),
+    ("本轮：3-D 盒中方块（网格，尺寸是 Δx 的整数倍，不写 origin）", "hydrostatic_3d_box_block_mesh"),
+    ("本轮：3-D 方腔基准 N = 100（12 个三角形，不写 origin）", "cavity3d_re1000_n100_hdx4_mesh"),
+)
+
+
+class _FillDone(Exception):
+    pass
+
+
+def fill_alignment_of(case_path: pathlib.Path):
+    """The loader's own alignment record of a case, the load stopped right after the fill (no relaxation, no
+    particles): wall_geometry_v7.align_flush_fill is wrapped for the call."""
+    import contextlib
+    import io
+    from experiment.v7.utils import case_loader_v7, wall_geometry_v7
+    original = wall_geometry_v7.align_flush_fill
+    caught = {}
+
+    def wrapped(*positional, **named):
+        geometry, filled, record = original(*positional, **named)
+        caught.update({"record": record, "dimension": geometry.dimension,
+                       "written": "origin" in positional[0].lattice_fill.written,
+                       "fluid_fill": geometry.lattice_fill.fluid_fill})
+        raise _FillDone()
+
+    wall_geometry_v7.align_flush_fill = wrapped
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            case_loader_v7.load_case_v7(case_path)
+    except _FillDone:
+        pass
+    finally:
+        wall_geometry_v7.align_flush_fill = original
+    return caught
+
+
+def gap(arguments) -> int:
+    from experiment.v7.utils.wall_geometry_v7 import FILL_GAP_LIMIT
+    record = {"limit": FILL_GAP_LIMIT, "cases": []}
+    for label, name in GAP_CASES:
+        path = name if isinstance(name, pathlib.Path) else CASES / name / "case.yaml"
+        started = time.perf_counter()
+        caught = fill_alignment_of(path)
+        alignment = caught.get("record")
+        entry = {"label": label, "case": path.parent.name, "seconds": time.perf_counter() - started,
+                 "fluid_fill": caught.get("fluid_fill"), "written": caught.get("written")}
+        if alignment is not None:
+            entry.update({"gap": alignment.gap, "first_gap": alignment.first_gap, "moved": alignment.moved,
+                          "shift": list(alignment.shift), "fluid": alignment.fluid_count,
+                          "first_layer_walls": alignment.first_layer_walls,
+                          "fits": alignment.region_volume / (0.0 + caught_spacing(path)) ** caught["dimension"],
+                          "candidates": [[list(shift), count, value] for shift, count, value in alignment.candidates],
+                          "warning": bool(alignment.warning)})
+        record["cases"].append(entry)
+        print(f"[gap] {path.parent.name}: {json.dumps({key: value for key, value in entry.items() if key != 'label'}, default=float)}",
+              flush=True)
+        save("gap.json", record)
+    gap_table(record)
+    return 0
+
+
+def caught_spacing(case_path: pathlib.Path) -> float:
+    import yaml
+    mapping = yaml.safe_load(case_path.read_text(encoding="utf-8"))
+    fill = mapping["numerics"]["wall_crossing"]["geometry"]["lattice_fill"]
+    return float(fill.get("spacing") or 2.0 * float(mapping["physics"]["particle_radius"]))
+
+
+def gap_table(record: dict) -> None:
+    lines = ["| 算例 | 写了 origin | 区域能装 \\|Ω\\| / Δx^d | 流体粒子 N_f | 第 0 层壁面粒子 N_0 | **g**（加载时，点阵在算例给的位置） | "
+             "加载器做了什么 | 之后的 g |", "|---|---|---|---|---|---|---|---|"]
+    for entry in record["cases"]:
+        if "gap" not in entry:
+            lines.append(f"| {entry['label']} | | | | | 不是 flush 填充 | | |")
+            continue
+        if entry["moved"]:
+            action = ("点阵沿 " + "、".join(name for name, bit in zip("xyz", entry["shift"]) if bit) + " 错开半个间距（"
+                      + "；".join(f"{''.join(str(bit) for bit in shift)}：{value:+.3f}" for shift, _, value in entry["candidates"])
+                      + "）")
+        elif entry["warning"]:
+            action = "打印 WARNING，照算例的来"
+        else:
+            action = "—"
+        lines.append(f"| {entry['label']} | {'是' if entry['written'] else '否'} | {entry['fits']:,.1f} | "
+                     f"{entry['fluid'] if not entry['moved'] else entry['candidates'][0][1]:,} | "
+                     f"{entry['first_layer_walls']:,} | {entry['first_gap']:+.3f} | {action} | {entry['gap']:+.3f} |")
+    largest = max((abs(entry["first_gap"]) for entry in record["cases"]
+                   if "gap" in entry and not entry["moved"] and not entry["warning"]), default=float("nan"))
+    lines += ["", f"只做到填充为止（不松弛、不运行），g 就是加载器自己算的那个数。g = (\\|Ω\\| / Δx^d − N_f) / N_0；门槛 "
+                  f"\\|g\\| > {record['limit']:g}。括号里是各种错开方式的 g（每个轴一位：0 不动，1 错开半个间距）。"
+                  f"没有被动过、也没有报警的算例里 \\|g\\| 最大 {largest:.3f}。"]
+    write_table("gap.md", lines)
+
+
+# ------------------------------------------------------------------------------------------------ 3.1 on the host
+BLOCK_3D_CASE = "hydrostatic_3d_box_block_mesh"
+BLOCK_3D_HALF = 0.24
+
+
+def block(arguments) -> int:
+    """3.1 on the host: the 3-D block case's own particles (the walls as the loader makes them, the relaxed fluid).
+    The pairs (fluid, wall within h) whose wall lies in the block; sigma_i = the mesh's exact distance; the exact
+    crossing = where the line enters the cube (the latest crossing of the faces' planes the fluid end lies beyond).
+    Groups by the wall particle: within h of a vertex of the block; else within h of an edge; else the rest."""
+    from scipy.spatial import cKDTree
+    from experiment.v7.utils import wall_planes_v7 as planes_module
+    started = time.perf_counter()
+    case = round6.load_case(BLOCK_3D_CASE)
+    source = case.wall_source
+    geometry = case.numerics.wall_crossing.geometry
+    support = float(source.smoothing_length)
+    spacing = float(source.sdf.layer_spacing)
+    floor = float(case.numerics.wall_crossing.distance_floor(spacing / 2.0))
+    half = BLOCK_3D_HALF
+    surface = geometry.mesh.surface()
+    angle = geometry.mesh.feature_angle_degrees
+    fluid_all = np.asarray(case.initial.positions, dtype=np.float64)
+    walls_all = source.positions.astype(np.float64)
+    inside = np.abs(walls_all).max(axis=1) < half
+    walls = walls_all[inside]
+    fluid = fluid_all[np.abs(fluid_all).max(axis=1) < half + support]
+    tree = cKDTree(walls)
+    neighbours = tree.query_ball_point(fluid, support * (1.0 - 1e-9))
+    counts = np.array([len(items) for items in neighbours])
+    first = np.repeat(np.arange(fluid.shape[0]), counts)
+    second = np.concatenate([np.asarray(items, dtype=np.int64) for items in neighbours]).astype(np.int64)
+    start, end = fluid[first], walls[second]
+    segment = end - start
+    crossings, depths = [], []
+    for axis in range(3):
+        for sign in (1.0, -1.0):
+            outside = sign * start[:, axis] - half
+            behind = half - sign * end[:, axis]
+            crossings.append(np.where(outside > 0.0, outside / np.maximum(outside + behind, 1e-300), 0.0))
+            depths.append(behind)
+    crossings, depths = np.stack(crossings, axis=1), np.stack(depths, axis=1)
+    entry = crossings.max(axis=1)
+    entered = crossings.argmax(axis=1)                        # the face the line enters through: 2 axis + (sign < 0)
+    exact_coefficient = np.minimum(1.0 / np.maximum(entry, 1e-12), 1.0 + support / floor)
+    planes = planes_module.wall_planes(surface, walls, support, angle)
+    words, bits = planes_module.pack_planes(planes, support)
+    decoded = planes_module.unpack_planes(words, bits, support, 3)
+    sigma = surface.signed_distance(fluid)[first]
+    outcome = planes_module.pair_crossing({name: value[second] for name, value in decoded.items()}, segment, sigma)
+    coefficient = 1.0 + outcome["depth"] / np.maximum(outcome["phi"], floor)
+    signed = (coefficient - exact_coefficient) / exact_coefficient
+    depth = np.sort(half - np.abs(walls), axis=1)             # behind the three nearest faces, smallest first
+    to_vertex = np.linalg.norm(depth, axis=1)
+    to_edge = np.linalg.norm(depth[:, :2], axis=1)
+    wall_vertex = to_vertex < support
+    wall_edge = (to_edge < support) & ~wall_vertex
+    groups = {"全部对": np.ones(first.size, dtype=bool), "壁面粒子离块的顶点不到 h": wall_vertex[second],
+              "壁面粒子离块的棱不到 h（不含上一组）": wall_edge[second], "其余": ~(wall_vertex | wall_edge)[second]}
+    # the fluid end by the number of the block's faces it lies beyond (1: over a face, 2: over an edge, 3: over a vertex)
+    beyond = (np.abs(start) > half).sum(axis=1)
+    record = {"case": BLOCK_3D_CASE, "pairs": int(first.size), "walls": int(walls.shape[0]), "fluid": int(fluid.shape[0]),
+              "fluid_all": int(fluid_all.shape[0]), "walls_all": int(walls_all.shape[0]),
+              "walls_reflex": float(planes["reflex"].mean()), "walls_vertex_branch": int(planes["vertex"].sum()),
+              "walls_near_vertex": int(wall_vertex.sum()), "walls_near_edge": int(wall_edge.sum()),
+              "neither": float((outcome["plane"] == 0).mean()), "groups": {}, "by_fluid": {},
+              "seconds": time.perf_counter() - started}
+    for label, mask in groups.items():
+        record["groups"][label] = {"pairs": int(mask.sum()), "neither": float((outcome["plane"][mask] == 0).mean()),
+                                   **(round7.statistics_of(np.abs(signed), mask, signed) or {})}
+    for count in (1, 2, 3):
+        mask = groups["壁面粒子离块的顶点不到 h"] & (beyond == count)
+        record["by_fluid"][str(count)] = {"pairs": int(mask.sum()),
+                                          **(round7.statistics_of(np.abs(signed), mask, signed) or {})}
+    # is the face the line enters through one of the (at most two) planes the wall record holds? The record's normals
+    # point into the fluid: out of the block, sign e_axis for the face (axis, sign)
+    outward = np.zeros((first.size, 3))
+    outward[np.arange(first.size), entered // 2] = np.where(entered % 2 == 0, 1.0, -1.0)
+    held = np.zeros(first.size, dtype=bool)
+    for key in ("normal_1", "normal_2"):
+        held |= (decoded[key][second] * outward).sum(axis=1) > 0.99
+    # the number of the block's faces the wall is less than h deep behind (3: the wall would need three planes)
+    faces_within = (depth < support).sum(axis=1)[second]
+    record["by_face"] = {}
+    for key, mask in (("1", faces_within == 1), ("2", faces_within == 2), ("3_held", (faces_within == 3) & held),
+                      ("3_other", (faces_within == 3) & ~held)):
+        record["by_face"][key] = {"pairs": int(mask.sum()), "walls": int(np.unique(second[mask]).size),
+                                  "neither": float((outcome["plane"][mask] == 0).mean()) if mask.any() else 0.0,
+                                  **(round7.statistics_of(np.abs(signed), mask, signed) or {})}
+    record["walls_three_faces"] = int(((depth < support).sum(axis=1) == 3).sum())
+    save("block.json", record)
+    block_table(record)
+    return 0
+
+
+def block_table(record: dict) -> None:
+    lines = ["| 组 | 对数（占全部对） | 系数误差：中位数 / 95 % / 99 % | 偏差的平均 | 误差超过 10 % 的对占全部对 | "
+             "没有平面起作用、走保护值的对（占本组） |", "|---|---|---|---|---|---|"]
+    for label, entry in record["groups"].items():
+        lines.append(f"| {label} | {entry['pairs']:,}（{100.0 * entry['pairs'] / record['pairs']:.1f} %） | "
+                     f"{100 * entry['median']:.3f} / {100 * entry['p95']:.2f} / {100 * entry['p99']:.2f} % | "
+                     f"{100 * entry['bias']:+.2f} % | {100 * entry['share']:.3f} % | {100 * entry['neither']:.3f} % |")
+    lines += ["", "顶点旁那一组，按流体粒子在块的几个面之外再分（1 = 正对着一个面，2 = 在一条棱的外侧，3 = 在顶点的外侧）：", "",
+              "| 流体粒子在几个面之外 | 对数（占全部对） | 中位数 / 95 % / 99 % | 偏差的平均 | 超过 10 % 的占全部对 |", "|---|---|---|---|---|"]
+    for count in ("1", "2", "3"):
+        entry = record["by_fluid"][count]
+        if not entry["pairs"]:
+            continue
+        lines.append(f"| {count} | {entry['pairs']:,}（{100.0 * entry['pairs'] / record['pairs']:.1f} %） | "
+                     f"{100 * entry['median']:.3f} / {100 * entry['p95']:.2f} / {100 * entry['p99']:.2f} % | "
+                     f"{100 * entry['bias']:+.2f} % | {100 * entry['share']:.3f} % |")
+    lines += ["", "全部对，按壁面粒子在块的几个面之后不到 h 深来分（一个壁面粒子只带两个平面；三个面的那些在顶点旁，共 "
+                  f"{record['walls_three_faces']:,} 个，占块里壁面粒子的 {100.0 * record['walls_three_faces'] / record['walls']:.1f} %）：", "",
+              "| 壁面粒子 | 对数（占全部对） | 中位数 / 95 % / 99 % | 偏差的平均 | 超过 10 % 的占全部对 | 走保护值的（占本组） |",
+              "|---|---|---|---|---|---|"]
+    for rank, label in (("1", "只在一个面之后不到 h 深"), ("2", "在两个面之后不到 h 深（棱旁）"),
+                        ("3_held", "在三个面之后不到 h 深，连线进入的面是它带着的两个平面之一"),
+                        ("3_other", "在三个面之后不到 h 深，连线从第三个面进入")):
+        entry = record["by_face"][rank]
+        if not entry["pairs"]:
+            continue
+        lines.append(f"| {label} | {entry['pairs']:,}（{100.0 * entry['pairs'] / record['pairs']:.2f} %） | "
+                     f"{100 * entry['median']:.3f} / {100 * entry['p95']:.2f} / {100 * entry['p99']:.2f} % | "
+                     f"{100 * entry['bias']:+.2f} % | {100 * entry['share']:.3f} % | {100 * entry['neither']:.2f} % |")
+    lines += ["", f"`{record['case']}` 加载出来的粒子：流体 {record['fluid_all']:,} 个、壁面 {record['walls_all']:,} 个；块里的壁面粒子 "
+                  f"{record['walls']:,} 个（离块的顶点不到 h 的 {record['walls_near_vertex']:,} 个，离棱不到 h 的另有 "
+                  f"{record['walls_near_edge']:,} 个；带“凸进流体”一位的占 {100 * record['walls_reflex']:.1f} %；走“三面顶点”那条"
+                  f"分支的 {record['walls_vertex_branch']} 个），块旁 h 以内的流体粒子 {record['fluid']:,} 个，共 "
+                  f"{record['pairs']:,} 对。σ_i 取网格的精确距离；精确交点 = 连线进入方块的位置。"]
+    write_table("block_pairs.md", lines)
+
+
+# ------------------------------------------------------------------------------------------------ main
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    commands = parser.add_subparsers(dest="command", required=True)
+    sub = commands.add_parser("vertex")
+    sub.add_argument("--fluid", type=int, default=30_000)
+    for name in ("gap", "gap-table", "block", "block-table", "vertex-table"):
+        commands.add_parser(name)
+    arguments = parser.parse_args()
+    if arguments.command == "gap-table":
+        gap_table(load("gap.json"))
+        return 0
+    if arguments.command == "block-table":
+        block_table(load("block.json"))
+        return 0
+    if arguments.command == "vertex-table":
+        vertex_table(load("vertex.json"))
+        return 0
+    return {"vertex": vertex, "gap": gap, "block": block}[arguments.command](arguments)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

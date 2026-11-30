@@ -371,6 +371,7 @@ def main() -> int:
     write_phase2_round7_wall_volume(force)
     write_phase2_round8(force)
     write_phase2_round9(force)
+    write_phase2_round10(force)
     return 0
 
 
@@ -2252,6 +2253,127 @@ def write_phase2_round9(force: bool) -> None:
                      f"{ROUND9_LABEL}, 3.3 / 3.4: {source} without the crossing key (the default, unified) and "
                      "without a wall-volume key (the defaults).", force)
         copy(source, target, mesh)
+
+
+ROUND10_LABEL = "PHASE 2 ROUND 10 (claude/general_geometry_phase2_report.md, 第十轮)"
+ROUND10_BLOCK_INTEGER = "hydrostatic_2d_box_block_mesh_integer_size"
+ROUND10_BLOCK_3D_STATIC = "hydrostatic_3d_box_block_mesh"
+ROUND10_BLOCK_3D_CAVITY = "cavity_3d_box_block_mesh"
+ROUND10_BLOCK_3D_BOX_HALF = 0.64        # 64 dx (dx 0.02, h 0.08 = 4 dx)
+ROUND10_BLOCK_3D_HALF = 0.24            # 24 dx = 6 h; 20 dx = 5 h to the box's walls
+ROUND10_BENCHMARK = "cavity3d_re1000_n100_hdx4_mesh"
+ROUND10_BENCHMARK_HALF = 0.505
+
+
+def own_header_case(source: str, target: str, replacements: list, comment: str, force: bool) -> None:
+    """cases/general_geometry/target/case.yaml: source's with each (old, new) replaced once and ONLY its own comment at
+    the head (round 10, 2.3: a new case does not carry the history of the case its text is taken from)."""
+    import textwrap
+    if (CASE_ROOT / target / "case.yaml").exists() and not force:
+        return
+    lines = (CASE_ROOT / source / "case.yaml").read_text(encoding="utf-8").splitlines(keepends=True)
+    start = next(index for index, line in enumerate(lines) if line.startswith("schema_version:"))
+    body = "".join(line for line in lines[start + 1:] if not line.startswith("#")).lstrip("\n")
+    for old, new in replacements:
+        if body.count(old) != 1:
+            raise ValueError(f"{source}: expected one {old!r}")
+        body = body.replace(old, new)
+    header = "".join(f"# {line}\n" for line in textwrap.wrap(comment, 116))
+    (CASE_ROOT / target).mkdir(parents=True, exist_ok=True)
+    (CASE_ROOT / target / "case.yaml").write_text("schema_version: 2\n\n" + header + "\n" + body, encoding="utf-8",
+                                                  newline="\n")
+    print(f"[general_geometry_cases] wrote cases/general_geometry/{target}/case.yaml")
+
+
+def write_phase2_round10(force: bool) -> None:
+    """Round 10 (the close of phase 2). Every case here writes neither lattice_fill.origin nor a key of the walls, the
+    fluid or the crossing unless its comment says so: the defaults.
+    2.2  round 9's first block at rest (box 1.0 = 250 dx, block 0.2 = 50 dx: the walls on the fill lattice's points)
+         without lattice_fill.origin: the loader moves the lattice by half a spacing;
+    3.1  a cube solid block in a cube box, both triangle meshes, sizes whole numbers of dx: at rest, and with the box's
+         top face moving;
+    3.4  the 3-D cavity benchmark Re 1000, N = 100, h / dx = 4 (cases/cavity3d_re1000_n100_hdx4_crossing) with the
+         box given by a mesh of 12 triangles."""
+    from experiment.wall_crossing import mesh_shapes
+
+    def write_mesh(target: str, name: str, shape, dimension: int) -> None:
+        if not (CASE_ROOT / target / name).exists() or force:
+            vertices, elements, groups = shape
+            mesh_shapes.write_obj(CASE_ROOT / target / name, vertices, elements, groups, dimension)
+            print(f"[general_geometry_cases] wrote cases/general_geometry/{target}/{name} ({len(elements)} elements)")
+
+    # ---- 2.2
+    own_header_case(ROUND9_BLOCK_STATIC, ROUND10_BLOCK_INTEGER, [("        origin: [0.0, 0.0]\n", "")],
+                    f"{ROUND10_LABEL}, 2.2: a square solid block (side 0.2 = 50 dx) at the centre of a box of side 1.0 "
+                    "= 250 dx, the fluid at rest around it (gravity -y); two polylines, the block's with the fluid "
+                    "outside. Every wall lies on a row of the fill lattice's points when the lattice starts at 0; "
+                    "lattice_fill.origin is NOT written, so the loader moves the lattice by half a spacing (the gap g). "
+                    "The walls are poisson-seeded and relaxed per layer (written: the structured layers refuse a corner "
+                    "that pokes into the fluid).", force)
+    write_mesh(ROUND10_BLOCK_INTEGER, "box.obj", mesh_shapes.polygon_2d(
+        [(-0.5, -0.5), (0.5, -0.5), (0.5, 0.5), (-0.5, 0.5)]), 2)
+    write_mesh(ROUND10_BLOCK_INTEGER, "block.obj", mesh_shapes.rotated_square_2d(0.2, 0.0, lid_group=False), 2)
+
+    # ---- 3.1
+    box, block = ROUND10_BLOCK_3D_BOX_HALF, ROUND10_BLOCK_3D_HALF
+    extent = box + 0.32
+    written_keys = ("        origin: [0.0, 0.0, 0.0]\n        rotation_degrees: 0.0\n", "")
+    wall_keys = ("        wall_layout: layered\n        layer_corner: round\n        layer_seeding: poisson\n"
+                 "        layer_relaxation: per_layer\n        fluid_fill: flush\n        fluid_relax: on\n", "")
+    what = (f"a cube solid block (side {2 * block:g} = 24 dx = 6 h) at the centre of a cube box (side {2 * box:g} = 64 "
+            "dx; 20 dx = 5 h between them), both triangle meshes (12 triangles each, the block's with the fluid "
+            "outside): the block's 12 edges and 8 vertices poke into the fluid (fluid angle 270 degrees at an edge). "
+            "The sizes are whole numbers of dx and lattice_fill.origin is not written; no key of the walls, the fluid "
+            "or the crossing is written (the defaults).")
+    own_header_case("hydrostatic_3d_torus_mesh_unified", ROUND10_BLOCK_3D_STATIC,
+                    [("          - {file: torus.obj}\n",
+                      "          - {file: box.obj}\n          - {file: block.obj, fluid: outside}\n"),
+                     written_keys, wall_keys,
+                     ("        extent: {lower: [-2.16, -2.16, -0.56], upper: [2.16, 2.16, 0.56]}\n",
+                      f"        extent: {{lower: [{-extent:g}, {-extent:g}, {-extent:g}], "
+                      f"upper: [{extent:g}, {extent:g}, {extent:g}]}}\n")],
+                    f"{ROUND10_LABEL}, 3.1: {what} The fluid at rest, gravity -y.", force)
+    own_header_case("cavity3d_n50_rot30_walls_mesh_unified", ROUND10_BLOCK_3D_CAVITY,
+                    [("          - {file: walls.obj, groups: {lid: 1}}\n",
+                      "          - {file: box.obj, groups: {lid: 1}}\n          - {file: block.obj, fluid: outside}\n"),
+                     ("        - {name: lid, velocity: [0.9106836025229591, 0.33333333333333331, -0.24401693585629242]}\n"
+                      "      analysis_rotation: {degrees: 30, centre: [0.0, 0.0, 0.0], axis: [0.57735026918962584, "
+                      "0.57735026918962584, 0.57735026918962584]}\n",
+                      "        - {name: lid, velocity: [1.0, 0.0, 0.0]}\n"),
+                     written_keys, wall_keys,
+                     ("        extent: {lower: [-0.94999999999999996, -0.94999999999999996, -0.94999999999999996], "
+                      "upper: [0.94999999999999996, 0.94999999999999996, 0.94999999999999996]}\n",
+                      f"        extent: {{lower: [{-extent:g}, {-extent:g}, {-extent:g}], "
+                      f"upper: [{extent:g}, {extent:g}, {extent:g}]}}\n")],
+                    f"{ROUND10_LABEL}, 3.1: {what} The box's top face (y = +{box:g}, the group lid) moves at (1, 0, 0); "
+                    "no gravity; the material library of the N = 50 cavity.", force)
+    for target, groups in ((ROUND10_BLOCK_3D_STATIC, None), (ROUND10_BLOCK_3D_CAVITY, {"y+": "lid"})):
+        write_mesh(target, "box.obj", mesh_shapes.box_3d((-box,) * 3, (box,) * 3, groups=groups), 3)
+        write_mesh(target, "block.obj", mesh_shapes.box_3d((-block,) * 3, (block,) * 3), 3)
+
+    # ---- 3.4
+    half = ROUND10_BENCHMARK_HALF
+    own_header_case("cavity3d_n50_rot30_walls_mesh_unified", ROUND10_BENCHMARK,
+                    [("  h: 0.080000\n  particle_radius: 0.010000\n", "  h: 0.040000\n  particle_radius: 0.005000\n"),
+                     ("          - {file: walls.obj, groups: {lid: 1}}\n",
+                      "          - {file: walls.obj, groups: {lid: 1}}\n        use: region\n"),
+                     ("        - {name: lid, velocity: [0.9106836025229591, 0.33333333333333331, -0.24401693585629242]}\n"
+                      "      analysis_rotation: {degrees: 30, centre: [0.0, 0.0, 0.0], axis: [0.57735026918962584, "
+                      "0.57735026918962584, 0.57735026918962584]}\n",
+                      "        - {name: lid, velocity: [1.0, 0.0, 0.0]}\n"),
+                     written_keys, wall_keys,
+                     ("        extent: {lower: [-0.94999999999999996, -0.94999999999999996, -0.94999999999999996], "
+                      "upper: [0.94999999999999996, 0.94999999999999996, 0.94999999999999996]}\n",
+                      "        extent: {lower: [-0.625, -0.625, -0.625], upper: [0.625, 0.625, 0.625]}\n"),
+                     ("material_library: ../../cavity3d_re1000_n50/materials.yaml\n",
+                      "material_library: ../../cavity3d_re1000_n100/materials.yaml\n")],
+                    f"{ROUND10_LABEL}, 3.4: the 3-D lid-driven cavity benchmark at Re = 1000 (N = 100, dx = 0.01, h / dx = "
+                    "4; the physics, the numerics and the materials of cases/cavity3d_re1000_n100_hdx4_crossing) with "
+                    f"the box [-{half:g}, {half:g}]^3 given by a mesh of 12 triangles (walls.obj; the top face y = "
+                    f"+{half:g} is the group lid, moving at (1, 0, 0)). Not turned. Every particle comes from the mesh "
+                    "(mesh.use region); no key of the walls, the fluid or the crossing is written (the defaults), nor "
+                    "lattice_fill.origin.", force)
+    write_mesh(ROUND10_BENCHMARK, "walls.obj", mesh_shapes.box_3d((-half,) * 3, (half,) * 3, groups={"y+": "lid"}), 3)
 
 
 def rotor_mesh_3d(edge: float, equal_volume: bool = False):

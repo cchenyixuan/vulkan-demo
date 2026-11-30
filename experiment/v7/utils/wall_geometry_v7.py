@@ -1698,6 +1698,143 @@ def fluid_fill_factor(geometry: WallGeometry, fluid_positions: np.ndarray, spaci
                      relative_error=float(error), lattice_ratio=float(ratio), factor=float(factor))
 
 
+# ------------------------------------------------------------------------------------------------ fill alignment
+# Phase 2 round 10 (claude/general_geometry_phase2_report.md 第十轮, 2.2): the flush fill against the fill lattice.
+#   g = (|Omega| / dx^d - N_f) / N_0,   N_0 = the walls of layer 0 (depth < dx; N_0 dx^(d-1) is about the wall's area):
+# the mean extra gap between the fluid and the wall in units of dx. Near 0 as a rule; 0.5 where the wall runs along a
+# row of the fill lattice's points (a box of an integer number of spacings about a lattice point): that row is no
+# fluid, and the fluid is short of half a spacing of particles all along the wall - such a fluid does not come to rest
+# (第九轮 P9.5: 59,400 particles where 60,000 fit). |g| above FILL_GAP_LIMIT:
+#   lattice_fill.origin not written  the lattice moves by half a spacing along its own axes, the choice of the 2^d
+#                                    with the smallest |g| (the fill is made again there);
+#   lattice_fill.origin written      the case's stays, with a WARNING.
+FILL_GAP_LIMIT = 0.25
+
+
+@dataclass
+class FillAlignment:
+    gap: float                            # g of the fill used
+    first_layer_walls: int                # N_0
+    region_volume: float                  # |Omega|
+    fluid_count: int                      # N_f
+    origin: tuple                         # the fill lattice's origin used
+    moved: bool = False                   # the loader moved the lattice
+    shift: tuple = ()                     # the choice taken, in half-spacings along the lattice's own axes
+    candidates: list = field(default_factory=list)   # [(shift, N_f, g)] of the 2^d choices (only when tried)
+    first_gap: float = float("nan")       # g with the origin the parse gave
+    warning: str = ""
+
+    def lines(self, dimension: int, spacing: float) -> list:
+        """What the loader prints (besides g on the mass factor's line)."""
+        out = []
+        if self.moved:
+            names = "xyz"[:dimension]
+            out.append(
+                f"lattice_fill.origin is not written and the gap between the fluid and the walls is g = "
+                f"{self.first_gap:+.3f} dx (|g| > {FILL_GAP_LIMIT:g}: walls along rows of the fill lattice's points); "
+                f"the lattice moved by half a spacing along "
+                + ", ".join(name for name, bit in zip(names, self.shift) if bit)
+                + f" (origin {[round(float(value), 12) for value in self.origin[:dimension]]}): g = {self.gap:+.3f}. "
+                "The choices (shift in half-spacings: N_f, g): "
+                + "; ".join(f"{''.join(str(bit) for bit in shift)}: {count:,}, {gap:+.3f}"
+                            for shift, count, gap in self.candidates))
+        if self.warning:
+            out.append(self.warning)
+        return out
+
+
+def _region_volume(geometry: WallGeometry, lower, upper, spacing: float, support: float) -> tuple:
+    if geometry.mesh_region:
+        from experiment.v7.utils.wall_mesh_v7 import mesh_region_volume
+        return mesh_region_volume(geometry, lower, upper, spacing, support)
+    return region_volume_exact(geometry, lower, upper)
+
+
+def first_layer_wall_count(geometry: WallGeometry, filled: FilledLattice, spacing: float, support: float, lower,
+                           upper) -> int:
+    """N_0: the walls less than dx deep (layer 0 of fitted / layered walls; a lattice's by their distance)."""
+    if filled.layered is not None:
+        return int((np.asarray(filled.layered.layers) == 0).sum())
+    if filled.wall_positions.shape[0] == 0:
+        return 0
+    scale = length_scale(geometry, lower, upper)
+    sigma = signed_distance(geometry, filled.wall_positions, reach=support, scale=scale)
+    return int((sigma > -float(spacing)).sum())
+
+
+def fill_gap(region_volume: float, fluid_count: int, first_layer_walls: int, spacing: float, dimension: int) -> float:
+    if first_layer_walls <= 0:
+        return float("nan")
+    return (float(region_volume) / float(spacing) ** dimension - int(fluid_count)) / int(first_layer_walls)
+
+
+def flush_fluid_count(geometry: WallGeometry, origin, spacing: float, support: float, lower, upper) -> int:
+    """N_f of the flush fill with the fill lattice at origin (lattice_fill's rule: sigma > the tolerance)."""
+    fill = geometry.lattice_fill
+    points = lattice_points(spacing, origin, rotation_matrix(fill.rotation_degrees, fill.rotation_axis), lower, upper,
+                            geometry.dimension)
+    scale = length_scale(geometry, lower, upper)
+    count = 0
+    for start in range(0, points.shape[0], 2_000_000):
+        sigma = signed_distance(geometry, points[start:start + 2_000_000], reach=support, scale=scale)
+        count += int((sigma > GEOMETRY_TOLERANCE * scale).sum())
+    return count
+
+
+def align_flush_fill(geometry: WallGeometry, filled: FilledLattice, spacing: float, support: float, lower,
+                     upper) -> tuple:
+    """(geometry, filled, FillAlignment or None): the module comment above. None when the fill is not flush."""
+    import itertools
+    fill = geometry.lattice_fill
+    fluid_count = int(filled.fluid_positions.shape[0])
+    if fill.fluid_fill != "flush" or fluid_count == 0:
+        return geometry, filled, None
+    dimension = geometry.dimension
+    volume = float(_region_volume(geometry, lower, upper, spacing, support)[0])
+    walls = first_layer_wall_count(geometry, filled, spacing, support, lower, upper)
+    gap = fill_gap(volume, fluid_count, walls, spacing, dimension)
+    record = FillAlignment(gap=gap, first_layer_walls=walls, region_volume=volume, fluid_count=fluid_count,
+                           origin=tuple(fill.origin), first_gap=gap)
+    if not abs(gap) > FILL_GAP_LIMIT:
+        return geometry, filled, record
+    advice = (f"g = {gap:+.3f} dx is the mean gap between the fluid and the walls beyond the regular half spacing "
+              f"(N_f = {fluid_count:,} where |Omega| / dx^{dimension} = {volume / float(spacing) ** dimension:,.1f} "
+              f"fit; N_0 = {walls:,} walls in layer 0): walls run along rows of the fill lattice's points, and such a "
+              "fluid does not come to rest")
+    if "origin" in fill.written:
+        record.warning = (f"WARNING: lattice_fill.origin {[float(value) for value in fill.origin[:dimension]]} is the "
+                          f"case's and |g| > {FILL_GAP_LIMIT:g}. {advice}. Move the origin by half a spacing "
+                          f"({0.5 * float(spacing):g}) along the axes those walls are normal to, or leave the key out "
+                          "(the loader then takes the half-spacing shift with the smallest |g|).")
+        return geometry, filled, record
+    rotation = rotation_matrix(fill.rotation_degrees, fill.rotation_axis)
+    candidates = []
+    for bits in itertools.product((0, 1), repeat=dimension):
+        shift = np.zeros(3)
+        shift[:dimension] = 0.5 * float(spacing) * np.asarray(bits, dtype=np.float64)
+        origin = tuple((np.asarray(fill.origin, dtype=np.float64) + rotation @ shift).tolist())
+        count = fluid_count if not any(bits) else flush_fluid_count(geometry, origin, spacing, support, lower, upper)
+        candidates.append((bits, origin, count, fill_gap(volume, count, walls, spacing, dimension)))
+    best = min(candidates, key=lambda entry: abs(entry[3]))
+    record.candidates = [(bits, count, value) for bits, _, count, value in candidates]
+    if not any(best[0]):
+        record.warning = (f"WARNING: |g| > {FILL_GAP_LIMIT:g} and no half-spacing shift of the fill lattice makes it "
+                          f"smaller. {advice}.")
+        return geometry, filled, record
+    moved_geometry = dataclasses.replace(geometry, lattice_fill=dataclasses.replace(fill, origin=best[1]))
+    moved = lattice_fill(moved_geometry, spacing, support, lower, upper)
+    moved_walls = first_layer_wall_count(moved_geometry, moved, spacing, support, lower, upper)
+    moved_count = int(moved.fluid_positions.shape[0])
+    record = FillAlignment(gap=fill_gap(volume, moved_count, moved_walls, spacing, dimension),
+                           first_layer_walls=moved_walls, region_volume=volume, fluid_count=moved_count, origin=best[1],
+                           moved=True, shift=tuple(best[0]), candidates=record.candidates, first_gap=gap)
+    if abs(record.gap) > FILL_GAP_LIMIT:
+        record.warning = (f"WARNING: |g| = {abs(record.gap):.3f} is still above {FILL_GAP_LIMIT:g} after the best "
+                          "half-spacing shift of the fill lattice: part of the walls still runs along rows of its "
+                          "points.")
+    return moved_geometry, moved, record
+
+
 # ------------------------------------------------------------------------------------------------ the default rule
 # Round 9 of claude/general_geometry_report.md (第九轮, 收尾): the general path's defaults of wall_layout, hole_fill,
 # fluid_fill and fluid_relax, by the range rounds 6-8 validated. Only for the keys a case does not write: a key the case

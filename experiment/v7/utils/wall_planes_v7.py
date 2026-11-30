@@ -178,14 +178,16 @@ def _face_normal(surface, corner_normal: np.ndarray, elements: np.ndarray, point
 
 # ------------------------------------------------------------------------------------------------ the planes
 def wall_planes(surface, positions: np.ndarray, support: float, feature_angle_degrees: float,
-                smooth: bool | None = None, vertex_face: str = "nearest") -> dict:
+                smooth: bool | None = None, vertex_face: str = "deepest") -> dict:
     """The planes of every wall position (the module comment): normal_1, normal_2 (N, 3), offset_1, offset_2 (N,),
     curvature (N,), on_edge (N,) bool (the nearest point is on a feature edge), reflex (N,) bool (plane 2's edge pokes
     into the fluid), several (N,) bool (three or more faces within h: only two planes are kept), vertex (N,) bool (the
     nearest point is a vertex of three or more faces), nearest (N, 3) the nearest point of the mesh. smooth: the
     faces' normals from the interpolated corner normals (None: SMOOTH_NORMALS); False gives round 8's planes (the
-    elements' own normals, the two nearest faces at a vertex of three). vertex_face (a host check only): plane 2 of a
-    wall nearest to a vertex of three faces, the face "nearest" to r_j (what the solver stores) or the "deepest"."""
+    elements' own normals, the two nearest faces at a vertex of three). vertex_face: plane 2 of a wall nearest to a
+    vertex of three faces, the "deepest" of them (the face r_j is deepest behind: the one a fluid particle's line to the
+    wall crosses first, as a rule; the default since phase 2 round 10) or the "nearest" (round 9's, kept for the host
+    comparison)."""
     from scipy.spatial import cKDTree
     from experiment.v7.utils.wall_mesh_surface_v7 import FEATURE_EDGE, FEATURE_VERTEX, _ElementSearch
     smooth = SMOOTH_NORMALS if smooth is None else bool(smooth)
@@ -290,7 +292,8 @@ def wall_planes(surface, positions: np.ndarray, support: float, feature_angle_de
             continue                # one face only (its feature edges all turn the same face): the plane stays
         rows = np.array([row])
         if len(chosen) >= 3 and smooth:
-            # round 9: the plane through the vertex perpendicular to x_v - r_j, then the nearest face
+            # round 9: the plane through the vertex perpendicular to x_v - r_j; round 10: then the face r_j is
+            # deepest behind (chosen is sorted nearest first; round 9 took the nearest)
             several[row] = vertex[row] = True
             normal_1[row] = -to_wall[row] / distance[row]
             offset_1[row] = -near.distance[row]

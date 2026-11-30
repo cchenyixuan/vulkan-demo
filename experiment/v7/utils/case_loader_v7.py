@@ -736,8 +736,21 @@ def load_case_v7(case_yaml_path: str | pathlib.Path) -> CaseV7:
             print("[case_loader_v7] a mesh's region: " + ", ".join(f"{key} {value}" for key, value
                                                                    in fill_defaults.layered.items()), flush=True)
         filled = fill_lattice(wall_geometry, fill_spacing, h, lattice_fill.extent_lower, lattice_fill.extent_upper)
+        # phase 2 round 10 (第十轮, 2.2): the flush fill against the fill lattice. The gap g goes on the mass factor's
+        # line; a lattice whose origin the case does not write moves by half a spacing when |g| > FILL_GAP_LIMIT (the
+        # fill is made again), a written origin gets a WARNING
+        from experiment.v7.utils.wall_geometry_v7 import align_flush_fill
+        wall_geometry, filled, fill_alignment = align_flush_fill(wall_geometry, filled, fill_spacing, h,
+                                                                 lattice_fill.extent_lower, lattice_fill.extent_upper)
+        if fill_alignment is not None:
+            if fill_alignment.moved:
+                numerics.wall_crossing = dataclasses.replace(numerics.wall_crossing, geometry=wall_geometry)
+                lattice_fill = wall_geometry.lattice_fill
+            for line in fill_alignment.lines(dimension, fill_spacing):
+                print(f"[case_loader_v7] {line}", flush=True)
         LAST_LATTICE_FILL.clear()
-        LAST_LATTICE_FILL.update({"empty_count": filled.empty_count, "empty_positions": filled.empty_positions,
+        LAST_LATTICE_FILL.update({"alignment": fill_alignment,
+                                  "empty_count": filled.empty_count, "empty_positions": filled.empty_positions,
                                   "fluid_count": int(filled.fluid_positions.shape[0]),
                                   "wall_candidates": int(filled.wall_positions.shape[0]),
                                   "defaults": fill_defaults})
@@ -838,7 +851,10 @@ def load_case_v7(case_yaml_path: str | pathlib.Path) -> CaseV7:
                   f"({fill_record.method}, relative error {fill_record.relative_error:.1e}), N_f dx^{dimension} / "
                   f"|Omega| = {fill_record.lattice_ratio:.6f}: the fluid's mass x f = {fill_record.factor:.6f} "
                   f"(volume {fluid_material.volume:.9g} -> {materials[fluid_group].volume:.9g}), start density "
-                  f"{materials[fluid_group].initial_density:.6f}, the volume constraint's target sum m / rho0",
+                  f"{materials[fluid_group].initial_density:.6f}, the volume constraint's target sum m / rho0"
+                  + ("" if fill_alignment is None else
+                     f"; the gap to the walls g = (|Omega| / dx^{dimension} - N_f) / N_0 = {fill_alignment.gap:+.4f} dx "
+                     f"(N_0 = {fill_alignment.first_layer_walls:,} walls in layer 0)"),
                   flush=True)
             if lattice_fill.fluid_relax == "on":
                 # round 8 (claude/general_geometry_report.md 第八轮): relax the flush fluid (positions only, the walls
