@@ -607,6 +607,10 @@ def resolve_mesh_fill_defaults(geometry, spacing: float, support: float) -> tupl
         "joint" if seeding == "structured" else default_layer_relaxation(geometry.dimension, seeding))
     resolved = dataclasses.replace(fill, **fixed, layer_corner="round", layer_seeding=seeding,
                                    layer_relaxation=relaxation)
+    if "wall_volume" not in written:
+        # phase 2 round 7: as the analytic layers' default (wall_geometry_v7.default_wall_volume)
+        from experiment.v7.utils.wall_geometry_v7 import default_wall_volume
+        resolved = dataclasses.replace(resolved, wall_volume=default_wall_volume(geometry.dimension, "layered", seeding))
     out = dataclasses.replace(geometry, lattice_fill=resolved)
     closed, margin = fill_region_closed(out, spacing, support, fill.extent_lower, fill.extent_upper)
     if not closed:
@@ -898,7 +902,7 @@ def curvature_check(statistics: dict, support: float) -> tuple:
 # ------------------------------------------------------------------------------------------------ the wall source
 def build_mesh_wall_source(geometry, positions: np.ndarray, material_groups: np.ndarray, materials: list,
                            fluid_positions: np.ndarray, smoothing_length: float, dimension: int, spacing: float,
-                           rule_set: str, lower, upper):
+                           rule_set: str, lower, upper, wall_volumes: Optional[np.ndarray] = None):
     """The wall store of a mesh's region (wall_store_v7.build_general_wall_source's counterpart). Kept: the walls with
     -h < sigma < 0. Per wall j: the nearest point x_j of the boundary, the mirror r_j' = 2 x_j - r_j, or x_j when
     the mirror does not lie in the fluid (the fallback); the body of the surface x_j lies on (where surfaces of
@@ -928,6 +932,12 @@ def build_mesh_wall_source(geometry, positions: np.ndarray, material_groups: np.
                          f"(first at {bad[0].tolist()})")
     kept = sigma > -h
     positions, material_groups, wall64, sigma = positions[kept], material_groups[kept], wall64[kept], sigma[kept]
+    if wall_volumes is not None:
+        # phase 2 round 7 (lattice_fill.wall_volume local): the volume of every candidate wall
+        wall_volumes = np.asarray(wall_volumes, dtype=np.float64)
+        if wall_volumes.shape[0] != loaded:
+            raise ValueError(f"mesh geometry: {wall_volumes.shape[0]:,} wall volumes for {loaded:,} walls")
+        wall_volumes = wall_volumes[kept]
     detail = region.nearest_detail(wall64)
     nearest = detail["points"]
     mirror_point = 2.0 * nearest - wall64
@@ -944,6 +954,8 @@ def build_mesh_wall_source(geometry, positions: np.ndarray, material_groups: np.
         rows = material_groups == group
         masses[rows] = np.float32(material.rest_density * material.volume)
         densities[rows] = np.float32(material.rest_density)
+    if wall_volumes is not None:
+        masses = (densities.astype(np.float64) * wall_volumes).astype(np.float32)
     planes = (geometry_module.primitive_table(geometry) if geometry.primitives
               else np.zeros((1, 8), dtype=np.float32))
     check = geometry_module.GeometryCheck()

@@ -392,6 +392,15 @@ class LayeredWalls:
     relaxation: str = "joint"
     pieces: object = None
     structure: dict = field(default_factory=dict)
+    # phase 2 round 7 (lattice_fill.wall_volume local, wall_store_v7.local_wall_areas): with poisson seeding, every
+    # candidate of the seeding projected onto its layer (float32) and its layer; each stands for (dx / 2)^d of the
+    # layer's slab, i.e. dx^(d-1) / 2^d of the layer's surface
+    samples: object = None
+    sample_layers: object = None
+    # the fill lattice's points next to the wall the candidates were made about, and the lattice's turn: a denser
+    # sample set is made about the same points (slab_sample_counts, lattice_fill.wall_volume_samples > 2)
+    sample_parents: object = None
+    sample_rotation: object = None
 
 
 def layer_depths(spacing: float, support: float) -> np.ndarray:
@@ -434,7 +443,7 @@ def _greedy_pick(points: np.ndarray, radius: float, rank: np.ndarray) -> np.ndar
 
 def poisson_seeds(region: AnalyticRegion, lattice: np.ndarray, sigma: np.ndarray, rotation: np.ndarray, corner: str,
                   minimum_distance: float | None = None, seed: int = POISSON_SEED,
-                  jitter: float = POISSON_JITTER) -> tuple:
+                  jitter: float = POISSON_JITTER, return_candidates: bool = False) -> tuple:
     """Step 1' of the module comment: (positions, layers, candidates) of the picked seeds, projected onto their layers.
     lattice, sigma: the fill lattice and its sigma (wall_geometry_v7.lattice_fill); rotation: the fill lattice's turn
     (its points are origin + rotation (k dx)); minimum_distance: r_min in dx (default POISSON_MINIMUM_DISTANCE);
@@ -474,7 +483,64 @@ def poisson_seeds(region: AnalyticRegion, lattice: np.ndarray, sigma: np.ndarray
         rows = np.flatnonzero(layer == k)
         accepted[rows] = _greedy_pick(projected[rows, :dimension], radius, rank[rows])
     order = np.argsort(layer[accepted], kind="stable")
+    if return_candidates:
+        # phase 2 round 7: also every candidate on its layer and its layer (the area samples of wall_volume local),
+        # and the lattice points they were made about
+        return (projected[accepted][order], layer[accepted][order], int(projected.shape[0]), projected, layer,
+                parents)
     return projected[accepted][order], layer[accepted][order], int(projected.shape[0])
+
+
+def slab_sample_counts(region, positions: np.ndarray, layers: np.ndarray, parents: np.ndarray, rotation: np.ndarray,
+                       corner: str, per_spacing: int, seed: int = POISSON_SEED + 1,
+                       chunk_samples: int = 4_000_000) -> np.ndarray:
+    """Phase 2 round 7 (lattice_fill.wall_volume local with wall_volume_samples = per_spacing > 2): for every wall the
+    number of sample points nearest to it among the walls of its own layer. The samples: per_spacing^d points per fill
+    lattice cell about the lattice points next to the wall (parents: poisson_seeds' own), each moved uniformly within
+    its own sub-cell; a sample on the solid side with the depth D <= K dx belongs to the layer floor(D / dx) (its
+    slab) and is NOT projected (the slab is dx thick about the layer: the nearest wall of the layer is the same but at
+    a corner). A sample stands for (dx / per_spacing)^d of the slab, so counts / per_spacing^d = the wall's area on its
+    layer / dx^(d-1)."""
+    import itertools
+    from scipy.spatial import cKDTree
+    spacing, dimension = region.spacing, region.dimension
+    depths = layer_depths(spacing, region.support)
+    deepest = depths.size * spacing
+    axes = 3 if dimension == 3 else 2
+    positions = np.asarray(positions, dtype=np.float64)
+    layer = np.asarray(layers, dtype=np.int64)
+    rows_of = [np.flatnonzero(layer == index) for index in range(depths.size)]
+    trees = [cKDTree(positions[rows, :axes]) if rows.size else None for rows in rows_of]
+    counts = np.zeros(positions.shape[0], dtype=np.int64)
+    offsets = np.array(list(itertools.product(range(per_spacing), repeat=axes)), dtype=np.float64)
+    if axes == 2:
+        offsets = np.column_stack([offsets, np.zeros(offsets.shape[0])])
+    step = spacing / per_spacing
+    rng = np.random.default_rng(seed)
+    block = max(1, chunk_samples // offsets.shape[0])
+    for start in range(0, parents.shape[0], block):
+        part = parents[start:start + block]
+        local = offsets[None, :, :] + rng.random((part.shape[0], offsets.shape[0], 3))
+        if axes == 2:
+            local[:, :, 2] = 0.0
+        # a parent's cell reaches half a spacing either way (as the candidates': the corner of the cell at -dx / 2)
+        samples = (part[:, None, :] + ((local - 0.5 * per_spacing) * step) @ rotation.T).reshape(-1, 3)
+        if dimension == 2:
+            samples[:, 2] = 0.0
+        signed = region.sigma(samples)
+        solid = signed < -region.tolerance
+        samples, signed = samples[solid], signed[solid]
+        depth = -signed if corner == "round" else region.depth(samples, corner)
+        inside = depth <= deepest
+        samples, depth = samples[inside], depth[inside]
+        sample_layer = np.minimum(np.floor(depth / spacing + 1e-12).astype(np.int64), depths.size - 1)
+        for index in range(depths.size):
+            mine = samples[sample_layer == index]
+            if trees[index] is None or mine.shape[0] == 0:
+                continue
+            nearest = trees[index].query(mine[:, :axes], k=1)[1]
+            counts[rows_of[index]] += np.bincount(nearest, minlength=rows_of[index].size)
+    return counts
 
 
 # ------------------------------------------------------------------------------------------------ structured (2-D)
@@ -756,12 +822,14 @@ def layered_walls(region: AnalyticRegion, lattice: np.ndarray, sigma: np.ndarray
         record.seconds_seed = time.perf_counter() - started
         return _finish_layers(region, record, depths, max_iterations, log, count_correction)
     if seeding == "poisson":
-        positions, layers, candidates = poisson_seeds(region, lattice, sigma, np.eye(3) if rotation is None else rotation,
-                                                      corner)
+        positions, layers, candidates, samples, sample_layers, parents = poisson_seeds(
+            region, lattice, sigma, np.eye(3) if rotation is None else rotation, corner, return_candidates=True)
         record = LayeredWalls(positions=positions, layers=layers, corner=corner, layer_count=int(depths.size),
                               seeds=candidates, removed_duplicate=candidates - int(positions.shape[0]),
                               seeding="poisson", minimum_distance=POISSON_MINIMUM_DISTANCE[dimension],
-                              relaxation=relaxation)
+                              relaxation=relaxation, samples=samples.astype(np.float32),
+                              sample_layers=sample_layers.astype(np.int16), sample_parents=parents,
+                              sample_rotation=np.eye(3) if rotation is None else np.asarray(rotation))
         record.seconds_seed = time.perf_counter() - started
         return _finish_layers(region, record, depths, max_iterations, log, count_correction)
     # the band: sigma is the true signed distance where min_k sigma_k > -h and min_k sigma_k elsewhere (lattice_fill);

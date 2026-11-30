@@ -249,6 +249,40 @@ def local_wall_volumes(positions: np.ndarray, layers: np.ndarray, spacing: float
     return float(uniform_volume) * ratio, ratio
 
 
+def local_wall_areas(positions: np.ndarray, layers: np.ndarray, samples: np.ndarray, sample_layers: np.ndarray,
+                     dimension: int, samples_per_spacing: float = 2.0) -> np.ndarray:
+    """Phase 2 round 7 (lattice_fill.wall_volume local with poisson seeding, 2-D and 3-D; claude/
+    general_geometry_phase2_report.md 第七轮): every wall's area on its layer / dx^(d-1). samples: the seeding's
+    candidates projected onto their layers (wall_layers_v7.LayeredWalls.samples; the fill lattice halved and jittered,
+    samples_per_spacing = 2 per dx and axis), sample_layers their layers. A sample goes to the nearest wall of its own
+    layer; a sample stands for (dx / 2)^d of its layer's slab (dx thick), i.e. dx^(d-1) / 2^d of the layer's surface, so
+    the ratio = the wall's samples / 2^d. Its mean over a layer = the layer's area / (its walls x dx^(d-1))."""
+    from scipy.spatial import cKDTree
+    axes = 2 if int(dimension) == 2 else 3
+    positions = np.asarray(positions, dtype=np.float64)[:, :axes]
+    samples = np.asarray(samples, dtype=np.float64)[:, :axes]
+    layer = np.asarray(layers, dtype=np.int64)
+    sample_layer = np.asarray(sample_layers, dtype=np.int64)
+    counts = np.zeros(positions.shape[0])
+    for index in np.unique(layer):
+        rows = np.flatnonzero(layer == index)
+        mine = samples[sample_layer == index]
+        if rows.size == 0 or mine.shape[0] == 0:
+            continue
+        nearest = cKDTree(positions[rows]).query(mine, k=1)[1]
+        counts[rows] = np.bincount(nearest, minlength=rows.size)
+    return counts / float(samples_per_spacing) ** axes
+
+
+def local_wall_areas_dense(region, layered, per_spacing: int) -> np.ndarray:
+    """lattice_fill.wall_volume_samples > 2: the same ratio from wall_layers_v7.slab_sample_counts (a jittered lattice
+    of dx / per_spacing in the layers' slabs, about the seeding's lattice points)."""
+    from experiment.v7.utils.wall_layers_v7 import slab_sample_counts
+    counts = slab_sample_counts(region, layered.positions, layered.layers, layered.sample_parents,
+                                layered.sample_rotation, layered.corner, int(per_spacing))
+    return counts / float(per_spacing) ** (2 if region.dimension == 2 else 3)
+
+
 def build_general_wall_source(geometry, positions: np.ndarray, material_groups: np.ndarray, materials: list,
                               fluid_positions: np.ndarray, smoothing_length: float, dimension: int,
                               rule_set: str = WALL_STORE_DEFAULT_RULE_SET, scale: Optional[float] = None,

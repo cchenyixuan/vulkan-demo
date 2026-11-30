@@ -365,6 +365,7 @@ def main() -> int:
     write_phase2_round6(force)
     write_phase2_round7_old_values(force)
     write_phase2_round7(force)
+    write_phase2_round7_wall_volume(force)
     return 0
 
 
@@ -1894,6 +1895,8 @@ def write_phase2_round6_meshes(force: bool) -> None:
 ROUND7_LABEL = "PHASE 2 ROUND 7 (claude/general_geometry_phase2_report.md, 第七轮)"
 ROUND7_CROSSING_COMMENT = (f"# {ROUND7_LABEL}: written out from the old default: geometry.mesh.crossing samples (round "
                            "7's default, normals, leaves this case as it was).\n")
+ROUND7_SHIFT_COMMENT = (f"# {ROUND7_LABEL}: written out from the old default: numerics.wall_crossing.wall_shift_volume "
+                        "fluid (round 7: unwritten, it follows lattice_fill.wall_volume local).\n")
 ROTOR_2D = "rotating_cylinder_2d_box_layered_structured"
 ROTOR_3D = "rotating_sphere_3d_box_layered_poisson_per_layer"
 ROTOR_2D_RADIUS, ROTOR_2D_REYNOLDS = 0.2, 50.0
@@ -1918,6 +1921,18 @@ def write_phase2_round7_old_values(force: bool) -> None:
         text = "\n".join(lines).replace("schema_version: 2\n\n", "schema_version: 2\n\n" + ROUND7_CROSSING_COMMENT, 1)
         path.write_text(text, encoding="utf-8", newline="\n")
         print(f"[general_geometry_cases] crossing samples written into {path.relative_to(REPOSITORY_ROOT)}")
+    # round 7 couples the two wall-volume switches: with lattice_fill.wall_volume local an unwritten numerics.
+    # wall_crossing.wall_shift_volume is wall. Round 6's switch-A-only case ran with fluid: written out.
+    for path in sorted(CASE_ROOT.glob("*/case.yaml")):
+        text = path.read_text(encoding="utf-8")
+        if "        wall_volume: local\n" not in text or "    wall_shift_volume: " in text:
+            continue
+        if text.count("  wall_crossing:\n") != 1:
+            raise ValueError(f"{path}: expected one wall_crossing block")
+        text = text.replace("  wall_crossing:\n", "  wall_crossing:\n    wall_shift_volume: fluid\n")
+        text = text.replace("schema_version: 2\n\n", "schema_version: 2\n\n" + ROUND7_SHIFT_COMMENT, 1)
+        path.write_text(text, encoding="utf-8", newline="\n")
+        print(f"[general_geometry_cases] wall_shift_volume fluid written into {path.relative_to(REPOSITORY_ROOT)}")
 
 
 def _with_fill_keys(text: str, keys: dict) -> str:
@@ -2037,6 +2052,73 @@ def write_phase2_round7(force: bool) -> None:
         mesh_case(ROUND6_CUBE_N50, f"{ROUND6_CUBE_N50}_sdf_{crossing}", [lid], {"walls.obj": cube(ROUND6_CUBE_N50)},
                   f"A3 (added, DIAGNOSTIC): {ROUND6_CUBE_N50} with the texture's pair geometry, crossing {crossing} "
                   "(one formula for every pair).", force, "texture", crossing=crossing, label=ROUND7_LABEL)
+
+
+ROUND7_VOLUME_2D = ("hydrostatic_2d_box_cylinder_layered_structured", ROUND6_CAVITY_2D)          # section 3.1
+ROUND7_VOLUME_3D = (ROUND6_CUBE_N50, "hydrostatic_3d_hexagonal_prism_default", ROUND6_COUETTE_3D)   # section 3.2
+ROUND7_HEXAGON_MESH = "hydrostatic_2d_hexagon_mesh_normals"                                      # B2 again
+
+
+def local_volume_variant(source: str, name: str, comment: str, force: bool, replacements: tuple = (),
+                         samples: int | None = None) -> None:
+    """cases/general_geometry/<name>: <source> with the local wall volume, both switches written: lattice_fill.
+    wall_volume local (after the extent line) and numerics.wall_crossing.wall_shift_volume wall. samples: lattice_fill.
+    wall_volume_samples (poisson layers: the area samples per dx and axis; unwritten 2, the seeding's candidates)."""
+    directory = CASE_ROOT / name
+    if (directory / "case.yaml").exists() and not force:
+        return
+    text = (CASE_ROOT / source / "case.yaml").read_text(encoding="utf-8")
+    for old, new in replacements + (("  wall_crossing:\n    geometry:\n",
+                                     "  wall_crossing:\n    wall_shift_volume: wall\n    geometry:\n"),):
+        if text.count(old) != 1:
+            raise ValueError(f"{source}: expected one {old!r}")
+        text = text.replace(old, new)
+    lines = text.split("\n")
+    extent = [index for index, line in enumerate(lines) if line.startswith("        extent: ")]
+    if len(extent) != 1:
+        raise ValueError(f"{source}: expected one extent line in lattice_fill")
+    added = ["        wall_volume: local"] + ([f"        wall_volume_samples: {samples}"] if samples is not None else [])
+    if not any(line.startswith("        wall_layout: ") for line in lines):
+        # a source that leaves its walls to the default rule (the prism: rule 6): the rule's keys written out, so that
+        # neither a later default nor the old-values passes (which give a case without the keys the old defaults) touch it
+        if "  dimension: 3\n" not in text:
+            raise ValueError(f"{source}: no wall_layout written and not 3-D")
+        added += [f"        {key}: {PER_LAYER_KEYS[key]}" for key in FILL_KEYS if key in PER_LAYER_KEYS]
+    lines[extent[0] + 1:extent[0] + 1] = added
+    text = "\n".join(lines).replace("material_library: materials.yaml", f"material_library: ../{source}/materials.yaml")
+    text = text.replace("schema_version: 2\n\n", f"schema_version: 2\n\n# {ROUND7_LABEL}, section 3: {comment}\n", 1)
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / "case.yaml").write_text(text, encoding="utf-8", newline="\n")
+    print(f"[general_geometry_cases] wrote {(directory / 'case.yaml').relative_to(REPOSITORY_ROOT)}")
+
+
+def write_phase2_round7_wall_volume(force: bool) -> None:
+    """Section 3 of round 7: the local wall volume (lattice_fill.wall_volume local with numerics.wall_crossing.
+    wall_shift_volume wall) against the uniform one. 2-D (rule 7's structured walls): the circle in a box at rest, the
+    turned cavity with the smooth lid; 3-D (rule 6's poisson walls, the area from the seeding's candidates): the turned
+    N = 50 cube, the hexagonal prism at rest, the cylinders with end plates; a mesh's layers: the hexagon from a
+    polyline (crossing normals), with the uniform and with the local volume."""
+    from experiment.wall_crossing import mesh_shapes
+    for source in ROUND7_VOLUME_2D + ROUND7_VOLUME_3D:
+        local_volume_variant(source, f"{source}_wall_volume_ab",
+                             f"{source} with the local wall volume (wall_volume local, wall_shift_volume wall).", force)
+    for source in ROUND7_VOLUME_3D:
+        # added: the area from a jittered lattice of dx / 8 in the layers' slabs (the seeding's candidates, about 8 per
+        # wall, scatter the area by 23 % on a flat wall; dx / 8 by 4 %, the walls' own spread)
+        local_volume_variant(source, f"{source}_wall_volume_ab_s8",
+                             f"{source} with the local wall volume from denser area samples (wall_volume_samples 8; "
+                             "added).", force, samples=8)
+    # the hexagon from a polyline with round 7's crossing (round 6's hydrostatic_2d_hexagon_mesh keeps crossing samples)
+    mesh_case("hydrostatic_2d_hexagon_layered_structured", ROUND7_HEXAGON_MESH, ["{file: walls.obj}"],
+              {"walls.obj": lambda: mesh_shapes.regular_polygon_2d(6, 0.5)},
+              "B2 again: the regular hexagon at rest from a polyline alone, crossing normals (the uniform wall volume).",
+              force, "region", crossing="normals", label=ROUND7_LABEL)
+    local_volume_variant(ROUND7_HEXAGON_MESH, f"{ROUND7_HEXAGON_MESH}_wall_volume_ab",
+                         f"{ROUND7_HEXAGON_MESH} with the local wall volume (a mesh's structured layers).", force)
+    target = CASE_ROOT / f"{ROUND7_HEXAGON_MESH}_wall_volume_ab" / "walls.obj"
+    if not target.exists() or force:
+        vertices, elements, groups = mesh_shapes.regular_polygon_2d(6, 0.5)
+        mesh_shapes.write_obj(target, vertices, elements, groups, 2)
 
 
 if __name__ == "__main__":

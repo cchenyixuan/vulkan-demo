@@ -100,6 +100,9 @@ class WallCrossingSettings:
     # "fluid" (the fluid particle's own, as the fluid pairs: the default) or "wall" (the wall record's volume; the
     # *_wall_volume builds of force_lean.comp)
     wall_shift_volume: str = "fluid"
+    # phase 2 round 7: whether the case writes the key; unwritten, the loader sets wall with lattice_fill.wall_volume
+    # local (the two switches go together: section 3 of 第七轮) and leaves fluid otherwise
+    wall_shift_volume_written: bool = False
     # general geometry (branch v7-crossing-general-geometry; utils/wall_geometry_v7.py): numerics.wall_crossing.geometry
     # resolved, or None for the axis-aligned box (the box's own path, spec const 143 = 0). With a geometry the box above
     # is only the fluid's bounding box (the partition's face sizing), not a wall.
@@ -263,7 +266,8 @@ def parse_wall_crossing_settings(numerics_mapping: dict, dimension: Optional[int
     return WallCrossingSettings(distance_floor_factor=distance_floor_factor, box_lower=box_lower,
                                 box_upper=box_upper, box_from_case=box is not None, rule_set=rule_set,
                                 split_dispatch=split_dispatch, split_dispatch_explicit=split_dispatch_explicit,
-                                split_order=split_order, geometry=geometry, wall_shift_volume=wall_shift_volume)
+                                split_order=split_order, geometry=geometry, wall_shift_volume=wall_shift_volume,
+                                wall_shift_volume_written="wall_shift_volume" in mapping)
 
 
 def resolve_general_geometry_box(settings: WallCrossingSettings, fluid_positions: np.ndarray, spacing: float,

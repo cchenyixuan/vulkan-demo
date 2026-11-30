@@ -1,5 +1,6 @@
 schema_version: 2
 
+# PHASE 2 ROUND 7 (claude/general_geometry_phase2_report.md, 第七轮): written out from the old default: numerics.wall_crossing.wall_shift_volume fluid (round 7: unwritten, it follows lattice_fill.wall_volume local).
 # PHASE 2 ROUND 6 (claude/general_geometry_phase2_report.md, 第六轮), the wall-volume experiment: hydrostatic_2d_hexagon_layered_structured with switch A (lattice_fill.wall_volume local).
 # PHASE 2 ROUND 4 (claude/general_geometry_phase2_report.md, 第四轮): hydrostatic_2d_hexagon with the layered walls (round corners) laid out by layer_seeding structured (equal spacing piece by piece, no
 # seeding, no relaxation), flush and the fluid relaxation.
@@ -41,6 +42,7 @@ numerics:
   volume_constraint:
     enabled: true
   wall_crossing:
+    wall_shift_volume: fluid
     geometry:
       primitives:
         - {type: half_space, name: face0, point: [2.651438096812267e-17, 0.4330127018922193], normal: [-6.123233995736766e-17, -1]}

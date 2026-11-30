@@ -197,12 +197,19 @@ class LatticeFill:
     # whose mean spacing is more than 5 % off dx to round(length / dx) and relaxes again (wall_layers_v7,
     # _correct_layer_counts); "off" (the default: round 1's walls)
     layer_count_correction: str = "off"
-    # phase 2, round 6, the wall-volume experiment (off by default): the wall particles' volume, "uniform" (the wall
-    # material's, as always) or "local" (2-D, wall_layout layered with layer_seeding structured: the material's
-    # volume x the particle's spacing along its layer / dx, i.e. spacing x dx with the material's calibration kept;
-    # wall_store_v7.local_wall_volumes, computed by the loader before the fluid relaxation and given to it and to the
-    # wall source)
+    # phase 2, round 6, the wall-volume experiment: the wall particles' volume, "uniform" (the wall material's, as
+    # always) or "local": the material's volume x the particle's share of its layer / dx^(d-1), the material's
+    # calibration kept. 2-D, layer_seeding structured: the spacing along its layer / dx (wall_store_v7.
+    # local_wall_volumes); round 7, layer_seeding poisson (2-D, 3-D, a mesh's layers): its area on the layer from the
+    # seeding's candidates (wall_store_v7.local_wall_areas). Computed by the loader before the fluid relaxation and
+    # given to it and to the wall source. The value used when unwritten: default_wall_volume (round 7), decided with
+    # the default rule; with local, an unwritten numerics.wall_crossing.wall_shift_volume is wall.
     wall_volume: str = "uniform"
+    # round 7, wall_volume local with poisson seeding: the area samples per dx and axis. 2 (the default): the
+    # seeding's own candidates (the fill lattice halved and jittered, projected onto their layers; about 2^d per wall:
+    # the area's scatter on a flat wall is about 23 % in 3-D). Larger (4, 8): a jittered lattice of dx / N in the
+    # layers' slabs, not projected (wall_layers_v7.slab_sample_counts).
+    wall_volume_samples: int = 2
     # phase 2, round 3 (第三轮): with wall_layout layered, how the layers are seeded: "lattice" (rounds 1-2: the fill
     # lattice's points by depth) or "poisson" (a jittered half-spacing lattice, picked layer by layer at a minimum
     # distance; wall_layers_v7.poisson_seeds). The value used when unwritten: LatticeFill.layer_seeding here (the
@@ -285,8 +292,21 @@ LATTICE_FILL_KEYS = frozenset({"fluid_material", "wall_material", "spacing", "or
                                "rotation_axis", "extent", "fluid_threshold", "boundary_points", "wall_lattice",
                                "wall_layout", "hole_fill", "fluid_fill", "tie_tolerance", "fluid_relax",
                                "layer_corner", "layer_count_correction", "layer_seeding", "layer_relaxation",
-                               "wall_volume"})
+                               "wall_volume", "wall_volume_samples"})
 WALL_VOLUMES = ("uniform", "local")
+# phase 2 round 7 (claude/general_geometry_phase2_report.md 第七轮, section 3): the wall_volume of a case that does not
+# write the key. local for the layered walls of the dimension's default seeding (2-D structured: rule 7's walls and a
+# 2-D mesh's; 3-D poisson: rule 6's and a 3-D mesh's) where LOCAL_WALL_VOLUME_DEFAULT says so (the round's tests
+# decided each dimension: "no worse than the uniform volume"); every other layout uniform. The cases that ran with
+# the uniform volume have it written out (general_geometry_cases.py, write_phase2_round7_old_values).
+LOCAL_WALL_VOLUME_DEFAULT = {2: False, 3: False}
+
+
+def default_wall_volume(dimension: int, wall_layout: str, layer_seeding: str) -> str:
+    seeding = {2: "structured", 3: "poisson"}[int(dimension)]
+    if wall_layout == "layered" and layer_seeding == seeding and LOCAL_WALL_VOLUME_DEFAULT[int(dimension)]:
+        return "local"
+    return "uniform"
 # round 9: the keys the default rule gives when the case does not write them (resolve_lattice_fill_defaults)
 DEFAULT_RULE_KEYS = ("wall_layout", "hole_fill", "fluid_fill", "fluid_relax")
 
@@ -522,6 +542,7 @@ def parse_wall_geometry(mapping: dict, dimension: int, base_directory=None) -> W
             written=frozenset(key for key in fill if key in LATTICE_FILL_KEYS),
             layer_corner=str(fill.get("layer_corner", "round")),
             wall_volume=str(fill.get("wall_volume", "uniform")),
+            wall_volume_samples=int(fill.get("wall_volume_samples", 2)),
             layer_count_correction=({True: "on", False: "off"}[fill["layer_count_correction"]]
                                     if isinstance(fill.get("layer_count_correction"), bool)
                                     else str(fill.get("layer_count_correction", "off"))),
@@ -536,8 +557,8 @@ def parse_wall_geometry(mapping: dict, dimension: int, base_directory=None) -> W
         if lattice.wall_volume not in WALL_VOLUMES:
             raise ValueError(f"lattice_fill.wall_volume: {lattice.wall_volume!r}, expected one of "
                              f"{', '.join(WALL_VOLUMES)}")
-        if lattice.wall_volume == "local" and dimension != 2:
-            raise ValueError("lattice_fill.wall_volume local: 2-D only (the spacing along a layer's line)")
+        if not 2 <= lattice.wall_volume_samples <= 16:
+            raise ValueError(f"lattice_fill.wall_volume_samples: {lattice.wall_volume_samples}, expected 2 to 16")
         if lattice.layer_relaxation not in LAYER_RELAXATIONS:
             raise ValueError(f"lattice_fill.layer_relaxation: {lattice.layer_relaxation!r}, expected one of "
                              f"{', '.join(LAYER_RELAXATIONS)}")
@@ -1971,6 +1992,10 @@ def resolve_lattice_fill_defaults(geometry: WallGeometry, spacing: float, suppor
         # phase 2 round 2 (2.2): a case that writes layered is warned at an acute corner (it runs as written)
         angles = fluid_corner_angles(geometry, fill.extent_lower, fill.extent_upper)
     resolved = dataclasses.replace(fill, **values)
+    if "wall_volume" not in written:
+        # phase 2 round 7: the unwritten wall_volume follows the walls decided above
+        resolved = dataclasses.replace(resolved, wall_volume=default_wall_volume(
+            geometry.dimension, resolved.wall_layout, resolved.layer_seeding))
     check_lattice_fill_combination(resolved, decided=DEFAULT_RULE_KEYS)
     layered = None
     if values["wall_layout"] == "layered":

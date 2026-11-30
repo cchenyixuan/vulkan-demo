@@ -1,0 +1,80 @@
+schema_version: 2
+
+# PHASE 2 ROUND 7 (claude/general_geometry_phase2_report.md, 第七轮), section 3: taylor_couette_3d_layered_poisson_per_layer with the local wall volume from denser area samples (wall_volume_samples 8; added).
+# PHASE 2 ROUND 4 (claude/general_geometry_phase2_report.md, 第四轮): taylor_couette_3d with the layered walls (round corners) seeded by layer_seeding poisson and relaxed layer by layer
+# (layer_relaxation per_layer), flush and the fluid relaxation.
+# GENERAL GEOMETRY round 6 (claude/general_geometry_report.md 第六轮, 3.4): 3-D Taylor-Couette between the
+# cylinders R1 = 0.5 (Omega1 = 2 about z, Omega1 R1 = 1) and R2 = 1 (at rest), closed by plates at z = +-0.15
+# (at rest; height 0.3 = 3.75 h); Re = Omega1 R1 (R2 - R1) / nu = 20, dx 0.02, h = 0.08 = 4 dx (R1 / h = 6.25),
+# c0 = 20, volume constraint on. A smoke test (the end plates make it 3-D; no analytic solution).
+
+time:
+  total: null
+  max_steps: null
+  output_cadence: null
+
+physics:
+  dimension: 3
+  h: 0.080000
+  particle_radius: 0.010000
+  lattice: grid
+  calibrate_volume: true
+  speed_of_sound: 20
+  power: 7
+  cfl: 0.15
+  gravity: [0.0, 0.0, 0.0]
+
+numerics:
+  use_density_diffusion: true
+  delta_coefficient: 0.1
+  use_kcg_correction: true
+  regularization:
+    xi: 0.001
+    det_threshold: 1.0e-4
+    frobenius_max: 10.0
+  epsilon_squared_factor: 0.0025
+  use_pst: true
+  pst_main: 0.1
+  pst_anti: 0.0005
+  defrag_enabled: true
+  defrag_cadence: 300
+  defrag_order: prefix
+  wall_boundary: crossing
+  volume_constraint:
+    enabled: true
+  wall_crossing:
+    wall_shift_volume: wall
+    geometry:
+      primitives:
+        - {type: cylinder, name: inner, centre: [0.0, 0.0, 0.0], radius: 0.5, fluid: outside, axis: [0.0, 0.0, 1], body: 1}
+        - {type: cylinder, name: outer, centre: [0.0, 0.0, 0.0], radius: 1, fluid: inside, axis: [0.0, 0.0, 1]}
+        - {type: half_space, name: bottom, point: [0.0, 0.0, -0.14999999999999999], normal: [0.0, 0.0, 1]}
+        - {type: half_space, name: top, point: [0.0, 0.0, 0.14999999999999999], normal: [0.0, 0.0, -1]}
+      bodies:
+        - {name: fixed, velocity: [0.0, 0.0, 0.0]}
+        - {name: inner cylinder, velocity: [0.0, 0.0, 0.0], angular_velocity: [0.0, 0.0, 2], centre: [0.0, 0.0, 0.0]}
+      lattice_fill:
+        fluid_material: couette_fluid
+        wall_material: couette_wall
+        origin: [0.01, 0.01, 0.0]
+        rotation_degrees: 0.0
+        extent: {lower: [-1.1200000000000001, -1.1200000000000001, -0.26999999999999996], upper: [1.1200000000000001, 1.1200000000000001, 0.26999999999999996]}
+        wall_volume: local
+        wall_volume_samples: 8
+        wall_layout: layered
+        layer_corner: round
+        layer_seeding: poisson
+        layer_relaxation: per_layer
+        fluid_fill: flush
+        fluid_relax: on
+
+capacities:
+  pool_size: auto
+  max_per_voxel: 128
+  max_incoming: 32
+  workgroup: 128
+
+material_library: ../taylor_couette_3d/materials.yaml
+
+geometry:
+  particles: []

@@ -409,7 +409,8 @@ def _build_general_wall_store(wall_geometry, positions, is_wall, material_group,
     if wall_geometry.mesh is not None:
         # phase 2 round 6 (triangle meshes): the mesh's wall store and / or the signed-distance texture
         return _build_mesh_wall_store(wall_geometry, positions, is_wall, material_group, materials,
-                                      material_name_to_group, h, dimension, settings, particle_radius, lattice_fill)
+                                      material_name_to_group, h, dimension, settings, particle_radius, lattice_fill,
+                                      wall_volumes=wall_volumes)
     by_primitive = None
     if lattice_fill is not None:
         by_primitive = {index: material_name_to_group[primitive.material]
@@ -449,7 +450,7 @@ def _build_general_wall_store(wall_geometry, positions, is_wall, material_group,
 
 
 def _build_mesh_wall_store(wall_geometry, positions, is_wall, material_group, materials, material_name_to_group,
-                           h, dimension, settings, particle_radius, lattice_fill):
+                           h, dimension, settings, particle_radius, lattice_fill, wall_volumes=None):
     """General geometry phase 2 round 6 (triangle meshes, utils/wall_mesh_v7.py). mesh.use region: the wall store of
     the mesh's region (build_mesh_wall_source); mesh.use texture (DIAGNOSTIC): the primitives' wall store as without a
     mesh. Both: the mesh's start-up check, the signed-distance grid (source.sdf) and every wall's layer and flag in
@@ -471,7 +472,7 @@ def _build_mesh_wall_store(wall_geometry, positions, is_wall, material_group, ma
     if wall_geometry.mesh_region:
         source, wall_depth = wall_mesh_v7.build_mesh_wall_source(
             wall_geometry, positions[is_wall], material_group[is_wall], materials, positions[~is_wall], h, dimension,
-            spacing, settings.rule_set, lower, upper)
+            spacing, settings.rule_set, lower, upper, wall_volumes=wall_volumes)
         volume, method, relative_error = wall_mesh_v7.mesh_region_volume(wall_geometry, lower, upper, spacing, h)
         volume_error = relative_error * abs(volume)
     else:
@@ -483,7 +484,8 @@ def _build_mesh_wall_store(wall_geometry, positions, is_wall, material_group, ma
                                            positions[~is_wall], h, dimension, rule_set=settings.rule_set, scale=scale,
                                            wall_material_by_primitive=by_primitive,
                                            walls_on_boundary=(lattice_fill is not None
-                                                              and lattice_fill.boundary_points == "wall"))
+                                                              and lattice_fill.boundary_points == "wall"),
+                                           wall_volumes=wall_volumes)
         wall_depth = -signed_distance(wall_geometry, source.positions.astype(np.float64), reach=h, scale=scale)
         volume, volume_error = region_volume(wall_geometry, lower, upper)
         method = "exact chords"
@@ -501,12 +503,15 @@ def _build_mesh_wall_store(wall_geometry, positions, is_wall, material_group, ma
     texels = statistics["texels"]
     print(f"[case_loader_v7] mesh ({wall_geometry.mesh.use}): signed-distance texture {texels[0]} x {texels[1]} x "
           f"{texels[2]} texels of {statistics['texel']:g} ({statistics['bytes'] / 2 ** 20:.2f} MiB, "
-          f"{statistics['seconds']:.1f} s), refine {statistics['refine']}; {statistics['layers']} wall layers; "
-          f"{statistics['flagged']:,} of {statistics['walls']:,} walls flagged "
+          f"{statistics['seconds']:.1f} s), "
+          + (f"refine {statistics['refine']}" if wall_geometry.mesh.crossing == "samples"
+             else f"crossing {wall_geometry.mesh.crossing}")
+          + f"; {statistics['layers']} wall layers; {statistics['flagged']:,} of {statistics['walls']:,} walls flagged "
           f"({100.0 * statistics['flagged'] / max(statistics['walls'], 1):.1f} %: {statistics['flagged_by_feature']:,} "
-          f"within h of a feature edge, {statistics['flagged_by_curvature_only']:,} by curvature alone, R < "
-          f"{wall_geometry.mesh.flag_radius:g} h); a wall is at most {statistics['off_layer_maximum']:.2e} dx off its "
-          f"layer", flush=True)
+          f"within h of a feature edge"
+          + (f", {statistics['flagged_by_curvature_only']:,} by curvature alone, R < {wall_geometry.mesh.flag_radius:g} h"
+             if wall_geometry.mesh.crossing == "samples" else "")
+          + f"); a wall is at most {statistics['off_layer_maximum']:.2e} dx off its layer", flush=True)
     fluid_count = int((~is_wall).sum())
     fluid_volume = fluid_count * spacing ** int(dimension)
     LAST_GENERAL_GEOMETRY.clear()
@@ -736,27 +741,54 @@ def load_case_v7(case_yaml_path: str | pathlib.Path) -> CaseV7:
                                   "fluid_count": int(filled.fluid_positions.shape[0]),
                                   "wall_candidates": int(filled.wall_positions.shape[0]),
                                   "defaults": fill_defaults})
+        if lattice_fill.wall_volume == "local" and not numerics.wall_crossing.wall_shift_volume_written:
+            # phase 2 round 7: the two switches go together unless the case writes the second one
+            numerics.wall_crossing = dataclasses.replace(numerics.wall_crossing, wall_shift_volume="wall")
         if lattice_fill.wall_volume == "local":
             # phase 2 round 6, the wall-volume experiment: structured walls take the spacing along their layer x dx
             # (the material's calibrated volume x spacing / dx), computed here, before the fluid relaxation, from the
-            # generator's own layers; the relaxation and the wall records get the same numbers
-            from experiment.v7.utils.wall_store_v7 import local_wall_volumes
+            # generator's own layers; the relaxation and the wall records get the same numbers. Round 7: poisson-seeded
+            # layers (2-D, 3-D, a mesh's) take the wall's area on its layer from the seeding's candidates.
+            from experiment.v7.utils.wall_store_v7 import local_wall_areas, local_wall_volumes
             layered = filled.layered
-            if (dimension != 2 or lattice_fill.wall_layout != "layered" or lattice_fill.layer_seeding != "structured"
-                    or layered is None):
-                raise ValueError("lattice_fill.wall_volume local: only in 2-D with wall_layout layered and "
-                                 f"layer_seeding structured (here {lattice_fill.wall_layout}, "
-                                 f"{lattice_fill.layer_seeding})")
+            if lattice_fill.wall_layout != "layered" or layered is None:
+                raise ValueError("lattice_fill.wall_volume local: only with wall_layout layered (here "
+                                 f"{lattice_fill.wall_layout})")
             if (layered.positions.shape[0] != filled.wall_positions.shape[0]
                     or not np.array_equal(np.asarray(layered.positions), np.asarray(filled.wall_positions))):
                 raise ValueError("lattice_fill.wall_volume local: the fill's walls are not the layered walls")
             uniform_wall_volume = float(materials[material_name_to_group[lattice_fill.wall_material]].volume)
-            wall_local_volumes, ratio = local_wall_volumes(filled.wall_positions, layered.layers, fill_spacing,
-                                                           uniform_wall_volume)
+            if dimension == 2 and layered.seeding == "structured":
+                wall_local_volumes, ratio = local_wall_volumes(filled.wall_positions, layered.layers, fill_spacing,
+                                                               uniform_wall_volume)
+                measure = "the spacing along the layer / dx"
+            elif layered.samples is not None and lattice_fill.wall_volume_samples == 2:
+                ratio = local_wall_areas(filled.wall_positions, layered.layers, layered.samples, layered.sample_layers,
+                                         dimension)
+                wall_local_volumes = uniform_wall_volume * ratio
+                measure = (f"its area on the layer / dx^{dimension - 1} (its share of the seeding's "
+                           f"{layered.samples.shape[0]:,} candidates / {2 ** dimension})")
+            elif layered.samples is not None:
+                # wall_volume_samples N > 2: a jittered lattice of dx / N in the layers' slabs
+                from experiment.v7.utils.wall_store_v7 import local_wall_areas_dense
+                if wall_geometry.mesh_region:
+                    from experiment.v7.utils.wall_mesh_v7 import MeshRegion as SampleRegion
+                else:
+                    from experiment.v7.utils.wall_layers_v7 import AnalyticRegion as SampleRegion
+                sample_region = SampleRegion(wall_geometry, lattice_fill.extent_lower, lattice_fill.extent_upper, h,
+                                             fill_spacing)
+                ratio = local_wall_areas_dense(sample_region, layered, lattice_fill.wall_volume_samples)
+                wall_local_volumes = uniform_wall_volume * ratio
+                measure = (f"its area on the layer / dx^{dimension - 1} (its share of a jittered lattice of dx / "
+                           f"{lattice_fill.wall_volume_samples} in the layer's slab)")
+            else:
+                raise ValueError("lattice_fill.wall_volume local: needs layer_seeding structured (2-D) or poisson "
+                                 f"(here {lattice_fill.layer_seeding})")
             LAST_LATTICE_FILL["wall_volume_ratio"] = ratio
             print(f"  - lattice_fill.wall_volume local: the walls' volume = the material's ({uniform_wall_volume:.9g}) "
-                  f"x the spacing along the layer / dx, which is {float(ratio.min()):.3f} to {float(ratio.max()):.3f} "
-                  f"(mean {float(ratio.mean()):.4f}); {int((np.abs(ratio - 1.0) > 0.05).sum()):,} of {ratio.size:,} "
+                  f"x {measure}, which is {float(ratio.min()):.3f} to {float(ratio.max()):.3f} "
+                  f"(mean {float(ratio.mean()):.4f}, standard deviation {float(ratio.std()):.4f}); "
+                  f"{int((np.abs(ratio - 1.0) > 0.05).sum()):,} of {ratio.size:,} "
                   f"walls more than 5 % off the uniform volume; by layer the smallest: "
                   + ", ".join(f"{float(ratio[np.asarray(layered.layers) == index].min()):.3f}"
                               for index in range(int(np.asarray(layered.layers).max()) + 1)), flush=True)
