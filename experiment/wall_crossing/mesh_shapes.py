@@ -62,25 +62,31 @@ def regular_polygon_2d(count: int, circumradius: float, phase_degrees: float = 0
     return polygon_2d(float(circumradius) * np.stack([np.cos(angles), np.sin(angles)], axis=1))
 
 
-def circle_2d(radius: float, segment_length: float, fluid: str = "inside", centre=(0.0, 0.0), group: str = "wall"):
+def circle_2d(radius: float, segment_length: float, fluid: str = "inside", centre=(0.0, 0.0), group: str = "wall",
+              equal_area: bool = False):
     """The circle as N = max(8, round(2 pi radius / segment_length)) segments with their vertices ON the circle,
     the first at the angle 0: counter-clockwise for the fluid inside, clockwise for the fluid outside (a solid
-    disc)."""
+    disc). equal_area (phase 2 round 9): the vertices on the circle of radius R sqrt(2 pi / (N sin(2 pi / N))), so
+    that the polygon encloses the circle's area (the inscribed polygon is smaller by 2/3 of its sagitta on average)."""
     if fluid not in ("inside", "outside"):
         raise ValueError(f"fluid must be inside or outside, not {fluid!r}")
     count = max(8, int(round(FULL_TURN * float(radius) / float(segment_length))))
     angles = FULL_TURN * np.arange(count) / count
     if fluid == "outside":
         angles = -angles
+    if equal_area:
+        radius = float(radius) * math.sqrt(FULL_TURN / (count * math.sin(FULL_TURN / count)))
     points = float(radius) * np.stack([np.cos(angles), np.sin(angles)], axis=1) + np.asarray(centre, dtype=np.float64)
     return polygon_2d(points, [group] * count)
 
 
-def annulus_2d(inner_radius: float, outer_radius: float, segment_length: float):
+def annulus_2d(inner_radius: float, outer_radius: float, segment_length: float, equal_area: bool = False):
     """The fluid between two circles around the origin: the outer circle (the fluid inside, group "outer") and the
-    inner circle (the fluid outside, group "inner") in one mesh."""
-    outer_vertices, outer_elements, outer_groups = circle_2d(outer_radius, segment_length, "inside", group="outer")
-    inner_vertices, inner_elements, inner_groups = circle_2d(inner_radius, segment_length, "outside", group="inner")
+    inner circle (the fluid outside, group "inner") in one mesh. equal_area: see circle_2d."""
+    outer_vertices, outer_elements, outer_groups = circle_2d(outer_radius, segment_length, "inside", group="outer",
+                                                             equal_area=equal_area)
+    inner_vertices, inner_elements, inner_groups = circle_2d(inner_radius, segment_length, "outside", group="inner",
+                                                             equal_area=equal_area)
     return (np.concatenate([outer_vertices, inner_vertices]),
             np.concatenate([outer_elements, inner_elements + len(outer_vertices)]), outer_groups + inner_groups)
 
@@ -218,9 +224,10 @@ def annular_cylinder_3d(inner_radius: float, outer_radius: float, z_lower: float
     return vertices, np.array(elements, dtype=np.int64), names
 
 
-def sphere_3d(radius: float, segment_length: float):
+def sphere_3d(radius: float, segment_length: float, equal_volume: bool = False):
     """The sphere around the origin full of fluid: an icosphere (an icosahedron whose triangles are cut in four, the
-    new vertices pushed onto the sphere) refined until no edge is longer than segment_length. Group "wall"."""
+    new vertices pushed onto the sphere) refined until no edge is longer than segment_length. Group "wall".
+    equal_volume (phase 2 round 9): the vertices scaled so that the mesh encloses the sphere's volume."""
     golden = 0.5 * (1.0 + math.sqrt(5.0))
     vertices = np.array([(-1, golden, 0), (1, golden, 0), (-1, -golden, 0), (1, -golden, 0),
                          (0, -1, golden), (0, 1, golden), (0, -1, -golden), (0, 1, -golden),
@@ -250,6 +257,10 @@ def sphere_3d(radius: float, segment_length: float):
             np.stack([elements[:, 1], middle_id[:, 1], middle_id[:, 0]], axis=1),
             np.stack([elements[:, 2], middle_id[:, 2], middle_id[:, 1]], axis=1),
             middle_id])
+    if equal_volume:
+        corners = vertices[elements]
+        enclosed = abs(float(np.einsum("ij,ij->i", corners[:, 0], np.cross(corners[:, 1], corners[:, 2])).sum())) / 6.0
+        vertices = vertices * ((4.0 / 3.0) * math.pi / enclosed) ** (1.0 / 3.0)
     return float(radius) * vertices, elements, ["wall"] * len(elements)
 
 

@@ -2170,6 +2170,8 @@ def write_phase2_round8_old_values(force: bool) -> None:
 
 ROUND9_LABEL = "PHASE 2 ROUND 9 (claude/general_geometry_phase2_report.md, 第九轮)"
 ROUND9_BLOCK_HALF = 0.1                      # the square block of 3.2: side 0.2 = 10 h
+ROUND9_COUETTE_EQUAL = "taylor_couette_2d_r10_layered_structured_sdf_unified_equal_area"
+ROUND9_ROTOR_EQUAL = f"{ROTOR_3D}_sdf_unified_equal_volume"
 ROUND9_BLOCK_STATIC = "hydrostatic_2d_box_block_mesh"
 ROUND9_BLOCK_CAVITY = "cavity_2d_n250_rot30_block_smooth_lid_mesh"
 ROUND9_UNIFIED_MESHES = (("hydrostatic_2d_hexagon_mesh_normals", "hydrostatic_2d_hexagon_mesh_unified", "walls.obj"),
@@ -2225,6 +2227,18 @@ def write_phase2_round9(force: bool) -> None:
                  "default).", force)
     copy("cavity_2d_n250_rot30_walls_smooth_lid_mesh", ROUND9_BLOCK_CAVITY, "walls.obj")
     write_mesh(ROUND9_BLOCK_CAVITY, "block.obj", mesh_shapes.rotated_square_2d(2 * ROUND9_BLOCK_HALF, 30.0, lid_group=False))
+    # added (beyond the brief), to read 3.1: the same two A-layer cases with a test mesh that encloses the circle's area
+    # / the sphere's volume (the brief's meshes have their vertices ON the circle / the sphere and are smaller)
+    inner = "{file: walls.obj, groups: {inner: 1}}"
+    mesh_case(ROUND8_COUETTE[10], ROUND9_COUETTE_EQUAL, [inner],
+              {"walls.obj": lambda: mesh_shapes.annulus_2d(0.5, 1.0, 0.01, equal_area=True)},
+              f"3.1 (added): {ROUND8_COUETTE[10]} with the unified crossing and two polylines of segments about dx long "
+              "that enclose the circles' areas (vertices at R sqrt(2 pi / (N sin(2 pi / N)))).", force, "texture",
+              crossing="unified", label=ROUND9_LABEL)
+    mesh_case(ROTOR_3D, ROUND9_ROTOR_EQUAL, ["{file: walls.obj, groups: {sphere: 1}}"],
+              {"walls.obj": lambda: rotor_mesh_3d(0.02, equal_volume=True)},
+              f"3.1 (added): {ROTOR_3D} with the unified crossing and a sphere mesh (triangle edge about dx) that "
+              "encloses the sphere's volume.", force, "texture", crossing="unified", label=ROUND9_LABEL)
     for source, target, mesh in ROUND9_UNIFIED_MESHES:
         old_crossing = "normals" if source.endswith("_normals") else "samples"
         replacements = [(f"        crossing: {old_crossing}\n", "")]
@@ -2236,13 +2250,13 @@ def write_phase2_round9(force: bool) -> None:
         copy(source, target, mesh)
 
 
-def rotor_mesh_3d(edge: float):
+def rotor_mesh_3d(edge: float, equal_volume: bool = False):
     """The turning sphere in the turned cube as one mesh (write_phase2_round7's rotor_mesh with the sphere's triangle
-    edge as an argument)."""
+    edge as an argument; equal_volume: mesh_shapes.sphere_3d's)."""
     from experiment.wall_crossing import mesh_shapes
     a = ROTOR_3D_HALF_WIDTH
     box_vertices, box_elements, box_groups = mesh_shapes.box_3d((-a,) * 3, (a,) * 3, rotation=_cube_rotation())
-    vertices, elements, _ = mesh_shapes.sphere_3d(ROTOR_3D_RADIUS, edge)
+    vertices, elements, _ = mesh_shapes.sphere_3d(ROTOR_3D_RADIUS, edge, equal_volume=equal_volume)
     # the solid sphere's own outward normals point into the fluid: reverse every triangle
     return (np.concatenate([box_vertices, vertices]),
             np.concatenate([box_elements, elements[:, ::-1] + len(box_vertices)]),

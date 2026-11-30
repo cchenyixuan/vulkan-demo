@@ -305,8 +305,10 @@ WALL_VOLUMES = ("uniform", "local")
 # uniform: with the wall's area from samples as dense as dx / 32 there is no net gain (the report's 第八轮).
 LOCAL_WALL_VOLUME_DEFAULT = {2: True, 3: False}
 # Phase 2 round 9 (第九轮, 2.5): the numerics.wall_crossing.wall_shift_volume an unwritten key takes with
-# lattice_fill.wall_volume local ("wall" in rounds 7 and 8).
-LOCAL_WALL_SHIFT_VOLUME_DEFAULT = "wall"
+# lattice_fill.wall_volume local ("wall" in rounds 7 and 8). relative: the circle in a box at rest, four runs, is
+# 0.90 x / 0.94 x the uniform volume's max / rms speed (wall: 1.20 x / 1.04 x) and the hexagon's max speed 0.56 x the
+# lattice walls' (wall: 0.46 x; uniform: 2.03 x): both lines of the round hold.
+LOCAL_WALL_SHIFT_VOLUME_DEFAULT = "relative"
 
 
 def default_wall_volume(dimension: int, wall_layout: str, layer_seeding: str) -> str:
