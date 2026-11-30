@@ -627,6 +627,10 @@ def resolve_mesh_fill_defaults(geometry, spacing: float, support: float) -> tupl
         # phase 2 round 7: as the analytic layers' default (wall_geometry_v7.default_wall_volume)
         from experiment.v7.utils.wall_geometry_v7 import default_wall_volume
         resolved = dataclasses.replace(resolved, wall_volume=default_wall_volume(geometry.dimension, "layered", seeding))
+        if geometry.mesh.crossing == "samples":
+            # round 8: the *_mesh builds (crossing samples) have no switch for the shift's wall volume, which an
+            # unwritten wall_shift_volume would follow: their default stays uniform
+            resolved = dataclasses.replace(resolved, wall_volume="uniform")
     out = dataclasses.replace(geometry, lattice_fill=resolved)
     closed, margin = fill_region_closed(out, spacing, support, fill.extent_lower, fill.extent_upper)
     if not closed:

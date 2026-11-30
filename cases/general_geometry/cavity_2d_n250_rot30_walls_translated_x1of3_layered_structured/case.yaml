@@ -1,5 +1,8 @@
 schema_version: 2
 
+# PHASE 2 ROUND 8 (claude/general_geometry_phase2_report.md, 第八轮, section 5): 2-D layered walls with structured
+# seeding (rule 7's walls, a 2-D mesh's) now take lattice_fill.wall_volume local when the key is not written. This
+# case ran with the uniform volume: written out.
 # PHASE 2 ROUND 4 (claude/general_geometry_phase2_report.md, 第四轮): cavity_2d_n250_rot30_walls_translated_x1of3 with the layered walls (round corners) laid out by layer_seeding structured (equal spacing piece by piece, no
 # seeding, no relaxation), flush and the fluid relaxation.
 # GENERAL GEOMETRY round 4 (claude/general_geometry_report.md 第四轮, diagnostic (a)): cavity_2d_n250_rot30_walls
@@ -56,6 +59,7 @@ numerics:
         origin: [-0.0013333333333333333, 0.0]
         rotation_degrees: 0.0
         extent: {lower: [-0.75, -0.75], upper: [0.75, 0.75]}
+        wall_volume: uniform
         wall_layout: layered
         layer_corner: round
         layer_seeding: structured

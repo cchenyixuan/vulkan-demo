@@ -1,5 +1,8 @@
 schema_version: 2
 
+# PHASE 2 ROUND 8 (claude/general_geometry_phase2_report.md, 第八轮, section 5): 2-D layered walls with structured
+# seeding (rule 7's walls, a 2-D mesh's) now take lattice_fill.wall_volume local when the key is not written. This
+# case ran with the uniform volume: written out.
 # PHASE 2 ROUND 6 (claude/general_geometry_phase2_report.md, 第六轮), A2: taylor_couette_2d_r5_layered_structured at CFL 0.075 (the analytic pair geometry).
 # PHASE 2 ROUND 6 (claude/general_geometry_phase2_report.md, 第六轮): taylor_couette_2d_r5 with the layered walls (round corners) laid out by layer_seeding structured, flush and the fluid relaxation (the A layer's analytic reference).
 # GENERAL GEOMETRY (claude/general_geometry_report.md 4.5): 2-D Taylor-Couette flow, R1 = 0.5,
@@ -54,6 +57,7 @@ numerics:
         origin: [0.01, 0.01]
         rotation_degrees: 0.0
         extent: {lower: [-1.1400000000000001, -1.1400000000000001], upper: [1.1400000000000001, 1.1400000000000001]}
+        wall_volume: uniform
         wall_layout: layered
         layer_corner: round
         layer_seeding: structured

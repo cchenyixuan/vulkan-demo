@@ -755,6 +755,387 @@ def plates_table(arguments) -> int:
     return 0
 
 
+# ------------------------------------------------------------------------------------------------ 4 the cost
+COST_SETS = (("cube", "3-D 立方体 N = 100（转 30°）", "cavity3d_n100_rot30_walls_layered_poisson"),
+             ("couette", "3-D 圆柱加端板", "taylor_couette_3d_layered_poisson_per_layer"))
+COST_MODES = (("analytic", "解析", ""), ("level2", "直线法", "_sdf_level2"), ("normals", "第七轮的组合", "_sdf_normals"),
+              ("unified", "统一写法", "_sdf_unified"))
+REGISTER_CASES = tuple((f"{label}：{mode_label}", base + suffix) for _, label, base in COST_SETS
+                       for _, mode_label, suffix in COST_MODES) + (
+    ("2-D 方腔 250² 转 30°：解析", "cavity_2d_n250_rot30_walls_smooth_lid_layered_structured"),
+    ("2-D 方腔 250² 转 30°：第七轮的组合", "cavity_2d_n250_rot30_walls_smooth_lid_layered_structured_sdf_normals"),
+    ("2-D 方腔 250² 转 30°：统一写法", "cavity_2d_n250_rot30_walls_smooth_lid_layered_structured_sdf_unified"))
+
+
+def registers(arguments) -> int:
+    """The register count of the near-wall pipelines (pipeline_statistics.py, nothing dispatched)."""
+    import os
+    import subprocess
+    from experiment.wall_crossing.wall_store_check import theoretical_occupancy
+    out = ROUND / "registers"
+    out.mkdir(parents=True, exist_ok=True)
+    environment = {**os.environ, "OPENBLAS_NUM_THREADS": "1", "PYTHONIOENCODING": "utf-8",
+                   "V7_WALL_CROSSING_SPLIT_DISPATCH": "1", "V7_FLUID_RELAX_DEVICE": str(arguments.device)}
+    wanted = (("correction_density_all_split_near_wall", "融合遍 近壁"), ("force_all_split_near_wall", "受力 近壁"),
+              ("correction_density_all_split_interior", "融合遍 内部"), ("force_all_split_interior", "受力 内部"))
+    lines = ["| 算例 | " + " | ".join(f"{label}：寄存器 / 理论占用率" for _, label in wanted) + " |",
+             "|---|" + "---|" * len(wanted)]
+    summary = {}
+    for label, case in REGISTER_CASES:
+        file = out / f"{case}.json"
+        if not file.exists() or arguments.force:
+            result = subprocess.run([sys.executable, str(REPOSITORY_ROOT / "experiment" / "wall_crossing" /
+                                                         "pipeline_statistics.py"), "--case",
+                                     f"cases/general_geometry/{case}/case.yaml", "--device", str(arguments.device),
+                                     "--filter", "correction_density,force", "--out", str(file)],
+                                    env=environment, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                                    cwd=str(REPOSITORY_ROOT))
+            if result.returncode != 0:
+                raise RuntimeError(result.stdout[-2000:] + result.stderr[-2000:])
+        report = json.loads(file.read_text(encoding="utf-8"))
+        cells = []
+        summary[case] = {}
+        for pipeline, _ in wanted:
+            entry = report["pipelines"].get(pipeline)
+            if not entry:
+                cells.append("—")
+                continue
+            count = int(entry[0]["statistics"]["Register Count"])
+            summary[case][pipeline] = count
+            cells.append(f"{count} / {100 * theoretical_occupancy(count):.1f} %")
+        lines.append(f"| {label} | " + " | ".join(cells) + " |")
+        print(lines[-1], flush=True)
+    write_table("registers.md", lines + [
+        "", "`pipeline_statistics.py`（VK_KHR_pipeline_executable_properties，不派发），`V7_WALL_CROSSING_SPLIT_DISPATCH=1` 下的近壁 / 内部管线；"
+            "占用率按 `wall_store_check.theoretical_occupancy`。本机的无显示 5090。"])
+    save("registers.json", summary)
+    return 0
+
+
+def cost_table(arguments) -> int:
+    """The cost: the steady step time of the four pair geometries on the same particles (dual_timing.py with one
+    device and --no-anatomy: no time stamps, the wall clock of the steps after the warm-up; 3 rounds interleaved), and
+    the near-wall pipelines' registers. The line: unified at most 5 % slower than analytic over the whole step."""
+    registers_file = CACHE / "registers.json"
+    register_counts = json.loads(registers_file.read_text(encoding="utf-8")) if registers_file.exists() else {}
+    timing = ROUND / "remote" / "timing"
+    lines = ["| 算例 | 交点 | 每步（µs）：三轮的中位数（最小–最大） | 步 / 秒（中位数） | 对解析 | 近壁管线的寄存器：融合遍 / 受力 | "
+             "线（统一写法比解析慢 ≤ 5 %） |", "|---|" + "---|" * 6]
+    record = {}
+    for key, label, base in COST_SETS:
+        file = timing / key / "summary.json"
+        summary = json.loads(file.read_text(encoding="utf-8")) if file.exists() else {"labels": {}}
+        reference = None
+        for mode, mode_label, suffix in COST_MODES:
+            counts = register_counts.get(base + suffix, {})
+            registers_cell = (f"{counts.get('correction_density_all_split_near_wall', '?')} / "
+                              f"{counts.get('force_all_split_near_wall', '?')}") if counts else "—"
+            rate = (summary["labels"].get(mode) or {}).get("steady_fps")
+            if not rate:
+                lines.append(f"| {label} | {mode_label} | 没测 | | | {registers_cell} | |")
+                continue
+            step = (1.0e6 / rate["median"], 1.0e6 / rate["maximum"], 1.0e6 / rate["minimum"])
+            if mode == "analytic":
+                reference = step
+            ratio = step[0] / reference[0] if reference else float("nan")
+            record[f"{key}_{mode}"] = {"step": step, "rate": rate, "ratio": ratio}
+            verdict = ("过" if ratio <= 1.05 else "**没过**") if mode == "unified" else ""
+            lines.append(f"| {label} | {mode_label} | {step[0]:.1f}（{step[1]:.1f}–{step[2]:.1f}） | {rate['median']:.1f} | "
+                         + ("—" if mode == "analytic" else f"{100 * (ratio - 1):+.1f} %")
+                         + f" | {registers_cell} | {verdict} |")
+        record[f"{key}_settings"] = {name: summary.get(name) for name in ("max_steps", "warmup", "rounds")}
+    write_table("cost.md", lines + [
+        "", "`dual_timing.py --device-map 0 --no-anatomy`（一张卡；不带任何时间戳：热身之后那些步的墙上时间），三轮交错，各轮重新加载；"
+            "立方体 3000 步（前 1000 步不计），圆柱 6000 步（前 2000 步不计）。在远端的 RTX 5090 上测（本轮远端的其他运行结束之后，"
+            "这张卡上没有别的运行；冻结的 f98e9495）。同一组粒子（解析图元生成），只换交点的算法。寄存器数在本机量。"])
+    save("cost.json", record)
+    return 0
+
+
+# ------------------------------------------------------------------------------------------------ 5 the wall volume
+VOLUME = ROUND / "volume"
+VOLUME7 = ROUND7 / "volume"
+SAMPLE_LEVELS = (8, 16, 32)
+CUBE_LINE = 0.49                 # %: the largest |difference to the axis-aligned cube| of the earlier uniform runs
+
+
+def area_scatter(out_file: pathlib.Path) -> dict | None:
+    """The loader's line of a run's log: the walls' area ratio (min, max, mean, standard deviation)."""
+    import re
+    if not out_file.exists():
+        return None
+    match = re.search(r"which is ([0-9.]+) to ([0-9.]+) \(mean ([0-9.]+), standard deviation ([0-9.]+)\)",
+                      out_file.read_text(encoding="utf-8", errors="replace"))
+    if not match:
+        return None
+    return dict(zip(("minimum", "maximum", "mean", "deviation"), (float(value) for value in match.groups())))
+
+
+def volume_table(arguments) -> int:
+    """Section 5. 2-D (rule 7's structured walls): the circle in a box at rest, uniform against local, four runs each
+    (round 7's two and this round's two); the line: rms and max, local / uniform <= 1.1 by the medians, or Welch
+    p > 0.05. 3-D (rule 6's poisson walls): the local volume from area samples of dx / 8, dx / 16, dx / 32: the area
+    scatter, the turned N = 50 cube (one run per level; |kinetic-energy difference to the axis-aligned cube| <= 0.49 %
+    at the densest level), the hexagonal prism at rest (the densest level, two runs; rms and max <= 1.1 x uniform)."""
+    from scipy import stats
+    from experiment.wall_crossing import general_geometry_round7 as general7
+    from experiment.wall_crossing import geometry_p2_round4 as round4
+    record, verdicts = {}, {}
+    # --- 2-D
+    lines = ["| 壁面粒子体积 | 次数 | \\|v\\| 最大 / √(gH)（各次） | 中位数 | \\|v\\| rms（各次） | 中位数 | 粒子数守恒 | "
+             "局部 ÷ 统一（中位数）：最大、rms | Welch p：最大、rms | 线 |", "|---|" + "---|" * 9]
+    groups = {}
+    for mode, label in (("uniform", "统一体积"), ("local", "局部体积")):
+        runs = []
+        for run in (1, 2, 3, 4):
+            runs += round7.hydrostatic_runs([f"box_cylinder_{mode}_r{run}"],
+                                            (VOLUME7 if run <= 2 else VOLUME) / "hydrostatic")
+        groups[mode] = [run for run in runs if not run["failed"]]
+    if groups["uniform"] and groups["local"]:
+        values = {mode: {key: np.array([run[key] for run in runs]) for key in ("max", "rms")}
+                  for mode, runs in groups.items()}
+        ratios = {key: float(np.median(values["local"][key]) / np.median(values["uniform"][key])) for key in ("max", "rms")}
+        p_values = {key: float(stats.ttest_ind(values["local"][key], values["uniform"][key], equal_var=False).pvalue)
+                    for key in ("max", "rms")}
+        passed = {key: ratios[key] <= 1.1 or p_values[key] > 0.05 for key in ("max", "rms")}
+        verdicts["box_cylinder"] = all(passed.values())
+        record["box_cylinder"] = {"values": {mode: {key: array.tolist() for key, array in entry.items()}
+                                             for mode, entry in values.items()},
+                                  "ratios": ratios, "welch_p": p_values, "passed": passed}
+        for mode, label in (("uniform", "统一体积"), ("local", "局部体积")):
+            runs = groups[mode]
+            kept = all(run.get("alive") == run.get("particles") for run in runs)
+            cells = ["—", "—", "—"]
+            if mode == "local":
+                cells = [f"{ratios['max']:.3f}、{ratios['rms']:.3f}", f"{p_values['max']:.3f}、{p_values['rms']:.3f}",
+                         ("过" if verdicts["box_cylinder"] else "**没过**") + "（最大："
+                         + ("比值" if ratios["max"] <= 1.1 else "Welch p" if passed["max"] else "都不满足") + "；rms："
+                         + ("比值" if ratios["rms"] <= 1.1 else "Welch p" if passed["rms"] else "都不满足") + "）"]
+            lines.append(f"| {label} | {len(runs)} | " + "、".join(f"{run['max']:.3e}" for run in runs)
+                         + f" | {np.median(values[mode]['max']):.3e} | " + "、".join(f"{run['rms']:.3e}" for run in runs)
+                         + f" | {np.median(values[mode]['rms']):.3e} | {'是' if kept else '**否**'} | " + " | ".join(cells) + " |")
+    write_table("volume_2d.md", lines + [
+        "", "2-D 盒中圆柱静水（规则 7 的壁面：`layered` + 圆角 + `structured`），`hydrostatic.py` 到 t = 10，|v| 取最后五分之一时间段；"
+            "局部体积 = `lattice_fill.wall_volume local` 加 `wall_shift_volume wall`。每种 4 次：第 1、2 次是第七轮的（冻结的 32ff1723），"
+            "第 3、4 次是本轮的（冻结的 408886ec，`experiment/v7` 与 32ff1723 相同），都在本机 1 号卡。"
+            "线：局部 ÷ 统一 ≤ 1.1（按中位数），或 Welch p > 0.05；最大速度和 rms 都要满足。"])
+    # --- 3-D: the cube per level
+    axis_rows = general7.series(round4.ROUND7_LOGS / "smoke" / "box_run" / "cube50_axis")
+    cube_lines = ["| 壁面粒子体积 | 面积比的散布（全部壁面粒子的标准差） | 最小 – 最大 | 到 t | 动能与轴对齐之差：t = 5 | t = 10 | 粒子数 | "
+                  "离墙最小距离 / Δx | 线（最密一档 \\|差\\| ≤ 0.49 %） |", "|---|" + "---|" * 8]
+    cube_runs = [("uniform", "统一体积（本轮 A3 的解析）", ROUND / "a3" / "box_run" / "cube_analytic", None),
+                 ("uniform7", "统一体积（第七轮 A3 的解析）", ROUND7 / "a3" / "box_run" / "cube_analytic", None),
+                 ("local_s2", "局部体积，撒种的候选点（Δx/2；第七轮的运行）", VOLUME7 / "box_run" / "cube_local",
+                  VOLUME7.parent / "volume_out" / "cube_local.out"),
+                 ("local_s8_7", "局部体积，Δx/8（第七轮的运行）", VOLUME7 / "box_run" / "cube_local_s8",
+                  VOLUME7.parent / "volume_out" / "cube_local_s8.out")]
+    cube_runs += [(f"local_s{level}", f"局部体积，Δx/{level}", VOLUME / "box_run" / f"cube_local_s{level}",
+                   ROUND / "volume_out" / f"cube_local_s{level}.out") for level in SAMPLE_LEVELS]
+    for mode, label, directory, out_file in cube_runs:
+        rows = general7.series(directory)
+        scatter = area_scatter(out_file) if out_file is not None else None
+        scatter_cells = ([f"{100 * scatter['deviation']:.2f} %", f"{scatter['minimum']:.3f} – {scatter['maximum']:.3f}"]
+                         if scatter else ["—", "—"])
+        if not rows or not axis_rows or float(rows[-1]["time"]) < 9.99:
+            cube_lines.append(f"| {label} | {scatter_cells[0]} | {scatter_cells[1]} | 没跑到 t = 10 | | | | | |")
+            record[f"cube_{mode}"] = {"scatter": scatter, "finished": False}
+            if mode == f"local_s{SAMPLE_LEVELS[-1]}":
+                verdicts["cube"] = False
+            continue
+        differences = {moment: 100.0 * (general7.at_time(rows, "kinetic_energy", moment)
+                                        / general7.at_time(axis_rows, "kinetic_energy", moment) - 1.0) for moment in (5.0, 10.0)}
+        alive = sorted({int(row["alive"]) for row in rows})
+        entry = {"differences": differences, "alive": alive, "scatter": scatter, "finished": True,
+                 "wall": min(float(row["wall_distance_minimum_over_spacing"]) for row in rows)}
+        verdict = "—"
+        if mode == f"local_s{SAMPLE_LEVELS[-1]}":
+            entry["passed"] = abs(differences[10.0]) <= CUBE_LINE and len(alive) == 1
+            verdicts["cube"] = entry["passed"]
+            verdict = "过" if entry["passed"] else "**没过**"
+        record[f"cube_{mode}"] = entry
+        cube_lines.append(f"| {label} | {scatter_cells[0]} | {scatter_cells[1]} | {float(rows[-1]['time']):.2f} | "
+                          f"{differences[5.0]:+.3f} % | {differences[10.0]:+.3f} % | {'、'.join(f'{count:,}' for count in alive)} | "
+                          f"{entry['wall']:.3f} | {verdict} |")
+    # --- 3-D: the prism at rest
+    prism_lines = ["| 壁面粒子体积 | 次数 | 面积比的散布 | \\|v\\| 最大 / √(gH)（各次） | 均值 | \\|v\\| rms（各次） | 均值 | "
+                   "粒子数（末 / 初） | 对本轮的统一体积：最大、rms | 线（都 ≤ 1.1 倍） |", "|---|" + "---|" * 9]
+    prism_sets = [("uniform", "统一体积（规则 6；本轮）", [f"prism_uniform_r{run}" for run in (1, 2)], VOLUME, None),
+                  ("uniform7", "统一体积（第七轮的两次）", [f"prism_uniform_r{run}" for run in (1, 2)], VOLUME7, None),
+                  ("local_s2", "局部体积，候选点（Δx/2；第七轮）", [f"prism_local_r{run}" for run in (1, 2)], VOLUME7, None),
+                  ("local_s8", "局部体积，Δx/8（第七轮）", [f"prism_local_s8_r{run}" for run in (1, 2)], VOLUME7,
+                   VOLUME7.parent / "volume_out" / "prism_local_s8_r1.out"),
+                  (f"local_s{SAMPLE_LEVELS[-1]}", f"局部体积，Δx/{SAMPLE_LEVELS[-1]}",
+                   [f"prism_local_s{SAMPLE_LEVELS[-1]}_r{run}" for run in (1, 2)], VOLUME,
+                   ROUND / "volume_out" / f"prism_local_s{SAMPLE_LEVELS[-1]}_r1.out")]
+    reference = None
+    for mode, label, names, root, out_file in prism_sets:
+        runs = round7.hydrostatic_runs(names, root / "hydrostatic")
+        done = [run for run in runs if not run["failed"]]
+        scatter = area_scatter(out_file) if out_file is not None else None
+        scatter_cell = f"{100 * scatter['deviation']:.2f} %" if scatter else "—"
+        if not done:
+            failures = "、".join(f"{float(run.get('time') or 0.0):.2f}" for run in runs)
+            prism_lines.append(f"| {label} | {len(runs)} | {scatter_cell} | "
+                               + ("没跑" if not runs else f"都失败（丢粒子，停在 t = {failures}）") + " |" + " |" * 6)
+            if mode == f"local_s{SAMPLE_LEVELS[-1]}":
+                verdicts["prism"] = False
+            continue
+        maximum, rms = float(np.mean([run["max"] for run in done])), float(np.mean([run["rms"] for run in done]))
+        entry = {"max": maximum, "rms": rms, "runs": done, "failed": len(runs) - len(done), "scatter": scatter}
+        cells = ["—", "—"]
+        if mode == "uniform":
+            reference = entry
+        elif reference is not None:
+            ratios = (maximum / reference["max"], rms / reference["rms"])
+            entry.update({"max_ratio": ratios[0], "rms_ratio": ratios[1]})
+            kept = all(run.get("alive") == run.get("particles") for run in done)
+            cells = [f"{ratios[0]:.2f} 倍、{ratios[1]:.2f} 倍", "—"]
+            if mode == f"local_s{SAMPLE_LEVELS[-1]}":
+                entry["passed"] = max(ratios) <= 1.1 and kept and not entry["failed"]
+                verdicts["prism"] = entry["passed"]
+                cells[1] = "过" if entry["passed"] else "**没过**"
+        record[f"prism_{mode}"] = entry
+        prism_lines.append(f"| {label} | {len(done)} | {scatter_cell} | " + "、".join(f"{run['max']:.3e}" for run in done)
+                           + f" | {maximum:.3e} | " + "、".join(f"{run['rms']:.3e}" for run in done) + f" | {rms:.3e} | "
+                           + "、".join(f"{run.get('alive')} / {run.get('particles')}" for run in done) + " | "
+                           + " | ".join(cells) + " |")
+    write_table("volume_3d.md", cube_lines + [
+        "", "3-D 立方体方腔 N = 50，只转墙 30°，均匀盖速（规则 6 的壁面：`layered` + 圆角 + `poisson` + 按层松弛），`box_run.py` 到 t = 10，每档 1 次，"
+            "本机 0 号卡，冻结的 93156c8f；轴对齐 = 第一期第七轮的 `cube50_axis`。面积 = 层的薄壳里 Δx/N 的抖动点阵里归给这个壁面粒子的点数 / N³"
+            "（Δx/8 用每个采样点的精确距离；Δx/16、Δx/32 的距离由父格子里 Δx/8 的精确节点三线性插值，见正文）。散布 = 全部壁面粒子的面积比的标准差"
+            "（含棱和角附近的）。线的 0.49 % = 以前各次统一体积的 |差| 里最大的。", ""] + prism_lines + [
+        "", "3-D 正六棱柱静水（规则 6 的壁面），`hydrostatic.py` 到 t = 10，本机 1 号卡。"])
+    decision = {"two_dimensional": {"box_cylinder": verdicts.get("box_cylinder"),
+                                    "default_local": bool(verdicts.get("box_cylinder"))},
+                "three_dimensional": {"cube": verdicts.get("cube"), "prism": verdicts.get("prism"),
+                                      "default_local": bool(verdicts.get("cube") and verdicts.get("prism"))}}
+    print(json.dumps(decision, indent=1, ensure_ascii=False), flush=True)
+    save("volume.json", {"rows": record, "verdicts": verdicts, "decision": decision})
+    return 0
+
+
+# ------------------------------------------------------------------------------------------------ 6 the long runs
+LONG_RUNS = (("第七轮的那次（远端，跑到 t = 200）", ROUND7 / "remote" / "couette" / "r10_cfl0p15_long"),
+             ("本轮，远端", ROUND / "remote" / "couette" / "r10_cfl0p15_long_remote"),
+             ("本轮，本机 1 号卡", ROUND / "couette_long" / "r10_cfl0p15_long_local"))
+
+
+def long_runs_table(arguments) -> int:
+    """Section 6: Taylor-Couette R1/h = 10 at CFL 0.15 with the default settings to t = 120, three runs (round 7's and
+    this round's remote and local repeats): the v_theta error and the torque error of every 20 time units."""
+    from experiment.wall_crossing import thesis_check
+    keys = ("velocity", "count", "exact_velocity", "radius", "inverse_radius")
+    blocks = [(start, start + 20) for start in range(0, 120, 20)]
+    lines = ["| 运行 | Δt | " + " | ".join(f"t = {first}–{last}：e × 10⁴ / 力矩误差 %" for first, last in blocks) + " |",
+             "|---|---|" + "---|" * len(blocks)]
+    record = {}
+    for label, directory in LONG_RUNS:
+        if not (directory / "windows.npz").exists():
+            lines.append(f"| {label} | 没跑完 |" + " |" * (len(blocks) + 1))
+            continue
+        data = np.load(directory / "windows.npz")
+        summary = json.loads((directory / "summary.json").read_text(encoding="utf-8"))
+        length = float(data["length"])
+        edges = data["edges"]
+        total = min(int(round(summary["time"] / length)), data["samples"].size)
+        windows = [{key: data[key][index] for key in keys} for index in range(total)]
+        per = int(round(20.0 / length))
+        cells, entry = [], []
+        for index in range(len(blocks)):
+            part = windows[index * per:(index + 1) * per]
+            measures = thesis_check.window_measures({key: sum(window[key] for window in part) for key in keys}, edges)
+            entry.append({"velocity": measures["velocity"], "torque": measures["torque"]})
+            cells.append(f"{1e4 * measures['velocity']:.2f} / {100 * measures['torque']:+.3f}")
+        record[directory.name] = {"label": label, "timestep": summary["timestep"], "time": summary["time"],
+                                  "blocks": entry}
+        lines.append(f"| {label} | {summary['timestep']:.3e} | " + " | ".join(cells) + " |")
+    write_table("long_runs.md", lines + [
+        "", "2-D Taylor–Couette R₁/h = 10，CFL 0.15，默认设置（`taylor_couette_2d_r10_fitted_flush_relax` 那一组默认壁面），"
+            "`taylor_couette.py --windows 5`；e = v_θ 对粒子自己所在半径处解析值的相对 L2 误差，每 20 个时间单位把窗口的和加起来再算。"])
+    save("long_runs.json", record)
+    return 0
+
+
+# ------------------------------------------------------------------------------------------------ 7 the regression
+def regression_table(arguments) -> int:
+    """Section 7 from logs/geometry_p2/round8/regression."""
+    from experiment.wall_crossing.general_geometry_regression import PHASE2_ROUND8_STATES
+    out = ROUND / "regression"
+    old = ROUND7 / "regression"
+    lines = ["| 项 | 内容 | 结果 | 判读 |", "|---|---|---|---|"]
+    ok = True
+    spirv = json.loads((out / "spirv.json").read_text(encoding="utf-8")) if (out / "spirv.json").exists() else None
+    if spirv:
+        same = spirv["changed"] == 0 and spirv["gone"] == 0
+        ok &= same
+        lines.append(f"| 1 | SPIR-V 对起点（408886ec 的工作树） | 相同 {spirv['identical']}（simple / adami 的 "
+                     f"{spirv['identical_non_crossing']} 个在内），改 {spirv['changed']}、少 {spirv['gone']}、新 {spirv['new']}"
+                     "（12 个 `_mesh_planes`） | " + ("过" if same else "**没过**") + " |")
+    else:
+        lines.append("| 1 | SPIR-V 对起点 | 没做 | 没判 |")
+        ok = False
+
+    def compare(first_path, second_path, only_common=False):
+        first, second = np.load(first_path), np.load(second_path)
+        keys = [key for key in first.files if key in second.files] if only_common else list(first.files)
+        different = [key for key in keys if key not in second.files or first[key].dtype != second[key].dtype
+                     or first[key].shape != second[key].shape or first[key].tobytes() != second[key].tobytes()]
+        return len({key.split("|")[0] for key in keys}), len(keys), different
+    final = "本轮最终的代码"
+    for label, first, second, common in (
+            ("以前各轮的点阵填充算例 185 个：第七轮最终的代码（32ff1723，到 408886ec 没有改 `experiment/v7`）对" + final,
+             old / "dumps_final.npz", out / "dumps_final.npz", False),
+            ("第五轮的 12 个新算例，同上", old / "dumps_round5_final.npz", out / "dumps_round5_final.npz", False),
+            ("第六轮 30416e5 的 2 个算例（CFL 0.0375），同上", old / "dumps_first_final.npz", out / "dumps_first_final.npz", False),
+            ("第六轮的 42 个新算例（网格、纹理、壁面体积实验），同上", old / "dumps_round6_final.npz",
+             out / "dumps_round6_final.npz", False),
+            ("第七轮的 28 个新算例，同上", old / "dumps_round7_final.npz", out / "dumps_round7_final.npz", False),
+            ("本轮 A 层的算例：跑运行的 f98e9495 对" + final, out / "dumps_round8_run_a.npz",
+             out / "dumps_round8_final.npz", True),
+            ("本轮第 5 节和加跑的算例：跑运行的 93156c8f 对" + final, out / "dumps_round8_run_b.npz",
+             out / "dumps_round8_final.npz", True)):
+        if not (first.exists() and second.exists()):
+            lines.append(f"| 2 | {label} | 没做 | 没判 |")
+            ok = False
+            continue
+        cases, arrays, different = compare(first, second, common)
+        passed = not different and cases > 0
+        ok &= passed
+        lines.append(f"| 2 | {label} | {cases} 个算例、{arrays:,} 个数组，逐字节相同 {arrays - len(different):,}，不同 {len(different)}"
+                     + (f"：{', '.join(different[:6])}" if different else "") + " | " + ("过" if passed else "**没过**") + " |")
+    frozen = json.loads((out / "frozen.json").read_text(encoding="utf-8")) if (out / "frozen.json").exists() else None
+    if frozen:
+        rows = {label: sum(field["rows"] for comparison in entry.values() for field in comparison.values())
+                for label, entry in frozen.items()}
+        passed = all(value == 0 for value in rows.values())
+        ok &= passed
+        lines.append("| 3 | 旧写法盒子的冻结状态（基准两次、本轮两次、基准对本轮，五个场） | "
+                     + "；".join(f"{label}：不同的行 {value}" for label, value in rows.items()) + " | "
+                     + ("过" if passed else "**没过**") + " |")
+    else:
+        lines.append("| 3 | 旧写法盒子的冻结状态 | 没做 | 没判 |")
+        ok = False
+    results = []
+    for label, case in PHASE2_ROUND8_STATES:
+        file = out / f"coverage_{label}.out"
+        content = file.read_text(encoding="utf-8", errors="replace") if file.exists() else ""
+        rows = [line for line in content.splitlines() if line.startswith("| |")]
+        passed = (len(rows) == 3 and all(" 0, 0, 0 |" in row for row in rows[:2])
+                  and all(row.rstrip().endswith("逐位相同 |") for row in rows))
+        results.append((label, case, passed, len(rows) == 3))
+    done = [entry for entry in results if entry[3]]
+    covered = all(passed for _, _, passed, _ in results)
+    ok &= covered
+    lines.append(f"| 4 | 本轮新算例的覆盖检查 {len(results)} 个（拆分、只近墙各 3 次不漏行且逐位相同；整个冻结评估 2 次逐位相同） | "
+                 f"做完 {len(done)} 个，其中 {sum(passed for _, _, passed, _ in done)} 个过"
+                 + ("" if len(done) == len(results) else "；没做完：" + "、".join(f"`{case}`" for _, case, _, finished in results if not finished))
+                 + ("" if all(passed for _, _, passed, _ in done) else "；**没过**：" + "、".join(f"`{case}`" for _, case, passed, finished in results if finished and not passed))
+                 + " | " + ("过" if covered else ("**没过**" if any(not passed for _, _, passed, _ in done) else "没做完")) + " |")
+    write_table("regression.md", lines)
+    save("regression.json", {"ok": bool(ok), "coverage": [(case, passed, finished) for _, case, passed, finished in results]})
+    return 0 if ok else 1
+
+
 # ------------------------------------------------------------------------------------------------ a reflex edge
 def reflex(arguments) -> int:
     """The limit at a reflex feature edge, on the host: a square solid (side 20 h) in the fluid, as a polyline; the
@@ -847,15 +1228,19 @@ def main() -> int:
     sub.add_argument("--fluid", type=int, default=20_000)
     commands.add_parser("branches")
     commands.add_parser("reflex")
-    for name in ("couette", "cavity", "cube", "rotor", "plates"):
+    for name in ("couette", "cavity", "cube", "rotor", "plates", "cost", "volume", "long-runs", "regression"):
         commands.add_parser(name)
+    sub = commands.add_parser("registers")
+    sub.add_argument("--device", type=int, default=1)
+    sub.add_argument("--force", action="store_true")
     arguments = parser.parse_args()
     if arguments.command == "compare-tables":
         compare_tables(json.loads((CACHE / "compare.json").read_text(encoding="utf-8")))
         return 0
     return {"compare": compare, "verify": verify, "branches": branches, "reflex": reflex, "couette": couette_table,
             "cavity": cavity_table, "cube": cube_table, "rotor": rotor_table,
-            "plates": plates_table}[arguments.command](arguments)
+            "plates": plates_table, "cost": cost_table, "registers": registers, "volume": volume_table,
+            "long-runs": long_runs_table, "regression": regression_table}[arguments.command](arguments)
 
 
 if __name__ == "__main__":

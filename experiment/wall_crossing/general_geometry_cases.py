@@ -367,6 +367,7 @@ def main() -> int:
     write_phase2_round7(force)
     write_phase2_round7_wall_volume(force)
     write_phase2_round8(force)
+    write_phase2_round8_old_values(force)
     return 0
 
 
@@ -2109,6 +2110,59 @@ ROUND8_LABEL = "PHASE 2 ROUND 8 (claude/general_geometry_phase2_report.md, 第�
 ROUND8_COUETTE = {10: "taylor_couette_2d_r10_layered_structured", 20: couette_2d_case(20)}     # CFL 0.15, CFL 0.075
 ROUND8_ROTOR_FINE = f"{ROTOR_3D}_sdf_unified_fine"
 ROUND8_ROTOR_EXACT = f"{ROTOR_3D}_sdf_unified_exact"
+
+
+ROUND8_VOLUME_COMMENT = (
+    "# PHASE 2 ROUND 8 (claude/general_geometry_phase2_report.md, 第八轮, section 5): 2-D layered walls with structured\n"
+    "# seeding (rule 7's walls, a 2-D mesh's) now take lattice_fill.wall_volume local when the key is not written. This\n"
+    "# case ran with the uniform volume: written out.\n")
+
+
+def write_phase2_round8_old_values(force: bool) -> None:
+    """Round 8 makes lattice_fill.wall_volume local the default of the 2-D layered walls with structured seeding
+    (wall_geometry_v7.LOCAL_WALL_VOLUME_DEFAULT): every case whose unwritten wall_volume would change under the new
+    defaults gets `wall_volume: uniform`, the value it ran with (after its extent line)."""
+    import yaml
+    from experiment.v7.utils import wall_geometry_v7
+    current = dict(wall_geometry_v7.LOCAL_WALL_VOLUME_DEFAULT)
+    try:
+        for path in sorted(CASE_ROOT.glob("*/case.yaml")):
+            text = path.read_text(encoding="utf-8")
+            if "      lattice_fill:\n" not in text or "        wall_volume: " in text:
+                continue
+            mapping = yaml.safe_load(text)
+            physics = mapping["physics"]
+            dimension = int(physics["dimension"])
+            if not current[dimension]:
+                continue
+            geometry = wall_geometry_v7.parse_wall_geometry(mapping["numerics"]["wall_crossing"]["geometry"], dimension,
+                                                            path.parent)
+            volumes = []
+            try:
+                for setting in ({2: False, 3: False}, current):
+                    wall_geometry_v7.LOCAL_WALL_VOLUME_DEFAULT.update(setting)
+                    resolved, _ = wall_geometry_v7.resolve_lattice_fill_defaults(
+                        geometry, 2.0 * float(physics["particle_radius"]), float(physics["h"]))
+                    volumes.append(resolved.lattice_fill.wall_volume)
+            except ValueError as error:
+                # a case that does not load (a leftover): nothing to keep
+                print(f"[general_geometry_cases] {path.relative_to(REPOSITORY_ROOT)} left alone (it does not load: "
+                      f"{str(error)[:80]})")
+                continue
+            if volumes[0] == volumes[1]:
+                continue
+            lines = text.split("\n")
+            anchor = [index for index, line in enumerate(lines) if line.startswith("        extent: ")]
+            if len(anchor) != 1:
+                anchor = [index for index, line in enumerate(lines) if line == "      lattice_fill:"]
+            if len(anchor) != 1:
+                raise ValueError(f"{path}: no place for wall_volume")
+            lines.insert(anchor[0] + 1, f"        wall_volume: {volumes[0]}")
+            text = "\n".join(lines).replace("schema_version: 2\n\n", "schema_version: 2\n\n" + ROUND8_VOLUME_COMMENT, 1)
+            path.write_text(text, encoding="utf-8", newline="\n")
+            print(f"[general_geometry_cases] wall_volume {volumes[0]} written into {path.relative_to(REPOSITORY_ROOT)}")
+    finally:
+        wall_geometry_v7.LOCAL_WALL_VOLUME_DEFAULT.update(current)
 
 
 def rotor_mesh_3d(edge: float):

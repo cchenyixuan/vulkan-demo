@@ -1,5 +1,8 @@
 schema_version: 2
 
+# PHASE 2 ROUND 8 (claude/general_geometry_phase2_report.md, 第八轮, section 5): 2-D layered walls with structured
+# seeding (rule 7's walls, a 2-D mesh's) now take lattice_fill.wall_volume local when the key is not written. This
+# case ran with the uniform volume: written out.
 # PHASE 2 ROUND 7 (claude/general_geometry_phase2_report.md, 第七轮): A4: rotating_cylinder_2d_box_layered_structured with the pair geometry from the texture of the same geometry as a mesh (mesh.use texture), crossing normals: from the two ends' distances and normals, no sample per pair.
 # PHASE 2 ROUND 7 (claude/general_geometry_phase2_report.md, 第七轮), A4: a circle of radius 0.2 (= 10 h) turning at the centre of the 250^2 box
 # [-0.502, 0.502]^2 at rest (four half-spaces): surface speed 1, nu = 0.004 (Re = U R / nu = 50),
@@ -61,6 +64,7 @@ numerics:
         origin: [0.0, 0.0]
         rotation_degrees: 0.0
         extent: {lower: [-0.75, -0.75], upper: [0.75, 0.75]}
+        wall_volume: uniform
         wall_layout: layered
         layer_corner: round
         layer_seeding: structured

@@ -299,7 +299,11 @@ WALL_VOLUMES = ("uniform", "local")
 # 2-D mesh's; 3-D poisson: rule 6's and a 3-D mesh's) where LOCAL_WALL_VOLUME_DEFAULT says so (the round's tests
 # decided each dimension: "no worse than the uniform volume"); every other layout uniform. The cases that ran with
 # the uniform volume have it written out (general_geometry_cases.py, write_phase2_round7_old_values).
-LOCAL_WALL_VOLUME_DEFAULT = {2: False, 3: False}
+# Phase 2 round 8 (第八轮, section 5): 2-D is local (the circle in a box at rest, four runs each: the rms 1.04 x the
+# uniform volume's; the max 1.20 x by the medians but not distinguishable, Welch p = 0.074); every 2-D case whose
+# unwritten wall_volume this changes has `wall_volume: uniform` written (write_phase2_round8_old_values). 3-D stays
+# uniform: with the wall's area from samples as dense as dx / 32 there is no net gain (the report's 第八轮).
+LOCAL_WALL_VOLUME_DEFAULT = {2: True, 3: False}
 
 
 def default_wall_volume(dimension: int, wall_layout: str, layer_seeding: str) -> str:

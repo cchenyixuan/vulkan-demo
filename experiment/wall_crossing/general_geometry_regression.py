@@ -338,6 +338,35 @@ for _label, _case in PHASE2_ROUND7_STATES:
     COVERAGE_STATES[_label] = (f"cases/general_geometry/{_case}/case.yaml",
                                f"{PHASE2_ROUND7_STATE_ROOT}/state_{_label}/checkpoints/"
                                + (_checkpoints[-1].name if _checkpoints else "none.npz"))
+# phase 2, round 8 (第八轮, section 7): every new case of the round (the unified crossing on the A layer's cases, the
+# cost table's and the device check's; the added Taylor-Couette diagnostics; the local wall volume from dx / 16 and
+# dx / 32 area samples), box_run.py to t ~ 1 (logs/geometry_p2/round8/regression/states.sh); the state is the run's
+# newest checkpoint.
+PHASE2_ROUND8_STATE_ROOT = "logs/geometry_p2/round8/regression/box_run/box_run"
+PHASE2_ROUND8_CASES = (
+    "cavity_2d_n250_rot30_walls_smooth_lid_layered_structured_sdf_unified",
+    "taylor_couette_2d_r5_layered_structured_cfl0p075_sdf_unified",
+    "taylor_couette_2d_r10_layered_structured_cfl0p075_sdf_unified",
+    "taylor_couette_2d_r20_layered_structured_cfl0p075_sdf_unified",
+    "taylor_couette_2d_r10_layered_structured_sdf_unified", "taylor_couette_2d_r10_layered_structured_sdf_unified_exact",
+    "taylor_couette_2d_r10_layered_structured_sdf_normals",
+    "cavity3d_n50_rot30_walls_layered_poisson_per_layer_sdf_unified",
+    "hydrostatic_3d_sphere_layered_poisson_per_layer_sdf_unified",
+    "rotating_cylinder_2d_box_layered_structured_sdf_unified",
+    "rotating_sphere_3d_box_layered_poisson_per_layer_sdf_unified",
+    "rotating_sphere_3d_box_layered_poisson_per_layer_sdf_unified_fine",
+    "rotating_sphere_3d_box_layered_poisson_per_layer_sdf_unified_exact",
+    "cavity3d_n100_rot30_walls_layered_poisson_sdf_unified", "taylor_couette_3d_layered_poisson_per_layer_sdf_unified",
+    # section 5: the local wall volume from denser area samples
+    "cavity3d_n50_rot30_walls_layered_poisson_per_layer_wall_volume_ab_s16",
+    "cavity3d_n50_rot30_walls_layered_poisson_per_layer_wall_volume_ab_s32",
+    "hydrostatic_3d_hexagonal_prism_default_wall_volume_ab_s32")
+PHASE2_ROUND8_STATES = tuple((f"p2r8_{_case}", _case) for _case in PHASE2_ROUND8_CASES)
+for _label, _case in PHASE2_ROUND8_STATES:
+    _checkpoints = sorted((REPOSITORY_ROOT / PHASE2_ROUND8_STATE_ROOT / f"state_{_label}" / "checkpoints").glob("c*.npz"))
+    COVERAGE_STATES[_label] = (f"cases/general_geometry/{_case}/case.yaml",
+                               f"{PHASE2_ROUND8_STATE_ROOT}/state_{_label}/checkpoints/"
+                               + (_checkpoints[-1].name if _checkpoints else "none.npz"))
 for _label, _case, _step in ROUND9_STATES:
     COVERAGE_STATES[_label] = (f"cases/general_geometry/{_case}/case.yaml",
                                f"{ROUND9_STATE_ROOT}/state_{_label}/checkpoints/c{_step:010d}.npz")

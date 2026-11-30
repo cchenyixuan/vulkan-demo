@@ -1,5 +1,8 @@
 schema_version: 2
 
+# PHASE 2 ROUND 8 (claude/general_geometry_phase2_report.md, 第八轮, section 5): 2-D layered walls with structured
+# seeding (rule 7's walls, a 2-D mesh's) now take lattice_fill.wall_volume local when the key is not written. This
+# case ran with the uniform volume: written out.
 # ROUND 9 (claude/general_geometry_report.md, 第九轮): hydrostatic_2d_hexagon without wall_layout, fluid_fill and
 # fluid_relax: the loader's default rule gives them, rule 7 since phase 2 round 5 (2-D, closed and full, of the class other: the 120-degree corners).
 # GENERAL GEOMETRY (claude/general_geometry_report.md 4.4): hydrostatic container, a regular hexagon of side 0.5 (120 degree concave corners), flat top and bottom;
@@ -56,6 +59,7 @@ numerics:
         origin: [0.0, 0.0]
         rotation_degrees: 0.0
         extent: {lower: [-0.75, -0.75], upper: [0.75, 0.75]}
+        wall_volume: uniform
 
 capacities:
   pool_size: auto
