@@ -2169,7 +2169,11 @@ def write_phase2_round8_old_values(force: bool) -> None:
 
 
 ROUND9_LABEL = "PHASE 2 ROUND 9 (claude/general_geometry_phase2_report.md, 第九轮)"
-ROUND9_BLOCK_HALF = 0.1                      # the square block of 3.2: side 0.2 = 10 h
+# the square block of 3.2: side 0.204 = 51 dx (10.2 h) in the box of side 1.004 = 251 dx at rest: the walls lie half
+# a spacing from the fill lattice's points, as the 250^2 boxes' (a first version with the sides 0.2 and 1.0 put lattice
+# points ON the walls: 1 % fewer fluid particles than the region holds, and the fluid did not come to rest)
+ROUND9_BLOCK_HALF = 0.102
+ROUND9_BLOCK_BOX_HALF = 0.502
 ROUND9_COUETTE_EQUAL = "taylor_couette_2d_r10_layered_structured_sdf_unified_equal_area"
 ROUND9_ROTOR_EQUAL = f"{ROTOR_3D}_sdf_unified_equal_volume"
 ROUND9_BLOCK_STATIC = "hydrostatic_2d_box_block_mesh"
@@ -2212,10 +2216,10 @@ def write_phase2_round9(force: bool) -> None:
     text_variant(CASE_ROOT / "hydrostatic_2d_hexagon_mesh_normals", CASE_ROOT / ROUND9_BLOCK_STATIC,
                  [("          - {file: walls.obj}\n        crossing: normals\n", "          - {file: box.obj}\n" + block),
                   ("        wall_volume: uniform\n", ""), poisson],
-                 f"{ROUND9_LABEL}, 3.2: a square solid block (side {2 * ROUND9_BLOCK_HALF:g} = 10 h) at the centre of "
-                 "the box [-0.5, 0.5]^2, the fluid at rest around it; two polylines, the block's with the fluid "
-                 "outside. Crossing unified (the default).", force)
-    half = 0.5
+                 f"{ROUND9_LABEL}, 3.2: a square solid block (side {2 * ROUND9_BLOCK_HALF:g} = 51 dx) at the centre of "
+                 f"the box of side {2 * ROUND9_BLOCK_BOX_HALF:g} = 251 dx, the fluid at rest around it; two polylines, "
+                 "the block's with the fluid outside. Crossing unified (the default).", force)
+    half = ROUND9_BLOCK_BOX_HALF
     write_mesh(ROUND9_BLOCK_STATIC, "box.obj", mesh_shapes.polygon_2d(
         [(-half, -half), (half, -half), (half, half), (-half, half)]))
     write_mesh(ROUND9_BLOCK_STATIC, "block.obj", mesh_shapes.rotated_square_2d(2 * ROUND9_BLOCK_HALF, 0.0, lid_group=False))
@@ -2223,7 +2227,7 @@ def write_phase2_round9(force: bool) -> None:
                  [("          - {file: walls.obj, groups: {lid: 1}}\n        crossing: samples\n",
                    "          - {file: walls.obj, groups: {lid: 1}}\n" + block), poisson],
                  f"{ROUND9_LABEL}, 3.2: the turned 250^2 cavity (smooth lid) with a square solid block (side "
-                 f"{2 * ROUND9_BLOCK_HALF:g} = 10 h, turned with the cavity) at its centre. Crossing unified (the "
+                 f"{2 * ROUND9_BLOCK_HALF:g} = 51 dx, turned with the cavity) at its centre. Crossing unified (the "
                  "default).", force)
     copy("cavity_2d_n250_rot30_walls_smooth_lid_mesh", ROUND9_BLOCK_CAVITY, "walls.obj")
     write_mesh(ROUND9_BLOCK_CAVITY, "block.obj", mesh_shapes.rotated_square_2d(2 * ROUND9_BLOCK_HALF, 30.0, lid_group=False))

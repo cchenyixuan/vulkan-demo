@@ -1,6 +1,6 @@
 schema_version: 2
 
-# PHASE 2 ROUND 9 (claude/general_geometry_phase2_report.md, 第九轮), 3.2: a square solid block (side 0.2 = 10 h) at the centre of the box [-0.5, 0.5]^2, the fluid at rest around it; two polylines, the block's with the fluid outside. Crossing unified (the default).
+# PHASE 2 ROUND 9 (claude/general_geometry_phase2_report.md, 第九轮), 3.2: a square solid block (side 0.204 = 51 dx) at the centre of the box of side 1.004 = 251 dx, the fluid at rest around it; two polylines, the block's with the fluid outside. Crossing unified (the default).
 # PHASE 2 ROUND 8 (claude/general_geometry_phase2_report.md, 第八轮, section 5): 2-D layered walls with structured
 # seeding (rule 7's walls, a 2-D mesh's) now take lattice_fill.wall_volume local when the key is not written. This
 # case ran with the uniform volume: written out.

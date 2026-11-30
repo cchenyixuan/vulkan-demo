@@ -297,6 +297,7 @@ General geometry (branch `v7-crossing-general-geometry`, `claude/general_geometr
 | 162 | `WALL_CROSSING_SDF_FORMULA` | phase 2 round 7, only in the `*_mesh_normal` modules (macros `WALL_CROSSING_MESH` + `WALL_CROSSING_MESH_NORMAL`; `geometry.mesh.crossing`): the crossing from sigma_i, n_i (the texture, once per near-wall fluid particle and pass: 1 + 2 samples per axis) and the wall record's d_j, n_j, no sample per pair. 0 `hermite` (the zero of the cubic through the two ends' values and slopes, two Newton steps from s0, DIAGNOSTIC), 1 `planes` (the first of the two ends' tangent planes, DIAGNOSTIC), **2 `normals` (the default: planes for a wall whose flag bit is set = within h of a feature edge, hermite for the others)** |
 | 163 | `WALL_CROSSING_SDF_TEXEL` | the texel (the step of n_i's central differences) |
 | 164 | `WALL_CROSSING_SDF_WALL_SHIFT_VOLUME` | **0 the particle shifting's wall terms take the fluid particle's volume**, 1 the wall record's (`numerics.wall_crossing.wall_shift_volume wall`; in the other builds this switch is the `force_*_wall_volume` modules) |
+| 165 | `WALL_CROSSING_SHIFT_VOLUME_INVERSE_REFERENCE` | phase 2 round 9, only in force's `*_wall_volume`, `*_mesh_normal` and `*_mesh_planes` modules (declared in `force_lean.comp`): **0 the wall terms of the particle shifting take the wall record's volume as it is (`wall_shift_volume wall`)**, > 0 = 1 / the walls' uniform volume: the weight is the fluid particle's own volume x the record's volume / the uniform one (`wall_shift_volume relative`, the default with `wall_volume local` since round 9) |
 | 153 | `WALL_CROSSING_VELOCITY_PROFILE` | round 4, **0 off (the default: the code is left out)**; 1 a body's `velocity_profile`: v_b(x) = V_b 16 s²(1 − s)² on [0, 1] (0 outside), s = (x − p0)·t/L, t = V_b/\|V_b\|, at x_c (the smooth lid; translating bodies only). The host keeps 1/(L\|V_b\|) and −(p0·t)/L in the w of body rows 0 and 2 |
 
 The particle generation of the general geometry's lattice fill has switches of its own that change **no** shader and
@@ -473,6 +474,23 @@ local** for layered + structured walls (`LOCAL_WALL_VOLUME_DEFAULT[2]`; the 44 c
 `wall_volume: uniform`), 3-D stays uniform (shelved: with area samples of dx / 32 the cube is still worse);
 `lattice_fill.wall_volume_samples` goes to 32, from 16 on with sigma interpolated from exact nodes of dx / 8 in a thread
 pool (`wall_layers_v7.slab_sample_counts_interpolated`).
+
+Phase 2, round 9 (`claude/general_geometry_phase2_report.md` 第九轮 and 第二期小结: triangle meshes, round 4). **`crossing:
+unified` is the default of a mesh.** The pair path of the `*_mesh_planes` modules changed in two places, still without a
+branch on data (15 OpSelect): **identity bit 4 = plane 2's feature edge pokes into the fluid** (fluid angle > 180
+degrees): s = max(s_1, s_2) with a plane that does not act counting 0 (elsewhere min, a plane that does not act counting
+2); and **plane 1 acts iff a_1 + eps > 0** (the corrected distance; eps is no longer bounded below by -a_1, and the
+spans of phi and d use a_1 + eps). The planes themselves come from the host with **smooth normals** (`wall_planes_v7.
+corner_normals`: a face's normal = its interpolated corner normals), the plane through the vertex for a wall nearest to
+a vertex of three faces, and the second plane out to sqrt(2) h at an edge that pokes into the fluid. **Spec const 165**
+(`force_lean.comp`): `wall_shift_volume relative`; `fluid_relax_wall_volume_relative` is the fluid relaxation's module
+for it (macro `FLUID_RELAX_WALL_VOLUME_RELATIVE`, spec const 18 of `fluid_relax.comp`; the walls are packed with -V_j).
+28 modules changed (12 `*_mesh_planes`, force's 8 `*_wall_volume` and 8 `*_mesh_normal`), 1 new, the other 132
+byte-identical. Results: per-pair coefficient error on the R1/h = 10 annulus with exact sigma_i 0.63 % -> 0.20 % (95 %
+quantile); pairs off by > 10 % next to an edge that pokes into the fluid 0.77 % -> 0; BUT the two run-level lines still
+fail with test meshes whose vertices lie ON the circle / sphere (Taylor-Couette v_theta 1.24x, the sphere's energy
+-0.13 %): an inscribed mesh is smaller than the surface by ~L^2 / 8R, and meshes of the same edge that enclose the same
+area / volume pass (0.91x; +0.005 %).
 
 Free: none in 116-130. `_test_seam_layout.py` (`check_packed_shader_layout`) fails when one id names two constants.
 

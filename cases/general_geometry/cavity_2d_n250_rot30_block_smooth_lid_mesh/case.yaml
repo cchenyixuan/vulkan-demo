@@ -1,6 +1,6 @@
 schema_version: 2
 
-# PHASE 2 ROUND 9 (claude/general_geometry_phase2_report.md, 第九轮), 3.2: the turned 250^2 cavity (smooth lid) with a square solid block (side 0.2 = 10 h, turned with the cavity) at its centre. Crossing unified (the default).
+# PHASE 2 ROUND 9 (claude/general_geometry_phase2_report.md, 第九轮), 3.2: the turned 250^2 cavity (smooth lid) with a square solid block (side 0.204 = 51 dx, turned with the cavity) at its centre. Crossing unified (the default).
 # PHASE 2 ROUND 7 (claude/general_geometry_phase2_report.md, 第七轮): written out from the old default: geometry.mesh.crossing samples (round 7's default, normals, leaves this case as it was).
 # PHASE 2 ROUND 6 (claude/general_geometry_phase2_report.md, 第六轮): B1: the turned 250^2 cavity (smooth lid) from a polyline alone (mesh.use region).
 # PHASE 2 ROUND 4 (claude/general_geometry_phase2_report.md, 第四轮): cavity_2d_n250_rot30_walls_smooth_lid with the layered walls (round corners) laid out by layer_seeding structured (equal spacing piece by piece, no
