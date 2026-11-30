@@ -174,6 +174,14 @@ MESH_VARIANTS = (
       for items in ((), ("zero_z",)) for factored in (False, True) for lanes in (False, True)),
 )
 
+# General geometry phase 2, round 7 (shaders/wall_boundary.glsl, the WALL_CROSSING_MESH_NORMAL section): the builds
+# whose pair geometry takes the crossing from the two ends' distances and normals (<module>_mesh_normal: the mesh
+# builds' macro and WALL_CROSSING_MESH_NORMAL; spec const 162 the formula, 163 the texel, 164 the shift's volume). The
+# <module>_mesh builds keep their bytes.
+MESH_NORMAL_SUFFIX = "_mesh_normal"
+MESH_NORMAL_VARIANTS = tuple((name[:-len(MESH_SUFFIX)] + MESH_NORMAL_SUFFIX, source, (*macros, "WALL_CROSSING_MESH_NORMAL"))
+                             for name, source, macros in MESH_VARIANTS)
+
 # General geometry phase 2 round 6, the wall-volume experiment (numerics.wall_crossing.wall_shift_volume wall): force's
 # builds whose wall segment takes the wall record's volume in the particle shifting (macro
 # WALL_CROSSING_WALL_VOLUME_SHIFT; without it the source compiles to the same bytes as before)
@@ -223,6 +231,8 @@ SHADER_VARIANTS = (
     # relaxation's shift with every neighbour's own volume (fluid_relax_v7.WALL_VOLUME_SHADER)
     *WALL_VOLUME_VARIANTS,
     ("fluid_relax_wall_volume", "fluid_relax.comp", ("FLUID_RELAX_WALL_VOLUME_SHIFT",)),
+    # general geometry phase 2 round 7: the crossing from distances and normals (MESH_NORMAL_VARIANTS above)
+    *MESH_NORMAL_VARIANTS,
 )
 
 

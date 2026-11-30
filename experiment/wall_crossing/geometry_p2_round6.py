@@ -80,7 +80,7 @@ class MeshKernel:
     the results at 31; spec consts 30 (dimension), 121 (the distance floor), 143 = 2, 154 (the levels), 155-161 (the
     texture's place and dx). The module is compiled here (glslc, the solver's flags)."""
 
-    def __init__(self, device: int):
+    def __init__(self, device: int, shader: str = "_test_wall_mesh.comp"):
         os.environ.setdefault("VK_LOADER_LAYERS_DISABLE", "VK_LAYER_KHRONOS_validation")
         from experiment.v7 import compile_shaders_v7
         from experiment.v7.utils.vulkan_context_v7 import VulkanContextV7
@@ -89,7 +89,7 @@ class MeshKernel:
         self.temporary = tempfile.TemporaryDirectory()
         self.spirv_path = pathlib.Path(self.temporary.name) / "test_wall_mesh.spv"
         result = subprocess.run([compile_shaders_v7.GLSLC, "--target-env=vulkan1.2", "-O", "-I", str(shader_directory),
-                                 str(shader_directory / "_test_wall_mesh.comp"), "-o", str(self.spirv_path)],
+                                 str(shader_directory / shader), "-o", str(self.spirv_path)],
                                 capture_output=True, text=True)
         if result.returncode != 0:
             raise RuntimeError(f"glslc: {result.stderr}")
@@ -184,15 +184,18 @@ class MeshKernel:
             borderColor=vk.VK_BORDER_COLOR_FLOAT_TRANSPARENT_BLACK, unnormalizedCoordinates=vk.VK_FALSE), None)
         return image, memory, view, sampler
 
-    def run(self, grid, pairs: np.ndarray, dimension: int, floor: float, refine: int) -> np.ndarray:
-        """pairs (N, 2, 4) float32 -> results (N, 2, 4) float32 (see the shader's header)."""
+    def run(self, grid, pairs: np.ndarray, dimension: int, floor: float, refine: int, extra_entries: tuple = (),
+            result_rows: int = 2) -> np.ndarray:
+        """pairs (N, 2, 4) float32 -> results (N, 2, 4) float32 (see the shader's header). Round 7's shader
+        (_test_wall_mesh_normal.comp): pairs (N, 3, 4), result_rows 3, extra_entries the spec constants 162-164 as
+        (id, packed bytes)."""
         vk = self.vk
         device = self.context.device
         count = pairs.shape[0]
         image, image_memory, view, sampler = self._image(grid)
         inputs = self._buffer(pairs.nbytes, vk.VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
                               np.ascontiguousarray(pairs, dtype=np.float32).tobytes())
-        result_size = count * 2 * 16
+        result_size = count * result_rows * 16
         outputs = self._buffer(result_size, vk.VK_BUFFER_USAGE_STORAGE_BUFFER_BIT)
         bindings = [vk.VkDescriptorSetLayoutBinding(binding=15,
                                                     descriptorType=vk.VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
@@ -213,6 +216,7 @@ class MeshKernel:
         entries += [(155 + axis, struct.pack("<f", float(origin[axis]))) for axis in range(3)]
         entries += [(158 + axis, struct.pack("<f", float(scale[axis]))) for axis in range(3)]
         entries += [(161, struct.pack("<f", float(grid.layer_spacing)))]
+        entries += list(extra_entries)
         blob = b"".join(value for _, value in entries)
         map_entries = [vk.VkSpecializationMapEntry(constantID=constant, offset=4 * index, size=4)
                        for index, (constant, _) in enumerate(entries)]
@@ -248,7 +252,8 @@ class MeshKernel:
         vk.vkEndCommandBuffer(command)
         self.context.submit_and_wait(command)
         mapped = vk.vkMapMemory(device, outputs[1], 0, result_size, 0)
-        results = np.frombuffer(mapped, dtype=np.float32, count=count * 8).copy().reshape(count, 2, 4)
+        results = np.frombuffer(mapped, dtype=np.float32, count=count * 4 * result_rows).copy().reshape(
+            count, result_rows, 4)
         vk.vkUnmapMemory(device, outputs[1])
         vk.vkFreeCommandBuffers(device, self.context.command_pool, 1, [command])
         vk.vkDestroyDescriptorPool(device, pool, None)

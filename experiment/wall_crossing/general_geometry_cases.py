@@ -363,6 +363,8 @@ def main() -> int:
     write_phase2_round5(force)
     write_phase2_round5_old_values(force)
     write_phase2_round6(force)
+    write_phase2_round7_old_values(force)
+    write_phase2_round7(force)
     return 0
 
 
@@ -1698,8 +1700,13 @@ def couette_2d_case(ratio: int) -> str:
     return f"taylor_couette_2d_r{ratio}_layered_structured_cfl0p075"
 
 
-def _mesh_block(files: list, use: str, refine: str | None = None, texture_spacing: float | None = None) -> str:
+def _mesh_block(files: list, use: str, refine: str | None = None, texture_spacing: float | None = None,
+                crossing: str | None = "samples") -> str:
+    """crossing (phase 2 round 7): round 6's cases carry `crossing: samples` (the value they ran with, written out
+    when round 7 made normals the default); None leaves the key out (the default)."""
     lines = ["      mesh:", "        files:"] + [f"          - {entry}" for entry in files]
+    if crossing is not None:
+        lines.append(f"        crossing: {crossing}")
     if use != "region":
         lines.append(f"        use: {use}")
     if refine is not None:
@@ -1710,7 +1717,8 @@ def _mesh_block(files: list, use: str, refine: str | None = None, texture_spacin
 
 
 def mesh_case(source: str, name: str, files: list, writers: dict, comment: str, force: bool, use: str,
-              refine: str | None = None, texture_spacing: float | None = None, replacements: tuple = ()) -> None:
+              refine: str | None = None, texture_spacing: float | None = None, replacements: tuple = (),
+              crossing: str | None = "samples", label: str | None = None) -> None:
     """cases/general_geometry/<name>: <source> with a geometry.mesh block. use texture: the block goes before the
     primitives (which stay); use region: it replaces them. writers: file name -> a function returning (vertices,
     elements, groups) for mesh_shapes.write_obj. The material library is pointed at the source's."""
@@ -1721,14 +1729,14 @@ def mesh_case(source: str, name: str, files: list, writers: dict, comment: str, 
         text = without_round9((CASE_ROOT / source / "case.yaml").read_text(encoding="utf-8"))
         start = text.index("      primitives:\n")
         end = text.index("      bodies:\n")
-        block = _mesh_block(files, use, refine, texture_spacing)
+        block = _mesh_block(files, use, refine, texture_spacing, crossing)
         text = text[:start] + block + (text[start:end] if use == "texture" else "") + text[end:]
         for old, new in replacements:
             if text.count(old) != 1:
                 raise ValueError(f"{source}: expected one {old!r}")
             text = text.replace(old, new)
         text = text.replace("material_library: materials.yaml", f"material_library: ../{source}/materials.yaml")
-        text = text.replace("schema_version: 2\n\n", f"schema_version: 2\n\n# {ROUND6_LABEL}: {comment}\n", 1)
+        text = text.replace("schema_version: 2\n\n", f"schema_version: 2\n\n# {label or ROUND6_LABEL}: {comment}\n", 1)
         directory.mkdir(parents=True, exist_ok=True)
         (directory / "case.yaml").write_text(text, encoding="utf-8", newline="\n")
         print(f"[general_geometry_cases] wrote {(directory / 'case.yaml').relative_to(REPOSITORY_ROOT)}")
@@ -1759,7 +1767,7 @@ def torus_text() -> str:
     text = without_round9((CASE_ROOT / "hydrostatic_3d_sphere" / "case.yaml").read_text(encoding="utf-8"))
     start = text.index("      primitives:\n")
     end = text.index("      bodies:\n")
-    text = text[:start] + _mesh_block(["{file: torus.obj}"], "region") + text[end:]
+    text = text[:start] + _mesh_block(["{file: torus.obj}"], "region") + text[end:]      # crossing: samples (round 6)
     lines = [line for line in text.split("\n") if not any(line.startswith(f"        {key}: ") for key in FILL_KEYS)]
     extent = [index for index, line in enumerate(lines) if line.startswith("        extent: ")]
     if len(extent) != 1:
@@ -1880,6 +1888,153 @@ def write_phase2_round6_meshes(force: bool) -> None:
         mesh_shapes.write_obj(directory / "torus.obj", vertices, elements, groups, 3)
         print(f"[general_geometry_cases] wrote {(directory / 'torus.obj').relative_to(REPOSITORY_ROOT)} "
               f"({len(elements):,} elements)")
+
+
+# ------------------------------------------------------------------------------------------------ phase 2, round 7
+ROUND7_LABEL = "PHASE 2 ROUND 7 (claude/general_geometry_phase2_report.md, 第七轮)"
+ROUND7_CROSSING_COMMENT = (f"# {ROUND7_LABEL}: written out from the old default: geometry.mesh.crossing samples (round "
+                           "7's default, normals, leaves this case as it was).\n")
+ROTOR_2D = "rotating_cylinder_2d_box_layered_structured"
+ROTOR_3D = "rotating_sphere_3d_box_layered_poisson_per_layer"
+ROTOR_2D_RADIUS, ROTOR_2D_REYNOLDS = 0.2, 50.0
+ROTOR_3D_RADIUS, ROTOR_3D_HALF_WIDTH, ROTOR_3D_VISCOSITY = 0.48, 0.81, 0.01
+
+
+def write_phase2_round7_old_values(force: bool) -> None:
+    """Round 7 makes geometry.mesh.crossing normals the default: every case with a mesh that does not write the key
+    (round 6's) gets `crossing: samples`, the value it ran with (its walls' flags and its modules stay)."""
+    for path in sorted(CASE_ROOT.glob("*/case.yaml")):
+        text = path.read_text(encoding="utf-8")
+        if "      mesh:\n" not in text or "        crossing: " in text:
+            continue
+        lines = text.split("\n")
+        start = lines.index("      mesh:")
+        if lines[start + 1] != "        files:":
+            raise ValueError(f"{path}: expected the mesh's files list first")
+        last = start + 1
+        while lines[last + 1].startswith("          - "):
+            last += 1
+        lines.insert(last + 1, "        crossing: samples")
+        text = "\n".join(lines).replace("schema_version: 2\n\n", "schema_version: 2\n\n" + ROUND7_CROSSING_COMMENT, 1)
+        path.write_text(text, encoding="utf-8", newline="\n")
+        print(f"[general_geometry_cases] crossing samples written into {path.relative_to(REPOSITORY_ROOT)}")
+
+
+def _with_fill_keys(text: str, keys: dict) -> str:
+    """The lattice_fill keys of FILL_KEYS written after the extent line."""
+    lines = text.split("\n")
+    extent = [index for index, line in enumerate(lines) if line.startswith("        extent: ")]
+    if len(extent) != 1:
+        raise ValueError("expected one extent line in lattice_fill")
+    lines[extent[0] + 1:extent[0] + 1] = [f"        {key}: {keys[key]}" for key in FILL_KEYS if key in keys]
+    return "\n".join(lines)
+
+
+def rotor_materials(viscosity: float, what: str) -> str:
+    return (f"# {what}\nrotor_fluid:\n  kind: fluid\n  rest_density: 1000.0\n  viscosity: {viscosity:g}\n\n"
+            f"rotor_wall:\n  kind: boundary\n  rest_density: 1000.0\n  viscosity: {viscosity:g}\n")
+
+
+def write_phase2_round7(force: bool) -> None:
+    from experiment.wall_crossing import mesh_shapes
+    # --- A4: a turning circle in a 2-D box at rest (no edge carries a velocity jump); the box and the circle of
+    # hydrostatic_2d_box_cylinder (250^2, R = 0.2 = 10 h), no gravity, the surface speed 1, Re = U R / nu = 50
+    viscosity_2d = 1.0 * ROTOR_2D_RADIUS / ROTOR_2D_REYNOLDS
+    primitives_2d = box_primitives(HALF_WIDTH_2D, 2, np.eye(3), lid_body=0) + [
+        {"type": "circle", "name": "cylinder", "centre": (0.0, 0.0), "radius": ROTOR_2D_RADIUS, "fluid": "outside",
+         "body": 1}]
+    bodies_2d = [{"name": "fixed"}, {"name": "cylinder", "angular_velocity": (0.0, 0.0, 1.0 / ROTOR_2D_RADIUS),
+                                     "centre": (0.0, 0.0)}]
+    text = case_text(
+        f"{ROUND7_LABEL}, A4: a circle of radius {ROTOR_2D_RADIUS:g} (= 10 h) turning at the centre of the 250^2 box\n"
+        f"[-{HALF_WIDTH_2D:g}, {HALF_WIDTH_2D:g}]^2 at rest (four half-spaces): surface speed 1, nu = {viscosity_2d:g} "
+        f"(Re = U R / nu = {ROTOR_2D_REYNOLDS:g}),\nno gravity, dx 0.004, h = 0.02, c0 = 20, volume constraint on. No "
+        "edge of the box carries a velocity jump.\nRule 7's walls written out (layered, round, structured; the uniform "
+        "wall volume), flush, relaxed.",
+        2, 0.02, 0.002, 20.0, (0, 0, 0),
+        geometry_text(primitives_2d, bodies_2d, 2,
+                      lattice={"fluid_material": "rotor_fluid", "wall_material": "rotor_wall",
+                               "lower": (-0.75, -0.75), "upper": (0.75, 0.75)}),
+        "materials.yaml")
+    write(ROTOR_2D, _with_fill_keys(text, STRUCTURED_KEYS), force, extra_files={"materials.yaml": rotor_materials(
+        viscosity_2d, f"the turning circle in a box: nu = U R / Re = {viscosity_2d:g} (U = 1, R = {ROTOR_2D_RADIUS:g}, "
+                      f"Re = {ROTOR_2D_REYNOLDS:g})")})
+
+    def rotor_polylines():
+        a = HALF_WIDTH_2D
+        box_vertices, box_elements, box_groups = mesh_shapes.polygon_2d([[-a, -a], [a, -a], [a, a], [-a, a]])
+        vertices, elements, groups = mesh_shapes.circle_2d(ROTOR_2D_RADIUS, 0.004, "outside", group="cylinder")
+        return (np.concatenate([box_vertices, vertices]),
+                np.concatenate([box_elements, elements + len(box_vertices)]), box_groups + groups)
+
+    # --- A5: a turning sphere in a 3-D cube at rest. dx = 1 / 50 and h = 4 dx as the N = 50 cube; R / h = 6 needs a
+    # cube larger than 50 dx (the sphere's diameter is 48 dx): the side is 80 dx (the gap to the faces 16 dx = 4 h)
+    axis = np.array([1.0, 1.0, 1.0]) / math.sqrt(3.0)
+    turn_3d = rotation(30.0, axis)
+    numerics_3d = NUMERICS_2D.replace("  defrag_cadence: 1000\n", "  defrag_cadence: 1000\n  defrag_order: prefix\n")
+    primitives_3d = box_primitives(ROTOR_3D_HALF_WIDTH, 3, turn_3d, lid_body=0) + [
+        {"type": "sphere", "name": "sphere", "centre": (0.0, 0.0, 0.0), "radius": ROTOR_3D_RADIUS, "fluid": "outside",
+         "body": 1}]
+    bodies_3d = [{"name": "fixed"}, {"name": "sphere", "angular_velocity": (0.0, 0.0, 1.0 / ROTOR_3D_RADIUS),
+                                     "centre": (0.0, 0.0, 0.0)}]
+    text = case_text(
+        f"{ROUND7_LABEL}, A5: a sphere of radius {ROTOR_3D_RADIUS:g} (= 6 h) turning about z at the centre of the cube\n"
+        f"[-{ROTOR_3D_HALF_WIDTH:g}, {ROTOR_3D_HALF_WIDTH:g}]^3 at rest, the cube turned 30 degrees about (1, 1, 1) / "
+        f"sqrt(3) (six half-spaces):\nequator speed 1, nu = {ROTOR_3D_VISCOSITY:g} (Re = U R / nu = "
+        f"{1.0 * ROTOR_3D_RADIUS / ROTOR_3D_VISCOSITY:g}), no gravity, dx 0.02, h = 0.08 = 4 dx, c0 = 20, volume\n"
+        "constraint on. The brief's N = 50 and R / h = 6 do not go together (50 dx = 12.5 h, the sphere's diameter is "
+        "12 h): the spacing\nis the N = 50 cube's, the side 80 dx. Rule 6's walls written out (layered, round, poisson, "
+        "per layer), flush, relaxed.",
+        3, 0.08, 0.01, 20.0, (0, 0, 0),
+        geometry_text(primitives_3d, bodies_3d, 3,
+                      lattice={"fluid_material": "rotor_fluid", "wall_material": "rotor_wall",
+                               "lower": (-1.4, -1.4, -1.4), "upper": (1.4, 1.4, 1.4)}),
+        "materials.yaml", max_per_voxel=128, max_incoming=32, numerics=numerics_3d)
+    write(ROTOR_3D, _with_fill_keys(text, PER_LAYER_KEYS), force, extra_files={"materials.yaml": rotor_materials(
+        ROTOR_3D_VISCOSITY, f"the turning sphere in a cube: nu = {ROTOR_3D_VISCOSITY:g} (U = 1 at the equator, R = "
+                            f"{ROTOR_3D_RADIUS:g}: Re = {1.0 * ROTOR_3D_RADIUS / ROTOR_3D_VISCOSITY:g})")})
+
+    def rotor_mesh():
+        a = ROTOR_3D_HALF_WIDTH
+        box_vertices, box_elements, box_groups = mesh_shapes.box_3d((-a,) * 3, (a,) * 3, rotation=turn_3d)
+        vertices, elements, _ = mesh_shapes.sphere_3d(ROTOR_3D_RADIUS, 0.02)
+        # the solid sphere's own outward normals point into the fluid: reverse every triangle
+        return (np.concatenate([box_vertices, vertices]),
+                np.concatenate([box_elements, elements[:, ::-1] + len(box_vertices)]),
+                box_groups + ["sphere"] * len(elements))
+
+    # --- the A layer and the cost table: the analytic cases' particles, the texture's pair geometry, crossing normals
+    def cavity_polyline():
+        return mesh_shapes.rotated_square_2d(1.004, 30.0)
+
+    def annulus(ratio: int):
+        return lambda: mesh_shapes.annulus_2d(0.5, 1.0, 0.5 / ratio / 5.0)
+
+    def cube(source: str):
+        half = _cube_half_width(source)
+        return lambda: mesh_shapes.box_3d((-half,) * 3, (half,) * 3, rotation=_cube_rotation(), groups={"y+": "lid"})
+
+    lid = "{file: walls.obj, groups: {lid: 1}}"
+    inner = "{file: walls.obj, groups: {inner: 1}}"
+    what = ("the pair geometry from the texture of the same geometry as a mesh (mesh.use texture), crossing normals: "
+            "from the two ends' distances and normals, no sample per pair")
+    sources = [(ROUND6_CAVITY_2D, "A1", lid, cavity_polyline)]
+    sources += [(couette_2d_case(ratio), "A2", inner, annulus(ratio)) for ratio in ROUND6_COUETTE_RATIOS]
+    sources += [(ROUND6_CUBE_N50, "A3", lid, cube(ROUND6_CUBE_N50)),
+                (ROTOR_2D, "A4", "{file: walls.obj, groups: {cylinder: 1}}", rotor_polylines),
+                (ROTOR_3D, "A5", "{file: walls.obj, groups: {sphere: 1}}", rotor_mesh),
+                (ROUND6_SPHERE, "the device check", "{file: walls.obj}", lambda: mesh_shapes.sphere_3d(0.5, 0.02)),
+                (ROUND6_CUBE_N100, "cost", lid, cube(ROUND6_CUBE_N100)),
+                (ROUND6_COUETTE_3D, "cost", inner, lambda: mesh_shapes.annular_cylinder_3d(0.5, 1.0, -0.15, 0.15, 0.02))]
+    for source, layer, files, writer in sources:
+        mesh_case(source, f"{source}_sdf_normals", [files], {"walls.obj": writer},
+                  f"{layer}: {source} with {what}.", force, "texture", crossing="normals", label=ROUND7_LABEL)
+    # the cost table's C0 of the rotor cases is not needed; the cube's one-formula copies (added, DIAGNOSTIC): what
+    # the cubic alone and the planes alone do on the N = 50 cube
+    for crossing in ("hermite", "planes"):
+        mesh_case(ROUND6_CUBE_N50, f"{ROUND6_CUBE_N50}_sdf_{crossing}", [lid], {"walls.obj": cube(ROUND6_CUBE_N50)},
+                  f"A3 (added, DIAGNOSTIC): {ROUND6_CUBE_N50} with the texture's pair geometry, crossing {crossing} "
+                  "(one formula for every pair).", force, "texture", crossing=crossing, label=ROUND7_LABEL)
 
 
 if __name__ == "__main__":

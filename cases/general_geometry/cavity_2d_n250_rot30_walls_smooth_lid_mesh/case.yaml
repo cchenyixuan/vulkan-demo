@@ -1,5 +1,6 @@
 schema_version: 2
 
+# PHASE 2 ROUND 7 (claude/general_geometry_phase2_report.md, 第七轮): written out from the old default: geometry.mesh.crossing samples (round 7's default, normals, leaves this case as it was).
 # PHASE 2 ROUND 6 (claude/general_geometry_phase2_report.md, 第六轮): B1: the turned 250^2 cavity (smooth lid) from a polyline alone (mesh.use region).
 # PHASE 2 ROUND 4 (claude/general_geometry_phase2_report.md, 第四轮): cavity_2d_n250_rot30_walls_smooth_lid with the layered walls (round corners) laid out by layer_seeding structured (equal spacing piece by piece, no
 # seeding, no relaxation), flush and the fluid relaxation.
@@ -48,6 +49,7 @@ numerics:
       mesh:
         files:
           - {file: walls.obj, groups: {lid: 1}}
+        crossing: samples
       bodies:
         - {name: fixed, velocity: [0.0, 0.0]}
         - {name: lid, velocity: [0.86602540378443871, 0.49999999999999994], velocity_profile: {kind: quartic, start: [-0.68574475269978818, 0.18374475269978827], length: 1.004}}

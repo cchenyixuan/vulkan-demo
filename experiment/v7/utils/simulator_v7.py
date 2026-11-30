@@ -211,6 +211,9 @@ _SHIFT_CORRECTION_SUFFIX = "_shift_correction"
 # general geometry phase 2 round 6 (triangle meshes): the WALL_CROSSING_MESH builds (compile_shaders_v7
 # MESH_VARIANTS), the modules of a crossing slab whose wall source carries a signed-distance grid
 _MESH_SUFFIX = "_mesh"
+# phase 2 round 7: the WALL_CROSSING_MESH_NORMAL builds (compile_shaders_v7.MESH_NORMAL_VARIANTS), the crossing from
+# the two ends' distances and normals (geometry.mesh.crossing normals | hermite | planes; samples keeps _mesh)
+_MESH_NORMAL_SUFFIX = "_mesh_normal"
 # phase 2 round 6, the wall-volume experiment: numerics.wall_crossing.wall_shift_volume wall runs force's *_wall_volume
 # builds (compile_shaders_v7.WALL_VOLUME_VARIANTS; the fused pass has no particle shifting and keeps its module)
 _WALL_VOLUME_SUFFIX = "_wall_volume"
@@ -2500,7 +2503,9 @@ class SphSimulatorV7:
             borderColor=VK_BORDER_COLOR_FLOAT_TRANSPARENT_BLACK, unnormalizedCoordinates=VK_FALSE), None)
         print(f"[SimV7] signed-distance texture: {width} x {height} x {depth} texels of {sdf.spacing:g} (R32_SFLOAT, "
               f"{len(payload) / 2 ** 20:.2f} MiB; device memory {requirements.size / 2 ** 20:.2f} MiB), linear filter, "
-              f"refine {SIGNED_DISTANCE_REFINE_NAMES[int(sdf.refine)]}", flush=True)
+              + (f"refine {SIGNED_DISTANCE_REFINE_NAMES[int(sdf.refine)]}"
+                 if getattr(sdf, "crossing", "samples") == "samples"
+                 else f"crossing {sdf.crossing} (n_i: central differences, 2 samples per axis)"), flush=True)
         return {"image": image, "memory": memory, "view": view, "sampler": sampler, "bytes": int(requirements.size),
                 "texels": (width, height, depth)}
 
@@ -2667,6 +2672,15 @@ class SphSimulatorV7:
                                               (157, 'f', float(origin[2])), (158, 'f', float(scale[0])),
                                               (159, 'f', float(scale[1])), (160, 'f', float(scale[2])),
                                               (161, 'f', float(sdf.layer_spacing))]
+                    crossing = getattr(sdf, "crossing", "samples")
+                    if crossing != "samples":
+                        # phase 2 round 7 (the WALL_CROSSING_MESH_NORMAL builds): 162 the formula (0 hermite, 1 planes,
+                        # 2 planes at flagged walls and hermite elsewhere), 163 the texel (the step of n_i's central
+                        # differences), 164 = 1 the particle shifting takes the wall record's volume
+                        from experiment.v7.utils.wall_mesh_v7 import CROSSING_FORMULAS
+                        wall_crossing_entries += [
+                            (162, 'I', int(CROSSING_FORMULAS[crossing])), (163, 'f', float(sdf.spacing)),
+                            (164, 'I', 1 if getattr(settings, "wall_shift_volume", "fluid") == "wall" else 0)]
                 # round 2 section 6: 146 the primitive kinds present, 147 the most primitives of a wall record
                 if _WALL_CROSSING_PRUNE and sdf is None:
                     kinds, per_wall = self._wall_crossing_geometry_usage()
@@ -2892,11 +2906,15 @@ class SphSimulatorV7:
         settings = getattr(self.case.numerics, "wall_crossing", None)
         if not self._wall_crossing or getattr(settings, "wall_shift_volume", "fluid") != "wall":
             return ""
+        sdf = self._wall_crossing_sdf
+        if sdf is not None and getattr(sdf, "crossing", "samples") != "samples":
+            return ""        # round 7: the *_mesh_normal builds take the switch as spec const 164
         unsupported = [item for item in self._wall_crossing_items() if item != "zero_z"]
         if (_WALL_CROSSING_OLD_BUILD or _DISPATCH_TIMELINE or unsupported or self._shift_correction_mode
                 or _WALL_CROSSING_DIFFUSION_SUMMED or _WALL_CROSSING_REVERTED or self._wall_crossing_sdf is not None):
             raise ValueError("numerics.wall_crossing.wall_shift_volume wall: no WALL_CROSSING_WALL_VOLUME_SHIFT build "
-                             "for the debug / diagnostic builds, numerics.shift_correction, a mesh geometry or the "
+                             "for the debug / diagnostic builds, numerics.shift_correction, a mesh geometry with "
+                             "crossing samples or the "
                              f"items {unsupported} (compile_shaders_v7.WALL_VOLUME_VARIANTS)")
         return _WALL_VOLUME_SUFFIX
 
@@ -2911,6 +2929,8 @@ class SphSimulatorV7:
             raise ValueError("a mesh geometry (signed-distance texture): no WALL_CROSSING_MESH build for the debug / "
                              "diagnostic builds, numerics.shift_correction or the items "
                              f"{unsupported} (compile_shaders_v7.MESH_VARIANTS)")
+        if getattr(self._wall_crossing_sdf, "crossing", "samples") != "samples":
+            return _MESH_NORMAL_SUFFIX
         return _MESH_SUFFIX
 
     def _check_shift_correction_builds(self) -> None:

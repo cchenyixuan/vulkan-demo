@@ -1,5 +1,6 @@
 schema_version: 2
 
+# PHASE 2 ROUND 7 (claude/general_geometry_phase2_report.md, 第七轮): written out from the old default: geometry.mesh.crossing samples (round 7's default, normals, leaves this case as it was).
 # PHASE 2 ROUND 6 (claude/general_geometry_phase2_report.md, 第六轮): G2: hydrostatic_3d_sphere_layered_poisson_per_layer with the pair geometry from the texture of the sphere as a mesh (edges <= dx; mesh.use texture), level 3 on the flagged walls' pairs (refine flagged, the default).
 # PHASE 2 ROUND 6 (claude/general_geometry_phase2_report.md, 第六轮): hydrostatic_3d_sphere with the layered walls (round corners, poisson, per layer), flush and the fluid relaxation (G2's pairs).
 # GENERAL GEOMETRY round 6 (claude/general_geometry_report.md 第六轮, 3.1): a sphere of radius 0.5 at the origin
@@ -45,6 +46,7 @@ numerics:
       mesh:
         files:
           - {file: walls.obj}
+        crossing: samples
         use: texture
         refine: flagged
       primitives:

@@ -1,5 +1,6 @@
 schema_version: 2
 
+# PHASE 2 ROUND 7 (claude/general_geometry_phase2_report.md, 第七轮): written out from the old default: geometry.mesh.crossing samples (round 7's default, normals, leaves this case as it was).
 # PHASE 2 ROUND 6 (claude/general_geometry_phase2_report.md, 第六轮): cost: cavity3d_n100_rot30_walls_layered_poisson with the pair geometry from the texture (mesh.use texture), level 3 for every pair (refine all, DIAGNOSTIC: the cost's upper bound).
 # PHASE 2 ROUND 4 (claude/general_geometry_phase2_report.md, 第四轮): written out from the old defaults: layer_relaxation joint;
 # (the round-4 defaults leave this case as it was).
@@ -48,6 +49,7 @@ numerics:
       mesh:
         files:
           - {file: walls.obj, groups: {lid: 1}}
+        crossing: samples
         use: texture
         refine: all
       primitives:

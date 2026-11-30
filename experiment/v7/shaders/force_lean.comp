@@ -518,7 +518,12 @@ void process_particle(uint self_particle_id) {
         // phase 2, round 6 (triangle meshes): sigma_i, one sample per near-wall particle and pass (level 1 of
         // wall_boundary.glsl's mesh pair geometry)
         if (WALL_CROSSING_MESH_GEOMETRY) {
+#ifdef WALL_CROSSING_MESH_NORMAL
+            // round 7: sigma_i and n_i (central differences one texel either way)
+            wall_crossing_sample_fluid_sigma_and_normal(self_position);
+#else
             wall_crossing_fluid_sigma = wall_crossing_signed_distance_sample(self_position);
+#endif
         }
 #endif
         vec4 fluid_inverse_diagonal_and_xy = wall_crossing_fluid_inverse[self_particle_id * 2u];
@@ -640,6 +645,9 @@ void process_particle(uint self_particle_id) {
                         // before, and compile to the same bytes)
 #ifdef WALL_CROSSING_WALL_VOLUME_SHIFT
 #define WALL_SHIFT_VOLUME neighbor_volume
+#elif defined(WALL_CROSSING_MESH_NORMAL)
+// round 7: the *_mesh_normal builds pick the volume by spec const 164 (no *_wall_volume copies of them)
+#define WALL_SHIFT_VOLUME (WALL_CROSSING_MESH_WALL_SHIFT_VOLUME ? neighbor_volume : volume_ij_uniform)
 #else
 #define WALL_SHIFT_VOLUME volume_ij_uniform
 #endif

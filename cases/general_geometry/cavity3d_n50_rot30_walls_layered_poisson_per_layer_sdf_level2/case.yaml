@@ -1,5 +1,6 @@
 schema_version: 2
 
+# PHASE 2 ROUND 7 (claude/general_geometry_phase2_report.md, 第七轮): written out from the old default: geometry.mesh.crossing samples (round 7's default, normals, leaves this case as it was).
 # PHASE 2 ROUND 6 (claude/general_geometry_phase2_report.md, 第六轮): A3: cavity3d_n50_rot30_walls_layered_poisson_per_layer with the pair geometry from the texture of the same cube as 12 triangles (mesh.use texture), level 2 for every pair (refine none).
 # PHASE 2 ROUND 4 (claude/general_geometry_phase2_report.md, 第四轮): cavity3d_n50_rot30_walls with the layered walls (round corners) seeded by layer_seeding poisson and relaxed layer by layer
 # (layer_relaxation per_layer), flush and the fluid relaxation.
@@ -46,6 +47,7 @@ numerics:
       mesh:
         files:
           - {file: walls.obj, groups: {lid: 1}}
+        crossing: samples
         use: texture
         refine: none
       primitives:

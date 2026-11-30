@@ -1,0 +1,10 @@
+# the turning sphere in a cube: nu = 0.01 (U = 1 at the equator, R = 0.48: Re = 48)
+rotor_fluid:
+  kind: fluid
+  rest_density: 1000.0
+  viscosity: 0.01
+
+rotor_wall:
+  kind: boundary
+  rest_density: 1000.0
+  viscosity: 0.01

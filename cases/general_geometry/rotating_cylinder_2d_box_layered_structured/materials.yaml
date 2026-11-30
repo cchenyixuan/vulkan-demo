@@ -1,0 +1,10 @@
+# the turning circle in a box: nu = U R / Re = 0.004 (U = 1, R = 0.2, Re = 50)
+rotor_fluid:
+  kind: fluid
+  rest_density: 1000.0
+  viscosity: 0.004
+
+rotor_wall:
+  kind: boundary
+  rest_density: 1000.0
+  viscosity: 0.004

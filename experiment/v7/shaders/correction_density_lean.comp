@@ -731,7 +731,12 @@ void process_particle(uint self_particle_id) {
     // phase 2, round 6 (triangle meshes): sigma_i, one sample per near-wall particle and pass (level 1 of
     // wall_boundary.glsl's mesh pair geometry; the wall pairs of both wall loops below read it)
     if (WALL_CROSSING_MESH_GEOMETRY && WALL_CROSSING_WALL_SEGMENT_COMPILED && self_near_wall) {
+#ifdef WALL_CROSSING_MESH_NORMAL
+        // round 7: sigma_i and n_i (central differences one texel either way)
+        wall_crossing_sample_fluid_sigma_and_normal(self_position);
+#else
         wall_crossing_fluid_sigma = wall_crossing_signed_distance_sample(self_position);
+#endif
     }
 #endif
     if (WALL_CROSSING_WALL_SEGMENT_COMPILED && self_near_wall) {

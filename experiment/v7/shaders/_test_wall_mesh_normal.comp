@@ -1,0 +1,52 @@
+#version 460
+#extension GL_GOOGLE_include_directive : enable
+// TEST shader of round 7's mesh pair geometry (general geometry phase 2 round 7; experiment/wall_crossing/
+// geometry_p2_round7.py verify; not compiled by compile_shaders_v7.py: its name starts with "_"). Runs the solver's own
+// functions of wall_boundary.glsl (the WALL_CROSSING_MESH_NORMAL section) on pairs from the host:
+//   test_pairs[3 n]       = (r_i, uintBitsToFloat(the wall's layer k | flag << 4))
+//   test_pairs[3 n + 1]   = (r_j, 0)
+//   test_pairs[3 n + 2]   = (r_j - r_j', 0)                    the record's mirror displacement
+//   test_results[3 n]     = (x_c, depth ratio)                 (wall_crossing_mesh_normal_pair_geometry)
+//   test_results[3 n + 1] = (sigma_i sampled, s = (x_c - r_i) . (r_j - r_i) / |r_j - r_i|^2, 0, 0)
+//   test_results[3 n + 2] = (n_i, 0)                           (wall_crossing_sample_fluid_sigma_and_normal)
+// The signed-distance texture is the solver's (set 1 binding 15); spec const 162 picks the formula as in a run, 163 is
+// the texel.
+#define WALL_CROSSING
+#define WALL_CROSSING_MESH
+#define WALL_CROSSING_MESH_NORMAL
+#include "common.glsl"
+#include "helpers.glsl"
+#include "wall_boundary.glsl"
+
+layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
+
+layout(std430, set = 1, binding = 30) readonly buffer TestPairBuffer {
+    vec4 test_pairs[];
+};
+layout(std430, set = 1, binding = 31) writeonly buffer TestResultBuffer {
+    vec4 test_results[];
+};
+
+void main() {
+    uint test_index = gl_GlobalInvocationID.x;
+    if (test_index * 3u + 2u >= uint(test_pairs.length())) return;
+    vec4 first  = test_pairs[3u * test_index];
+    vec4 second = test_pairs[3u * test_index + 1u];
+    vec4 third  = test_pairs[3u * test_index + 2u];
+    vec3 fluid_position = first.xyz;
+    uint wall_identity = floatBitsToUint(first.w);
+    vec3 wall_position = second.xyz;
+
+    wall_crossing_sample_fluid_sigma_and_normal(fluid_position);
+    vec3  crossed_wall_normal;
+    float depth_ratio;
+    vec3  wall_velocity_point;
+    uint  wall_velocity_body;
+    wall_crossing_mesh_normal_pair_geometry(fluid_position, wall_position, wall_identity, third.xyz,
+                                            crossed_wall_normal, depth_ratio, wall_velocity_point, wall_velocity_body);
+    vec3 segment = wall_position - fluid_position;
+    float crossing = dot(wall_velocity_point - fluid_position, segment) / max(dot(segment, segment), 1e-30);
+    test_results[3u * test_index]      = vec4(wall_velocity_point, depth_ratio);
+    test_results[3u * test_index + 1u] = vec4(wall_crossing_fluid_sigma, crossing, 0.0, 0.0);
+    test_results[3u * test_index + 2u] = vec4(wall_crossing_fluid_normal, 0.0);
+}

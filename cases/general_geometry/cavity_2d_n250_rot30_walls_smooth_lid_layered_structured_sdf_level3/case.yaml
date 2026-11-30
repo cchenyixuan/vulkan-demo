@@ -1,5 +1,6 @@
 schema_version: 2
 
+# PHASE 2 ROUND 7 (claude/general_geometry_phase2_report.md, 第七轮): written out from the old default: geometry.mesh.crossing samples (round 7's default, normals, leaves this case as it was).
 # PHASE 2 ROUND 6 (claude/general_geometry_phase2_report.md, 第六轮): A1: cavity_2d_n250_rot30_walls_smooth_lid_layered_structured with the pair geometry from the texture of the same square as a polyline (mesh.use texture), level 3 on the flagged walls' pairs (refine flagged, the default).
 # PHASE 2 ROUND 4 (claude/general_geometry_phase2_report.md, 第四轮): cavity_2d_n250_rot30_walls_smooth_lid with the layered walls (round corners) laid out by layer_seeding structured (equal spacing piece by piece, no
 # seeding, no relaxation), flush and the fluid relaxation.
@@ -48,6 +49,7 @@ numerics:
       mesh:
         files:
           - {file: walls.obj, groups: {lid: 1}}
+        crossing: samples
         use: texture
         refine: flagged
       primitives:

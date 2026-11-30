@@ -1,0 +1,78 @@
+schema_version: 2
+
+# PHASE 2 ROUND 7 (claude/general_geometry_phase2_report.md, 第七轮), A5: a sphere of radius 0.48 (= 6 h) turning about z at the centre of the cube
+# [-0.81, 0.81]^3 at rest, the cube turned 30 degrees about (1, 1, 1) / sqrt(3) (six half-spaces):
+# equator speed 1, nu = 0.01 (Re = U R / nu = 48), no gravity, dx 0.02, h = 0.08 = 4 dx, c0 = 20, volume
+# constraint on. The brief's N = 50 and R / h = 6 do not go together (50 dx = 12.5 h, the sphere's diameter is 12 h): the spacing
+# is the N = 50 cube's, the side 80 dx. Rule 6's walls written out (layered, round, poisson, per layer), flush, relaxed.
+
+time:
+  total: null
+  max_steps: null
+  output_cadence: null
+
+physics:
+  dimension: 3
+  h: 0.080000
+  particle_radius: 0.010000
+  lattice: grid
+  calibrate_volume: true
+  speed_of_sound: 20
+  power: 7
+  cfl: 0.15
+  gravity: [0.0, 0.0, 0.0]
+
+numerics:
+  use_density_diffusion: true
+  delta_coefficient: 0.1
+  use_kcg_correction: true
+  regularization:
+    xi: 0.001
+    det_threshold: 1.0e-4
+    frobenius_max: 10.0
+  epsilon_squared_factor: 0.0025
+  use_pst: true
+  pst_main: 0.1
+  pst_anti: 0.0005
+  defrag_enabled: true
+  defrag_cadence: 1000
+  defrag_order: prefix
+  wall_boundary: crossing
+  volume_constraint:
+    enabled: true
+  wall_crossing:
+    geometry:
+      primitives:
+        - {type: half_space, name: left, point: [-0.73765371804359692, -0.27000000000000002, 0.19765371804359688], normal: [0.9106836025229591, 0.33333333333333331, -0.24401693585629242]}
+        - {type: half_space, name: right, point: [0.73765371804359692, 0.27000000000000002, -0.19765371804359688], normal: [-0.9106836025229591, -0.33333333333333331, 0.24401693585629242]}
+        - {type: half_space, name: bottom, point: [0.19765371804359688, -0.73765371804359692, -0.27000000000000002], normal: [-0.24401693585629242, 0.9106836025229591, 0.33333333333333331]}
+        - {type: half_space, name: lid, point: [-0.19765371804359688, 0.73765371804359692, 0.27000000000000002], normal: [0.24401693585629242, -0.9106836025229591, -0.33333333333333331]}
+        - {type: half_space, name: back, point: [-0.27000000000000002, 0.19765371804359688, -0.73765371804359692], normal: [0.33333333333333331, -0.24401693585629242, 0.9106836025229591]}
+        - {type: half_space, name: front, point: [0.27000000000000002, -0.19765371804359688, 0.73765371804359692], normal: [-0.33333333333333331, 0.24401693585629242, -0.9106836025229591]}
+        - {type: sphere, name: sphere, centre: [0.0, 0.0, 0.0], radius: 0.47999999999999998, fluid: outside, body: 1}
+      bodies:
+        - {name: fixed, velocity: [0.0, 0.0, 0.0]}
+        - {name: sphere, velocity: [0.0, 0.0, 0.0], angular_velocity: [0.0, 0.0, 2.0833333333333335], centre: [0.0, 0.0, 0.0]}
+      lattice_fill:
+        fluid_material: rotor_fluid
+        wall_material: rotor_wall
+        origin: [0.0, 0.0, 0.0]
+        rotation_degrees: 0.0
+        extent: {lower: [-1.3999999999999999, -1.3999999999999999, -1.3999999999999999], upper: [1.3999999999999999, 1.3999999999999999, 1.3999999999999999]}
+        wall_layout: layered
+        layer_corner: round
+        layer_seeding: poisson
+        layer_relaxation: per_layer
+        fluid_fill: flush
+        fluid_relax: on
+
+capacities:
+  pool_size: auto
+  max_per_voxel: 128
+  max_incoming: 32
+  workgroup: 128
+
+material_library: materials.yaml
+
+geometry:
+  particles: []

@@ -1,5 +1,6 @@
 schema_version: 2
 
+# PHASE 2 ROUND 7 (claude/general_geometry_phase2_report.md, 第七轮): written out from the old default: geometry.mesh.crossing samples (round 7's default, normals, leaves this case as it was).
 # PHASE 2 ROUND 6 (claude/general_geometry_phase2_report.md, 第六轮): B2: the regular hexagon at rest from a polyline alone.
 # PHASE 2 ROUND 4 (claude/general_geometry_phase2_report.md, 第四轮): hydrostatic_2d_hexagon with the layered walls (round corners) laid out by layer_seeding structured (equal spacing piece by piece, no
 # seeding, no relaxation), flush and the fluid relaxation.
@@ -45,6 +46,7 @@ numerics:
       mesh:
         files:
           - {file: walls.obj}
+        crossing: samples
       bodies:
         - {name: fixed, velocity: [0.0, 0.0]}
       lattice_fill:

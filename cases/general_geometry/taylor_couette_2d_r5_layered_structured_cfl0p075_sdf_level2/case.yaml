@@ -1,5 +1,6 @@
 schema_version: 2
 
+# PHASE 2 ROUND 7 (claude/general_geometry_phase2_report.md, 第七轮): written out from the old default: geometry.mesh.crossing samples (round 7's default, normals, leaves this case as it was).
 # PHASE 2 ROUND 6 (claude/general_geometry_phase2_report.md, 第六轮): A2: taylor_couette_2d_r5_layered_structured_cfl0p075 with the pair geometry from the texture of the two circles as polylines of segments about dx long (mesh.use texture), level 2 for every pair (refine none).
 # PHASE 2 ROUND 6 (claude/general_geometry_phase2_report.md, 第六轮), A2: taylor_couette_2d_r5_layered_structured at CFL 0.075 (the analytic pair geometry).
 # PHASE 2 ROUND 6 (claude/general_geometry_phase2_report.md, 第六轮): taylor_couette_2d_r5 with the layered walls (round corners) laid out by layer_seeding structured, flush and the fluid relaxation (the A layer's analytic reference).
@@ -46,6 +47,7 @@ numerics:
       mesh:
         files:
           - {file: walls.obj, groups: {inner: 1}}
+        crossing: samples
         use: texture
         refine: none
       primitives:

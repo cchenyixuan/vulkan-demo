@@ -14,7 +14,10 @@ case.yaml, numerics.wall_crossing.geometry:
       feature_angle_degrees: 30                (theta_f: an edge whose two normals differ by more is a feature edge)
       flag_radius: 5.0                         (R_flag in h: a wall whose local radius of curvature is below is flagged)
       texture_spacing: 1.0                     (the texture's texel in dx)
-      refine: flagged | none | all             (the third level of the pair geometry; all is DIAGNOSTIC)
+      crossing: normals | samples              (round 7; normals, the default: the crossing from the two ends'
+                                               distances and normals, no sample per pair; samples: round 6's three
+                                               levels. hermite | planes: DIAGNOSTIC, one formula for every pair)
+      refine: flagged | none | all             (crossing samples only: the third level; all is DIAGNOSTIC)
 Files: OBJ (3-D faces; 2-D polylines, `l`, z = 0; `g` groups) or STL (3-D). Orientation: the normals point out of the
 fluid (2-D: the fluid on the left of a segment); `fluid: outside` reverses a file (a solid body's own outward normals).
 A group's (or a file's) body is a row of geometry.bodies.
@@ -56,7 +59,15 @@ import numpy as np
 
 MESH_USES = ("region", "texture")
 REFINE_MODES = ("none", "flagged", "all")
-MESH_KEYS = {"files", "use", "feature_angle_degrees", "flag_radius", "texture_spacing", "refine"}
+MESH_KEYS = {"files", "use", "feature_angle_degrees", "flag_radius", "texture_spacing", "refine", "crossing"}
+# round 7 (claude/general_geometry_phase2_report.md 第七轮): how the pair geometry finds the crossing. normals (the
+# default): from sigma_i, n_i (the texture, once per fluid particle and pass) and the wall record's d_j, n_j, the
+# tangent planes for a wall within h of a feature edge and the cubic Hermite for the others (the *_mesh_normal builds,
+# spec const 162 = 2); hermite / planes (DIAGNOSTIC): one of the two for every pair (162 = 0 / 1); samples: round 6's
+# three levels (the *_mesh builds, refine and flag_radius)
+CROSSING_MODES = ("normals", "hermite", "planes", "samples")
+DEFAULT_CROSSING = "normals"
+CROSSING_FORMULAS = {"hermite": 0, "planes": 1, "normals": 2}       # spec const 162
 FILE_KEYS = {"file", "fluid", "body", "groups"}
 DEFAULT_FEATURE_ANGLE_DEGREES = 30.0
 DEFAULT_FLAG_RADIUS = 5.0            # x h
@@ -83,6 +94,7 @@ class MeshSpec:
     texture_spacing: float = DEFAULT_TEXTURE_SPACING
     refine: str = "flagged"
     base_directory: Optional[str] = None
+    crossing: str = DEFAULT_CROSSING
 
     def entries(self) -> list:
         out = []
@@ -135,6 +147,12 @@ def parse_mesh(mapping, dimension: int, base_directory) -> MeshSpec:
     refine = str(mapping.get("refine", "flagged"))
     if refine not in REFINE_MODES:
         raise ValueError(f"{what}.refine: {refine!r}, expected one of {', '.join(REFINE_MODES)}")
+    crossing = str(mapping.get("crossing", DEFAULT_CROSSING))
+    if crossing not in CROSSING_MODES:
+        raise ValueError(f"{what}.crossing: {crossing!r}, expected one of {', '.join(CROSSING_MODES)}")
+    if crossing != "samples" and ("refine" in mapping or "flag_radius" in mapping):
+        raise ValueError(f"{what}: refine and flag_radius belong to crossing samples (here crossing {crossing}: the "
+                         "crossing takes no sample per pair and the walls carry no curvature flag)")
     angle = float(mapping.get("feature_angle_degrees", DEFAULT_FEATURE_ANGLE_DEGREES))
     if not 0.0 < angle < 90.0:
         raise ValueError(f"{what}.feature_angle_degrees: {angle!r}, expected between 0 and 90")
@@ -146,7 +164,7 @@ def parse_mesh(mapping, dimension: int, base_directory) -> MeshSpec:
         raise ValueError(f"{what}.texture_spacing: {texel!r}, expected > 0 (in dx)")
     return MeshSpec(files=tuple(parsed), dimension=int(dimension), use=use, feature_angle_degrees=angle,
                     flag_radius=radius, texture_spacing=texel, refine=refine,
-                    base_directory=None if base_directory is None else str(base_directory))
+                    base_directory=None if base_directory is None else str(base_directory), crossing=crossing)
 
 
 # ------------------------------------------------------------------------------------------------ sigma, gradient
@@ -648,6 +666,7 @@ class SignedDistanceGrid:
     dimension: int
     seconds: float = 0.0
     statistics: dict = field(default_factory=dict)
+    crossing: str = "samples"      # round 7: MeshSpec.crossing (normals, hermite, planes: the *_mesh_normal builds)
 
     @property
     def counts(self) -> np.ndarray:
@@ -748,7 +767,7 @@ def build_signed_distance_grid(geometry, lower, upper, spacing: float, support: 
             values[start:start + 1_000_000] = mesh_signed_distance(geometry, chunk)
     grid = SignedDistanceGrid(values=values.reshape(int(counts[2]), int(counts[1]), int(counts[0])).astype(np.float32),
                               origin=origin, spacing=texel, layer_spacing=float(spacing),
-                              refine=REFINE_MODES.index(spec.refine), dimension=dimension)
+                              refine=REFINE_MODES.index(spec.refine), dimension=dimension, crossing=spec.crossing)
     grid.seconds = time.perf_counter() - started
     return grid
 
@@ -774,6 +793,10 @@ def wall_layers_and_flags(geometry, grid: SignedDistanceGrid, wall_positions: np
     by_feature = feature_distance < float(support)
     radius = grid.curvature_radius(np.asarray(nearest_points, dtype=np.float64))
     by_curvature = radius < spec.flag_radius * float(support)
+    # round 7: only crossing samples flags by curvature (its third level); the other crossings read the flag as
+    # "within h of a feature edge" (the tangent planes instead of the cubic)
+    if spec.crossing != "samples":
+        by_curvature = np.zeros_like(by_feature)
     flag = by_feature | by_curvature
     # the smooth part, for the R / h check: the second differences reach three texels, so only the walls whose
     # nearest wall point is farther than h + 3 texels from every feature edge (a polygon's flat sides then give inf)
@@ -798,7 +821,8 @@ def attach_signed_distance(source, geometry, fluid_positions: np.ndarray, wall_d
                                                     support, spacing)
     source.plane_ids = (layer.astype(np.uint32) | (flag.astype(np.uint32) * np.uint32(FLAG_BIT))).astype(np.uint32)
     statistics.update({"texels": [int(count) for count in grid.counts], "texel": grid.spacing, "bytes": grid.bytes,
-                       "seconds": grid.seconds, "refine": geometry.mesh.refine})
+                       "seconds": grid.seconds, "refine": geometry.mesh.refine,
+                       "crossing": geometry.mesh.crossing})
     grid.statistics = statistics
     source.sdf = grid
     return statistics

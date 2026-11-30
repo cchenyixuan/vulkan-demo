@@ -1,5 +1,6 @@
 schema_version: 2
 
+# PHASE 2 ROUND 7 (claude/general_geometry_phase2_report.md, 第七轮): written out from the old default: geometry.mesh.crossing samples (round 7's default, normals, leaves this case as it was).
 # PHASE 2 ROUND 6 (claude/general_geometry_phase2_report.md, 第六轮), B2: a torus (axis z, major radius 1.6, minor radius 0.4 = 5 h)
 # full of fluid at rest, gravity -y (|g| = 10), dx 0.02, h = 0.08 = 4 dx, c0 = 100, volume constraint on
 # (hydrostatic_3d_sphere's numerics). The region is a triangle mesh (torus.obj, edges of about dx): the
@@ -44,6 +45,7 @@ numerics:
       mesh:
         files:
           - {file: torus.obj}
+        crossing: samples
       bodies:
         - {name: fixed, velocity: [0.0, 0.0, 0.0]}
       lattice_fill:
