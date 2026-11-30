@@ -438,6 +438,42 @@ the seeding's candidates, `wall_store_v7.local_wall_areas`, or from a denser jit
 circle in a box is 1.12x / 1.13x the uniform volume's rest velocities (line 1.1x), and in 3-D the candidates' area
 (8 samples per wall, 23 % scatter) loses every particle at once (dx / 8 samples, 4 % scatter, run).
 
+Phase 2, round 8 (`claude/general_geometry_phase2_report.md` 第八轮: triangle meshes, round 3). **The unified crossing**:
+`geometry.mesh.crossing: unified` (NOT the default, which stays `normals`). **12 new modules** `<module>_mesh_planes`
+(`compile_shaders_v7.MESH_PLANES_VARIANTS`, macros `WALL_CROSSING_MESH` + `WALL_CROSSING_MESH_PLANES`; the 148 earlier
+ones byte-identical). **No new spec constant**: 163 (the texel) and 164 (the shift's wall volume) are declared in these
+builds too, with the meaning they have in the `*_mesh_normal` builds; 162 is not read. **The wall record keeps its
+32 B but in these builds its 12 bytes of the mirror displacement hold two planes, read as integers** (`WallParticle.
+planes_identity`, a `uvec4`: the words can be NaN patterns and must not pass through a float): x = n_1, y = n_2
+(octahedral, 16 + 16 bits), z = c_1 | c_2 << 16 (16 bits each over [-h, h]); a plane k = a unit normal n_k into the fluid
+and c_k, the signed distance of r_j to it. Identity bits 0-3 the layer k, 4 unused, **5-15 kappa_j h** (11 bits over
+[0, 2]: the largest curvature of plane 1's face), **16 "the nearest point is on a feature edge", 17 "the mirror fell back
+to the nearest point"**. The host side is `utils/wall_planes_v7.py` (plane 1: the tangent plane at the wall's nearest
+point, or the more curved face at a feature edge; plane 2: the other face of the nearest feature edge within h, else
+c_2 = +h, which never acts; kappa from the mesh's own corner normals). `wall_crossing_sample_fluid_sigma_corrected`
+takes sigma_i once per near-wall fluid particle and pass (1 + 2 samples per axis, no normal): the linear filter less
+its second-order term, sigma_lin - 1/2 sum_k u_k (1 - u_k) D_k. `wall_crossing_mesh_planes_pair_geometry` (the same
+four outputs, and the mirror displacement rebuilt from the planes) has **no branch on data**: a_k = c_k - n_k . dr, a
+plane acts iff a_k > 0 and c_k < 0, s_2 = a_2 / (a_2 - c_2), plane 1 with eps = clamp(sigma_i - a_1, +-0.75 kappa_j
+t^2) (and >= -a_1): s_1 = 2 (a_1 + eps) / (B + sqrt(B^2 - 4 eps (a_1 + eps))), B = (a_1 - c_1) + 2 eps; s = min(s_1,
+s_2); every condition is a `mix` / `min` / `max` / `clamp` (`geometry_p2_round8.py branches`: 12 OpSelect, the only
+data-dependent branches are the debug pair counters'). `_test_wall_mesh_planes.comp` runs the two functions on host-given
+pairs (`geometry_p2_round8.py verify`: the device against the host's formula to 4e-7). Results (report 第八轮): the three
+conditions of the host comparison hold (pairs off by > 10 % in the cube's edge group 3.48 % -> 0.016 % of all pairs);
+A layer against analytic: the 2-D turned cavity 0.018 %, the 3-D turned cube's kinetic energy +0.02 % (round 7's
+normals -4.4 %), the turning circle passes, the turning sphere -0.12 % with a mesh of edge dx (FAILS; -0.02 % at dx / 2,
++0.01 % with the planes from the sphere's formula), **Taylor-Couette R1/h = 10 FAILS (v_theta 1.205x, torque -0.007 pp:
+the polyline's facet normals; 0.945x with the circles' formula; round 7's normals 1.258x on the same measure), which is
+why it is not the default**; cost -1.1 % (N = 100 cube) and -10.9 % (cylinders with end plates) against analytic.
+Limits: a reflex feature edge needs the LAST of the two crossings (not done); at a vertex of three faces two planes are
+kept and the mirror displacement of the walls nearest to the vertex cannot be rebuilt; on a strongly convex wall
+(R/h = 5) 0.3 % of the pairs have the fluid particle behind plane 1 and take the solid guard. `planes_source:
+primitives` is a TEST key (texture and planes from the primitives' formulas). Wall volume: **the 2-D default is now
+local** for layered + structured walls (`LOCAL_WALL_VOLUME_DEFAULT[2]`; the 44 cases it would change carry
+`wall_volume: uniform`), 3-D stays uniform (shelved: with area samples of dx / 32 the cube is still worse);
+`lattice_fill.wall_volume_samples` goes to 32, from 16 on with sigma interpolated from exact nodes of dx / 8 in a thread
+pool (`wall_layers_v7.slab_sample_counts_interpolated`).
+
 Free: none in 116-130. `_test_seam_layout.py` (`check_packed_shader_layout`) fails when one id names two constants.
 
 ---
