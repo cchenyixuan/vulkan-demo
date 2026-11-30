@@ -14,9 +14,14 @@ case.yaml, numerics.wall_crossing.geometry:
       feature_angle_degrees: 30                (theta_f: an edge whose two normals differ by more is a feature edge)
       flag_radius: 5.0                         (R_flag in h: a wall whose local radius of curvature is below is flagged)
       texture_spacing: 1.0                     (the texture's texel in dx)
-      crossing: normals | samples              (round 7; normals, the default: the crossing from the two ends'
+      crossing: normals | unified | samples    (round 7; normals, the default: the crossing from the two ends'
                                                distances and normals, no sample per pair; samples: round 6's three
-                                               levels. hermite | planes: DIAGNOSTIC, one formula for every pair)
+                                               levels. hermite | planes: DIAGNOSTIC, one formula for every pair.
+                                               unified (round 8, wall_planes_v7.py): every wall record carries one or
+                                               two planes and a curvature bound, one path for every pair)
+      planes_source: mesh | primitives         (TEST, crossing unified with use texture: primitives takes the texture
+                                               and the walls' planes from the primitives' formulas, not from the mesh;
+                                               half-spaces, circles and spheres only)
       refine: flagged | none | all             (crossing samples only: the third level; all is DIAGNOSTIC)
 Files: OBJ (3-D faces; 2-D polylines, `l`, z = 0; `g` groups) or STL (3-D). Orientation: the normals point out of the
 fluid (2-D: the fluid on the left of a segment); `fluid: outside` reverses a file (a solid body's own outward normals).
@@ -59,13 +64,17 @@ import numpy as np
 
 MESH_USES = ("region", "texture")
 REFINE_MODES = ("none", "flagged", "all")
-MESH_KEYS = {"files", "use", "feature_angle_degrees", "flag_radius", "texture_spacing", "refine", "crossing"}
+MESH_KEYS = {"files", "use", "feature_angle_degrees", "flag_radius", "texture_spacing", "refine", "crossing",
+             "planes_source"}
 # round 7 (claude/general_geometry_phase2_report.md 第七轮): how the pair geometry finds the crossing. normals (the
 # default): from sigma_i, n_i (the texture, once per fluid particle and pass) and the wall record's d_j, n_j, the
 # tangent planes for a wall within h of a feature edge and the cubic Hermite for the others (the *_mesh_normal builds,
 # spec const 162 = 2); hermite / planes (DIAGNOSTIC): one of the two for every pair (162 = 0 / 1); samples: round 6's
 # three levels (the *_mesh builds, refine and flag_radius)
-CROSSING_MODES = ("normals", "hermite", "planes", "samples")
+# round 8 (第八轮): unified: every wall record carries its planes (wall_planes_v7.py), the pair geometry is one path
+# without a sample or a branch (the *_mesh_planes builds); planes_source primitives is a TEST of it
+CROSSING_MODES = ("normals", "hermite", "planes", "samples", "unified")
+PLANES_SOURCES = ("mesh", "primitives")
 DEFAULT_CROSSING = "normals"
 CROSSING_FORMULAS = {"hermite": 0, "planes": 1, "normals": 2}       # spec const 162
 FILE_KEYS = {"file", "fluid", "body", "groups"}
@@ -95,6 +104,7 @@ class MeshSpec:
     refine: str = "flagged"
     base_directory: Optional[str] = None
     crossing: str = DEFAULT_CROSSING
+    planes_source: str = "mesh"
 
     def entries(self) -> list:
         out = []
@@ -153,6 +163,11 @@ def parse_mesh(mapping, dimension: int, base_directory) -> MeshSpec:
     if crossing != "samples" and ("refine" in mapping or "flag_radius" in mapping):
         raise ValueError(f"{what}: refine and flag_radius belong to crossing samples (here crossing {crossing}: the "
                          "crossing takes no sample per pair and the walls carry no curvature flag)")
+    planes_source = str(mapping.get("planes_source", "mesh"))
+    if planes_source not in PLANES_SOURCES:
+        raise ValueError(f"{what}.planes_source: {planes_source!r}, expected one of {', '.join(PLANES_SOURCES)}")
+    if planes_source != "mesh" and (crossing != "unified" or use != "texture"):
+        raise ValueError(f"{what}.planes_source {planes_source}: a test of crossing unified with use texture")
     angle = float(mapping.get("feature_angle_degrees", DEFAULT_FEATURE_ANGLE_DEGREES))
     if not 0.0 < angle < 90.0:
         raise ValueError(f"{what}.feature_angle_degrees: {angle!r}, expected between 0 and 90")
@@ -164,7 +179,8 @@ def parse_mesh(mapping, dimension: int, base_directory) -> MeshSpec:
         raise ValueError(f"{what}.texture_spacing: {texel!r}, expected > 0 (in dx)")
     return MeshSpec(files=tuple(parsed), dimension=int(dimension), use=use, feature_angle_degrees=angle,
                     flag_radius=radius, texture_spacing=texel, refine=refine,
-                    base_directory=None if base_directory is None else str(base_directory), crossing=crossing)
+                    base_directory=None if base_directory is None else str(base_directory), crossing=crossing,
+                    planes_source=planes_source)
 
 
 # ------------------------------------------------------------------------------------------------ sigma, gradient
@@ -765,7 +781,12 @@ def build_signed_distance_grid(geometry, lower, upper, spacing: float, support: 
     scale = length_scale(geometry, lower, upper)
     for start in range(0, points.shape[0], 1_000_000):
         chunk = points[start:start + 1_000_000]
-        if spec.use == "region":
+        if spec.planes_source == "primitives":
+            # TEST (round 8): the texture from the primitives' formulas
+            from experiment.v7.utils.wall_geometry_v7 import signed_distance
+            values[start:start + 1_000_000] = signed_distance(geometry, chunk, reach=support + 2.0 * spacing,
+                                                              scale=scale)
+        elif spec.use == "region":
             values[start:start + 1_000_000] = region_signed_distance(geometry, chunk, support + 2.0 * spacing, scale)
         else:
             values[start:start + 1_000_000] = mesh_signed_distance(geometry, chunk)
@@ -802,6 +823,9 @@ def wall_layers_and_flags(geometry, grid: SignedDistanceGrid, wall_positions: np
     if spec.crossing != "samples":
         by_curvature = np.zeros_like(by_feature)
     flag = by_feature | by_curvature
+    if spec.crossing == "unified":
+        # round 8: the unified crossing reads no flag (the bit stays 0; the statistics keep the count by feature)
+        flag = np.zeros_like(by_feature)
     # the smooth part, for the R / h check: the second differences reach three texels, so only the walls whose
     # nearest wall point is farther than h + 3 texels from every feature edge (a polygon's flat sides then give inf)
     smooth = surface.feature_distance(np.asarray(nearest_points, dtype=np.float64),
@@ -824,11 +848,62 @@ def attach_signed_distance(source, geometry, fluid_positions: np.ndarray, wall_d
     layer, flag, statistics = wall_layers_and_flags(geometry, grid, source.positions, wall_depth, source.nearest_points,
                                                     support, spacing)
     source.plane_ids = (layer.astype(np.uint32) | (flag.astype(np.uint32) * np.uint32(FLAG_BIT))).astype(np.uint32)
+    if geometry.mesh.crossing == "unified":
+        # round 8: every wall's planes into the record (the 12 bytes of the mirror displacement) and the identity bits
+        statistics["planes"] = attach_planes(source, geometry, support, spacing)
     statistics.update({"texels": [int(count) for count in grid.counts], "texel": grid.spacing, "bytes": grid.bytes,
                        "seconds": grid.seconds, "refine": geometry.mesh.refine,
                        "crossing": geometry.mesh.crossing})
     grid.statistics = statistics
     source.sdf = grid
+    return statistics
+
+
+def attach_planes(source, geometry, support: float, spacing: float) -> dict:
+    """Round 8 (the unified crossing, wall_planes_v7.py): source.plane_words (N, 3) uint32 = every wall's two planes as
+    the record packs them, source.plane_ids |= kappa_j h, the edge bit and the fallback bit. The mirror displacement the
+    shader rebuilds from them is checked against source.mirror for every wall; returns the statistics."""
+    from experiment.v7.utils import wall_planes_v7
+    started = time.perf_counter()
+    spec = geometry.mesh
+    positions = np.asarray(source.positions, dtype=np.float64)
+    if spec.planes_source == "primitives":
+        planes = wall_planes_v7.primitive_planes(geometry, positions, support)
+    else:
+        planes = wall_planes_v7.wall_planes(spec.surface(), positions, support, spec.feature_angle_degrees)
+    words, bits = wall_planes_v7.pack_planes(planes, support)
+    fallback = np.asarray(source.fallback, dtype=bool)
+    bits = bits | np.where(fallback, np.uint32(wall_planes_v7.FALLBACK_BIT), np.uint32(0))
+    source.plane_words = words
+    source.plane_ids = (source.plane_ids.astype(np.uint32) | bits).astype(np.uint32)
+    decoded = wall_planes_v7.unpack_planes(words, source.plane_ids, support, geometry.dimension)
+    rebuilt = wall_planes_v7.mirror_from_planes(decoded, fallback)
+    difference = np.linalg.norm(rebuilt - np.asarray(source.mirror, dtype=np.float64), axis=1) / float(spacing)
+    several = planes["several"]
+    limit = wall_planes_v7.MIRROR_TOLERANCE
+    cosine = np.clip((decoded["normal_1"] * planes["normal_1"]).sum(axis=1), -1.0, 1.0)
+    statistics = {
+        "walls": int(positions.shape[0]), "on_edge": int(planes["on_edge"].sum()),
+        "second_plane": int((planes["offset_2"] < 0.0).sum()), "several": int(several.sum()),
+        "curvature_support_maximum": float(planes["curvature"].max() * support) if positions.shape[0] else 0.0,
+        "decode_normal_radians": float(np.arccos(cosine).max()) if positions.shape[0] else 0.0,
+        "decode_offset_over_spacing": float(np.abs(decoded["offset_1"] - planes["offset_1"]).max() / spacing)
+        if positions.shape[0] else 0.0,
+        "decode_curvature_support": float(np.abs(decoded["curvature"] - planes["curvature"]).max() * support)
+        if positions.shape[0] else 0.0,
+        "mirror_maximum": float(difference.max()) if positions.shape[0] else 0.0,
+        "mirror_maximum_two_faces": float(difference[~several].max()) if (~several).any() else 0.0,
+        "mirror_above_tolerance": int((difference > limit).sum()),
+        "mirror_above_tolerance_two_faces": int((difference[~several] > limit).sum()),
+        "source": spec.planes_source, "seconds": time.perf_counter() - started,
+        "several_rows": np.flatnonzero(several).tolist()}
+    print(f"[wall_mesh_v7] unified crossing: the planes of {statistics['walls']:,} walls from the {spec.planes_source} "
+          f"in {statistics['seconds']:.1f} s; {statistics['on_edge']:,} with the nearest point on a feature edge, "
+          f"{statistics['several']:,} with three or more faces within h; the mirror displacement rebuilt from the "
+          f"planes differs from the stored one by at most {statistics['mirror_maximum_two_faces']:.2e} dx "
+          f"({statistics['mirror_above_tolerance_two_faces']:,} walls above {limit:g} dx; with three or more faces: "
+          f"at most {statistics['mirror_maximum']:.2e} dx, {statistics['mirror_above_tolerance']:,} walls above)",
+          flush=True)
     return statistics
 
 

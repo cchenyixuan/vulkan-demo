@@ -214,6 +214,9 @@ _MESH_SUFFIX = "_mesh"
 # phase 2 round 7: the WALL_CROSSING_MESH_NORMAL builds (compile_shaders_v7.MESH_NORMAL_VARIANTS), the crossing from
 # the two ends' distances and normals (geometry.mesh.crossing normals | hermite | planes; samples keeps _mesh)
 _MESH_NORMAL_SUFFIX = "_mesh_normal"
+# phase 2 round 8: the WALL_CROSSING_MESH_PLANES builds (compile_shaders_v7.MESH_PLANES_VARIANTS), the unified crossing
+# (geometry.mesh.crossing unified: the wall records carry their planes)
+_MESH_PLANES_SUFFIX = "_mesh_planes"
 # phase 2 round 6, the wall-volume experiment: numerics.wall_crossing.wall_shift_volume wall runs force's *_wall_volume
 # builds (compile_shaders_v7.WALL_VOLUME_VARIANTS; the fused pass has no particle shifting and keeps its module)
 _WALL_VOLUME_SUFFIX = "_wall_volume"
@@ -2505,7 +2508,9 @@ class SphSimulatorV7:
               f"{len(payload) / 2 ** 20:.2f} MiB; device memory {requirements.size / 2 ** 20:.2f} MiB), linear filter, "
               + (f"refine {SIGNED_DISTANCE_REFINE_NAMES[int(sdf.refine)]}"
                  if getattr(sdf, "crossing", "samples") == "samples"
-                 else f"crossing {sdf.crossing} (n_i: central differences, 2 samples per axis)"), flush=True)
+                 else ("crossing unified (sigma_i with the second-order term taken off, 2 samples per axis; the "
+                       "walls' planes in the records)" if sdf.crossing == "unified"
+                       else f"crossing {sdf.crossing} (n_i: central differences, 2 samples per axis)")), flush=True)
         return {"image": image, "memory": memory, "view": view, "sampler": sampler, "bytes": int(requirements.size),
                 "texels": (width, height, depth)}
 
@@ -2673,7 +2678,13 @@ class SphSimulatorV7:
                                               (159, 'f', float(scale[1])), (160, 'f', float(scale[2])),
                                               (161, 'f', float(sdf.layer_spacing))]
                     crossing = getattr(sdf, "crossing", "samples")
-                    if crossing != "samples":
+                    if crossing == "unified":
+                        # phase 2 round 8 (the WALL_CROSSING_MESH_PLANES builds): 163 the texel (the step of sigma_i's
+                        # second differences), 164 = 1 the particle shifting takes the wall record's volume
+                        wall_crossing_entries += [
+                            (163, 'f', float(sdf.spacing)),
+                            (164, 'I', 1 if getattr(settings, "wall_shift_volume", "fluid") == "wall" else 0)]
+                    elif crossing != "samples":
                         # phase 2 round 7 (the WALL_CROSSING_MESH_NORMAL builds): 162 the formula (0 hermite, 1 planes,
                         # 2 planes at flagged walls and hermite elsewhere), 163 the texel (the step of n_i's central
                         # differences), 164 = 1 the particle shifting takes the wall record's volume
@@ -2929,6 +2940,8 @@ class SphSimulatorV7:
             raise ValueError("a mesh geometry (signed-distance texture): no WALL_CROSSING_MESH build for the debug / "
                              "diagnostic builds, numerics.shift_correction or the items "
                              f"{unsupported} (compile_shaders_v7.MESH_VARIANTS)")
+        if getattr(self._wall_crossing_sdf, "crossing", "samples") == "unified":
+            return _MESH_PLANES_SUFFIX
         if getattr(self._wall_crossing_sdf, "crossing", "samples") != "samples":
             return _MESH_NORMAL_SUFFIX
         return _MESH_SUFFIX

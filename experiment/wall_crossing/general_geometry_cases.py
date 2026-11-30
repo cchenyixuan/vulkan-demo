@@ -366,6 +366,7 @@ def main() -> int:
     write_phase2_round7_old_values(force)
     write_phase2_round7(force)
     write_phase2_round7_wall_volume(force)
+    write_phase2_round8(force)
     return 0
 
 
@@ -2101,6 +2102,68 @@ def local_volume_variant(source: str, name: str, comment: str, force: bool, repl
     directory.mkdir(parents=True, exist_ok=True)
     (directory / "case.yaml").write_text(text, encoding="utf-8", newline="\n")
     print(f"[general_geometry_cases] wrote {(directory / 'case.yaml').relative_to(REPOSITORY_ROOT)}")
+
+
+ROUND8_LABEL = "PHASE 2 ROUND 8 (claude/general_geometry_phase2_report.md, 第八轮)"
+ROUND8_COUETTE = {10: "taylor_couette_2d_r10_layered_structured", 20: couette_2d_case(20)}     # CFL 0.15, CFL 0.075
+ROUND8_ROTOR_FINE = f"{ROTOR_3D}_sdf_unified_fine"
+ROUND8_ROTOR_EXACT = f"{ROTOR_3D}_sdf_unified_exact"
+
+
+def rotor_mesh_3d(edge: float):
+    """The turning sphere in the turned cube as one mesh (write_phase2_round7's rotor_mesh with the sphere's triangle
+    edge as an argument)."""
+    from experiment.wall_crossing import mesh_shapes
+    a = ROTOR_3D_HALF_WIDTH
+    box_vertices, box_elements, box_groups = mesh_shapes.box_3d((-a,) * 3, (a,) * 3, rotation=_cube_rotation())
+    vertices, elements, _ = mesh_shapes.sphere_3d(ROTOR_3D_RADIUS, edge)
+    # the solid sphere's own outward normals point into the fluid: reverse every triangle
+    return (np.concatenate([box_vertices, vertices]),
+            np.concatenate([box_elements, elements[:, ::-1] + len(box_vertices)]),
+            box_groups + ["sphere"] * len(elements))
+
+
+def write_phase2_round8(force: bool) -> None:
+    """Round 8: the unified crossing (geometry.mesh.crossing unified: every wall record carries one or two planes and
+    a curvature bound, one path for every pair; experiment/v7/utils/wall_planes_v7.py). The A layer's cases (mesh.use
+    texture: the analytic case's particles; the texture and the records' planes from the mesh), the cost table's and
+    the device check's. The meshes are round 7's (copied from the *_sdf_normals cases; .obj files are not tracked)."""
+    import shutil
+    lid = "{file: walls.obj, groups: {lid: 1}}"
+    inner = "{file: walls.obj, groups: {inner: 1}}"
+    what = ("the pair geometry from the same geometry as a mesh (mesh.use texture), crossing unified: the wall records "
+            "carry their planes, sigma_i from the texture with its second-order term taken off, one path for every pair")
+
+    def unified(source: str, mesh_from: str, files: str, layer: str, name: str | None = None, writers=None,
+                replacements: tuple = ()) -> None:
+        target = name or f"{source}_sdf_unified"
+        mesh_case(source, target, [files], writers or {}, f"{layer}: {source} with {what}.", force, "texture",
+                  crossing="unified", label=ROUND8_LABEL, replacements=replacements)
+        if writers is None and (not (CASE_ROOT / target / "walls.obj").exists() or force):
+            origin = CASE_ROOT / mesh_from / "walls.obj"
+            if not origin.exists():
+                raise FileNotFoundError(f"{origin}: run the generator of round 7's cases first")
+            shutil.copyfile(origin, CASE_ROOT / target / "walls.obj")
+            print(f"[general_geometry_cases] copied walls.obj of {mesh_from} to {target}")
+
+    unified(ROUND6_CAVITY_2D, f"{ROUND6_CAVITY_2D}_sdf_normals", lid, "A1")
+    for ratio, source in ROUND8_COUETTE.items():
+        unified(source, f"{couette_2d_case(ratio)}_sdf_normals", inner, "A2")
+    unified(ROUND6_CUBE_N50, f"{ROUND6_CUBE_N50}_sdf_normals", lid, "A3")
+    unified(ROTOR_2D, f"{ROTOR_2D}_sdf_normals", "{file: walls.obj, groups: {cylinder: 1}}", "A4")
+    sphere = "{file: walls.obj, groups: {sphere: 1}}"
+    unified(ROTOR_3D, f"{ROTOR_3D}_sdf_normals", sphere, "A5 (the mesh's triangle edge = dx)")
+    unified(ROTOR_3D, "", sphere, "A5 (the mesh's triangle edge = dx / 2)", name=ROUND8_ROTOR_FINE,
+            writers={"walls.obj": lambda: rotor_mesh_3d(0.01)})
+    unified(ROTOR_3D, f"{ROTOR_3D}_sdf_normals", sphere,
+            "A5 (TEST: the texture and the planes straight from the sphere's and the cube's formulas, "
+            "planes_source primitives)", name=ROUND8_ROTOR_EXACT,
+            replacements=(("        crossing: unified\n", "        crossing: unified\n        planes_source: primitives\n"),))
+    unified(ROUND6_COUETTE_3D, f"{ROUND6_COUETTE_3D}_sdf_normals", inner, "the cylinders with end plates; cost")
+    unified(ROUND6_CUBE_N100, f"{ROUND6_CUBE_N100}_sdf_normals", lid, "cost")
+    unified(ROUND6_SPHERE, f"{ROUND6_SPHERE}_sdf_normals", "{file: walls.obj}", "the device check")
+    for ratio in (5, 10):
+        unified(couette_2d_case(ratio), f"{couette_2d_case(ratio)}_sdf_normals", inner, "the device check")
 
 
 def write_phase2_round7_wall_volume(force: bool) -> None:

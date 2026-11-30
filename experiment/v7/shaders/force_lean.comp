@@ -521,6 +521,9 @@ void process_particle(uint self_particle_id) {
 #ifdef WALL_CROSSING_MESH_NORMAL
             // round 7: sigma_i and n_i (central differences one texel either way)
             wall_crossing_sample_fluid_sigma_and_normal(self_position);
+#elif defined(WALL_CROSSING_MESH_PLANES)
+            // round 8: sigma_i with the linear filter's second-order term taken off (no normal)
+            wall_crossing_sample_fluid_sigma_corrected(self_position);
 #else
             wall_crossing_fluid_sigma = wall_crossing_signed_distance_sample(self_position);
 #endif
@@ -567,11 +570,20 @@ void process_particle(uint self_particle_id) {
                         float distance = length(position_difference_neighbor_to_self);
                         if (distance >= SMOOTHING_LENGTH || distance < 1e-12) continue;
 #endif
+#ifdef WALL_CROSSING_MESH_PLANES
+                        // phase 2 round 8 (the unified crossing): the record's 12 bytes are the wall's two planes,
+                        // read as integers; the pair geometry rebuilds the mirror displacement from them
+                        uvec4 wall_planes_identity = wall_particles[wall_index].planes_identity;
+                        vec4  wall_mirror_identity = vec4(0.0);
+                        uint  wall_identity   = wall_planes_identity.w;
+                        wall_crossing_plane_words = wall_planes_identity.xyz;
+#else
                         vec4  wall_mirror_identity = wall_particles[wall_index].mirror_identity;
 #ifdef LEAN_ZERO_Z
                         if (DIMENSION == 2u) wall_mirror_identity.z = 0.0;
 #endif
                         uint  wall_identity   = floatBitsToUint(wall_mirror_identity.w);
+#endif
                         float neighbor_volume = wall_position_volume.w;
 
                         vec3  kernel_gradient_raw       = LEAN_KERNEL_GRADIENT(
@@ -645,8 +657,9 @@ void process_particle(uint self_particle_id) {
                         // before, and compile to the same bytes)
 #ifdef WALL_CROSSING_WALL_VOLUME_SHIFT
 #define WALL_SHIFT_VOLUME neighbor_volume
-#elif defined(WALL_CROSSING_MESH_NORMAL)
-// round 7: the *_mesh_normal builds pick the volume by spec const 164 (no *_wall_volume copies of them)
+#elif defined(WALL_CROSSING_MESH_NORMAL) || defined(WALL_CROSSING_MESH_PLANES)
+// round 7: the *_mesh_normal builds pick the volume by spec const 164 (no *_wall_volume copies of them); round 8: the
+// *_mesh_planes builds too
 #define WALL_SHIFT_VOLUME (WALL_CROSSING_MESH_WALL_SHIFT_VOLUME ? neighbor_volume : volume_ij_uniform)
 #else
 #define WALL_SHIFT_VOLUME volume_ij_uniform

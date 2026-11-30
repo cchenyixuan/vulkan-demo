@@ -512,7 +512,16 @@ def layout_for_grid(source: WallSource, grid) -> WallStoreLayout:
     records = np.zeros(rows.size, dtype=record_dtype)
     records["position_volume"][:, 0:3] = source.positions[rows]
     records["position_volume"][:, 3] = source.volumes[rows]
-    records["mirror"] = (mirror_displacements(source) if source.mirror is None else source.mirror)[rows]
+    plane_words = getattr(source, "plane_words", None)
+    if plane_words is not None:
+        # phase 2 round 8 (the unified crossing, wall_planes_v7): the 12 bytes hold the wall's two planes as three
+        # integers; the shader reads them as integers and rebuilds the mirror displacement
+        words = np.ascontiguousarray(plane_words[rows], dtype=np.uint32)
+        records["mirror"] = words.view(np.float32)
+        if not np.array_equal(np.ascontiguousarray(records["mirror"]).view(np.uint32), words):
+            raise RuntimeError("wall store: the plane words did not survive the copy into the records")
+    else:
+        records["mirror"] = (mirror_displacements(source) if source.mirror is None else source.mirror)[rows]
     records["identity"] = (source.plane_ids[rows].astype(np.uint32)
                            | (source.body_ids[rows].astype(np.uint32) << np.uint32(WALL_STORE_BODY_ID_SHIFT))
                            | (source.wall_material_ids[rows].astype(np.uint32) << np.uint32(WALL_STORE_MATERIAL_ID_SHIFT)))

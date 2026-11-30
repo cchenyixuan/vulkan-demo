@@ -222,8 +222,17 @@ void wall_crossing_wall_rate_pair(uint wall_index, vec3 neighbor_position, vec3 
                                   ) {
     vec3 gravity_vector = vec3(GRAVITY_X, GRAVITY_Y, GRAVITY_Z);
     vec3 position_difference_self_to_neighbor = -position_difference_neighbor_to_self; // = r_j - r_i
+#ifdef WALL_CROSSING_MESH_PLANES
+    // phase 2 round 8 (the unified crossing): the record's 12 bytes are the wall's two planes, read as integers; the
+    // pair geometry rebuilds the mirror displacement from them
+    uvec4 wall_planes_identity = wall_particles[wall_index].planes_identity;
+    uint  wall_identity        = wall_planes_identity.w;
+    vec4  wall_mirror_identity = vec4(0.0);
+    wall_crossing_plane_words  = wall_planes_identity.xyz;
+#else
     vec4 wall_mirror_identity = wall_particles[wall_index].mirror_identity;
     uint wall_identity        = floatBitsToUint(wall_mirror_identity.w);
+#endif
 
     // the pair's geometry and the wall's values by the rules of its wall material
     vec3  crossed_wall_normal;
@@ -734,6 +743,9 @@ void process_particle(uint self_particle_id) {
 #ifdef WALL_CROSSING_MESH_NORMAL
         // round 7: sigma_i and n_i (central differences one texel either way)
         wall_crossing_sample_fluid_sigma_and_normal(self_position);
+#elif defined(WALL_CROSSING_MESH_PLANES)
+        // round 8: sigma_i with the linear filter's second-order term taken off (no normal)
+        wall_crossing_sample_fluid_sigma_corrected(self_position);
 #else
         wall_crossing_fluid_sigma = wall_crossing_signed_distance_sample(self_position);
 #endif

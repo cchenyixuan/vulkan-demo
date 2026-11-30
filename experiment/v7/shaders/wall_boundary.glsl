@@ -145,7 +145,13 @@ struct WallParticle {
     // xyz: the mirror displacement r_j - r_j' (fixed per wall particle: computed by the host in float32 exactly as the
     // shader did); w: the identity word's bits (floatBitsToUint): plane ids 3 x 6 bits (63 = none), body id 7 bits
     // (bits 18-24), wall material id 7 bits (bits 25-31)
+#ifdef WALL_CROSSING_MESH_PLANES
+    // phase 2 round 8 (the unified crossing): xyz = the wall's two planes as integers (the WALL_CROSSING_MESH_PLANES
+    // section below), w = the identity word; the same 16 bytes
+    uvec4 planes_identity;
+#else
     vec4 mirror_identity;
+#endif
 };
 layout(std430, set = 1, binding = 11) buffer WallStoreParticleBuffer {
     WallParticle wall_particles[];
@@ -672,6 +678,151 @@ void wall_crossing_mesh_normal_pair_geometry(vec3 fluid_position, vec3 wall_posi
     }
 }
 #endif  // WALL_CROSSING_MESH_NORMAL
+
+#ifdef WALL_CROSSING_MESH_PLANES
+#ifdef WALL_CROSSING_MESH_NORMAL
+#error WALL_CROSSING_MESH_PLANES and WALL_CROSSING_MESH_NORMAL are two builds
+#endif
+// ---- phase 2, round 8: the unified crossing (every wall carries its planes; one path for every pair) ----
+// claude/general_geometry_phase2_report.md 第八轮; the host side is utils/wall_planes_v7.py. Only in the
+// WALL_CROSSING_MESH_PLANES builds (<module>_mesh_planes, with WALL_CROSSING_MESH): the <module>_mesh and
+// <module>_mesh_normal builds keep their bytes.
+//   The wall record (still 32 B): the 12 bytes of the mirror displacement hold two planes, read as integers
+//   (WallParticle.planes_identity): x = n_1, y = n_2 (octahedral, 16 + 16 bits), z = c_1 | c_2 << 16 (16 bits each over
+//   [-h, h]). A plane k: the unit normal n_k (into the fluid) and c_k, the signed distance of r_j to it; the distance
+//   of x is c_k + n_k . (x - r_j). Plane 1: the tangent plane at the wall's nearest point (on a feature edge: the more
+//   curved of the two faces); plane 2: the other face of the nearest feature edge when it is nearer than h, else
+//   c_2 = +h (a plane with c_k >= 0 never acts). Identity bits 5-15: kappa_j h, the largest |curvature| of plane 1's
+//   face (11 bits over [0, 2]); bit 16: the nearest point is on a feature edge; bit 17: the mirror fell back to the
+//   nearest point.
+//   Per near-wall fluid particle and pass (wall_crossing_sample_fluid_sigma_corrected): sigma_i only, the linear
+//   filter with its second-order term taken off: sigma_lin(x) - 1/2 sum_k u_k (1 - u_k) D_k, D_k the second
+//   difference one texel either way along the axis k, u_k the place of x in its cell (1 + 2 samples per axis; 163 =
+//   the texel). No normal.
+//   Per pair (dr = r_j - r_i), nothing is sampled and nothing branches on the data:
+//     a_k = c_k - n_k . dr                       the distance of r_i to the plane k
+//     the plane k acts iff a_k > 0 and c_k < 0;  s_k = 2 otherwise ("not crossed")
+//     s_2 = a_2 / (a_2 - c_2)
+//     plane 1, with the curvature:  t^2 = |dr|^2 - (n_1 . dr)^2,
+//         eps = clamp(sigma_i - a_1, -beta kappa_j t^2, +beta kappa_j t^2), beta = 0.75;  eps = max(eps, -a_1)
+//         s_1 = 2 (a_1 + eps) / (B + sqrt(B^2 - 4 eps (a_1 + eps))),  B = (a_1 - c_1) + 2 eps
+//         (the zero of a_1 - s (a_1 - c_1) + eps (1 - s)^2: sigma_i at the fluid end, c_1 at the wall end)
+//     s = min(s_1, s_2), k* its plane; phi = s (a_k* - c_k*), d = (1 - s)(a_k* - c_k*); x_c = r_i + s dr; n_c = n_k*
+//     neither plane acts (the fluid particle is behind plane 1): phi = a_1, d = -c_1, x_c = r_i
+//   The mirror displacement r_j - r_j' is rebuilt: on a face 2 c_1 n_1; on an edge 2 (alpha n_1 + beta n_2), the offset
+//   of r_j from the nearest point of the two planes' line (n_k . (r_j - x) = c_k); half of it with the fallback.
+//   164 = 1: the particle shifting's wall segment takes the wall record's volume (as the *_mesh_normal builds).
+layout(constant_id = 163) const float WALL_CROSSING_SDF_TEXEL = 0.0;
+layout(constant_id = 164) const uint  WALL_CROSSING_SDF_WALL_SHIFT_VOLUME = 0u;
+const bool  WALL_CROSSING_MESH_WALL_SHIFT_VOLUME = (WALL_CROSSING_SDF_WALL_SHIFT_VOLUME != 0u);
+const float WALL_CROSSING_PLANES_CORRECTION_LIMIT = 0.75;            // beta
+const uint  WALL_CROSSING_PLANES_CURVATURE_SHIFT  = 5u;
+const uint  WALL_CROSSING_PLANES_CURVATURE_MASK   = 2047u;
+const float WALL_CROSSING_PLANES_CURVATURE_RANGE  = 2.0;            // kappa h is stored over [0, 2]
+const uint  WALL_CROSSING_PLANES_EDGE_BIT         = 65536u;         // 1 << 16
+const uint  WALL_CROSSING_PLANES_FALLBACK_BIT     = 131072u;        // 1 << 17
+const float WALL_CROSSING_PLANES_NOT_CROSSED      = 2.0;
+
+// the planes of the wall record the invocation works on (set by the pass when it reads the record)
+uvec3 wall_crossing_plane_words = uvec3(0u);
+
+void wall_crossing_sample_fluid_sigma_corrected(vec3 position) {
+    float linear_sigma = wall_crossing_signed_distance_sample(position);
+    vec3 place = fract((position - vec3(WALL_CROSSING_SDF_ORIGIN_X, WALL_CROSSING_SDF_ORIGIN_Y,
+                                        WALL_CROSSING_SDF_ORIGIN_Z)) / WALL_CROSSING_SDF_TEXEL - 0.5);
+    vec3 weight = place * (1.0 - place);
+    vec3 step_x = vec3(WALL_CROSSING_SDF_TEXEL, 0.0, 0.0);
+    vec3 step_y = vec3(0.0, WALL_CROSSING_SDF_TEXEL, 0.0);
+    float second_order = weight.x * (wall_crossing_signed_distance_sample(position + step_x) - 2.0 * linear_sigma
+                                     + wall_crossing_signed_distance_sample(position - step_x))
+                       + weight.y * (wall_crossing_signed_distance_sample(position + step_y) - 2.0 * linear_sigma
+                                     + wall_crossing_signed_distance_sample(position - step_y));
+    if (DIMENSION != 2u) {
+        vec3 step_z = vec3(0.0, 0.0, WALL_CROSSING_SDF_TEXEL);
+        second_order += weight.z * (wall_crossing_signed_distance_sample(position + step_z) - 2.0 * linear_sigma
+                                    + wall_crossing_signed_distance_sample(position - step_z));
+    }
+    wall_crossing_fluid_sigma = linear_sigma - 0.5 * second_order;
+}
+
+// a unit normal from its octahedral code (x in the low 16 bits, y in the high 16)
+vec3 wall_crossing_plane_normal(uint word) {
+    vec2  point = vec2(float(word & 65535u), float(word >> 16u)) * (2.0 / 65535.0) - 1.0;
+    float axis  = 1.0 - abs(point.x) - abs(point.y);
+    float fold  = max(-axis, 0.0);
+    point += mix(vec2(fold), vec2(-fold), greaterThanEqual(point, vec2(0.0)));
+    vec3 direction = vec3(point, mix(axis, 0.0, DIMENSION == 2u));
+    return direction * inversesqrt(dot(direction, direction));
+}
+
+void wall_crossing_mesh_planes_pair_geometry(vec3 fluid_position, vec3 wall_position, uint wall_identity,
+                                             out vec3 crossed_wall_normal, out float depth_ratio,
+                                             out vec3 mirror_displacement,
+                                             out vec3 wall_velocity_point, out uint wall_velocity_body) {
+    uvec3 plane_words = wall_crossing_plane_words;
+    vec3  normal_1  = wall_crossing_plane_normal(plane_words.x);
+    vec3  normal_2  = wall_crossing_plane_normal(plane_words.y);
+    float offset_1  = (float(plane_words.z & 65535u) * (2.0 / 65535.0) - 1.0) * SMOOTHING_LENGTH;      // c_1
+    float offset_2  = (float(plane_words.z >> 16u) * (2.0 / 65535.0) - 1.0) * SMOOTHING_LENGTH;        // c_2
+    float curvature = float((wall_identity >> WALL_CROSSING_PLANES_CURVATURE_SHIFT) & WALL_CROSSING_PLANES_CURVATURE_MASK)
+                    * (WALL_CROSSING_PLANES_CURVATURE_RANGE / float(WALL_CROSSING_PLANES_CURVATURE_MASK))
+                    / SMOOTHING_LENGTH;                                                                 // kappa_j
+    vec3  segment   = wall_position - fluid_position;                   // r_j - r_i
+    float along_1   = dot(normal_1, segment);
+    float along_2   = dot(normal_2, segment);
+    float fluid_1   = offset_1 - along_1;                               // a_1
+    float fluid_2   = offset_2 - along_2;                               // a_2
+    float span_1    = fluid_1 - offset_1;
+    float span_2    = fluid_2 - offset_2;
+    bool  fluid_before_1 = fluid_1 > 0.0;
+    bool  wall_behind_1  = offset_1 < 0.0;
+    bool  fluid_before_2 = fluid_2 > 0.0;
+    bool  wall_behind_2  = offset_2 < 0.0;
+    bool  acts_1 = fluid_before_1 && wall_behind_1;
+    bool  acts_2 = fluid_before_2 && wall_behind_2;
+    // plane 1 with the curvature: the correction from sigma_i, no more than the curvature explains
+    float tangential_squared = max(dot(segment, segment) - along_1 * along_1, 0.0);                    // t^2
+    float limit      = WALL_CROSSING_PLANES_CORRECTION_LIMIT * curvature * tangential_squared;
+    float correction = clamp(wall_crossing_fluid_sigma - fluid_1, -limit, limit);                      // eps
+    correction       = max(correction, -fluid_1);
+    float corrected  = fluid_1 + correction;                            // a_1 + eps
+    float linear     = span_1 + 2.0 * correction;                       // B
+    float root       = sqrt(max(linear * linear - 4.0 * correction * corrected, 0.0));
+    float crossing_1 = mix(WALL_CROSSING_PLANES_NOT_CROSSED, 2.0 * corrected / max(linear + root, 1e-30), acts_1);
+    float crossing_2 = mix(WALL_CROSSING_PLANES_NOT_CROSSED, fluid_2 / max(span_2, 1e-30), acts_2);
+    bool  first      = crossing_1 <= crossing_2;                        // k* = 1 (also when neither plane acts)
+    float crossing   = min(crossing_1, crossing_2);
+    bool  crossed    = crossing < 0.5 * (1.0 + WALL_CROSSING_PLANES_NOT_CROSSED);
+    float span       = mix(span_2, span_1, first);
+    float clamped_crossing = clamp(crossing, 0.0, 1.0);
+    crossing         = mix(0.0, clamped_crossing, crossed);
+    float crossed_phi   = crossing * span;
+    float crossed_depth = (1.0 - crossing) * span;
+    float behind_depth  = -offset_1;
+    float phi   = mix(fluid_1, crossed_phi, crossed);
+    float depth = mix(behind_depth, crossed_depth, crossed);
+    wall_velocity_point = fluid_position + crossing * segment;         // x_c
+    depth_ratio         = depth / max(phi, WALL_CROSSING_DISTANCE_FLOOR);
+    wall_velocity_body  = wall_crossing_body_id(wall_identity);
+    crossed_wall_normal = mix(normal_2, normal_1, bvec3(first));
+    // the mirror displacement r_j - r_j' from the planes
+    float cosine      = dot(normal_1, normal_2);
+    float determinant = max(1.0 - cosine * cosine, 1e-6);
+    float edge_1      = (offset_1 - cosine * offset_2) / determinant;
+    float edge_2      = (offset_2 - cosine * offset_1) / determinant;
+    vec3  to_edge     = edge_1 * normal_1 + edge_2 * normal_2;          // r_j - x_e
+    vec3  to_face     = offset_1 * normal_1;                            // r_j - x_j
+    bool  on_edge     = (wall_identity & WALL_CROSSING_PLANES_EDGE_BIT) != 0u;
+    bool  fallback    = (wall_identity & WALL_CROSSING_PLANES_FALLBACK_BIT) != 0u;
+    mirror_displacement = mix(2.0, 1.0, fallback) * mix(to_face, to_edge, bvec3(on_edge));
+    if (WALL_CROSSING_COUNT_PAIRS) {
+        atomicAdd(wall_crossing_pair_counter_words[3], 1u);
+        if (phi < 0.0) atomicAdd(wall_crossing_pair_counter_words[0], 1u);
+        if (phi < WALL_CROSSING_DISTANCE_FLOOR) atomicAdd(wall_crossing_pair_counter_words[1], 1u);
+        atomicMax(wall_crossing_pair_counter_words[2], floatBitsToUint(1.0 + depth_ratio));
+    }
+}
+#endif  // WALL_CROSSING_MESH_PLANES
 #endif  // WALL_CROSSING_MESH
 
 // where a wall's acceleration a_w is taken: the box, the wall particle; the general geometry, its nearest boundary
@@ -738,6 +889,11 @@ void wall_crossing_pair_geometry(vec3 fluid_position, vec3 wall_position, uint w
         // phase 2, round 7: the crossing from the two ends' distances and normals
         wall_crossing_mesh_normal_pair_geometry(mesh_fluid_position, mesh_wall_position, wall_identity,
                                                 mirror_displacement, crossed_wall_normal, depth_ratio,
+                                                wall_velocity_point, wall_velocity_body);
+#elif defined(WALL_CROSSING_MESH_PLANES)
+        // phase 2, round 8: the unified crossing from the wall's planes (it also rebuilds the mirror displacement)
+        wall_crossing_mesh_planes_pair_geometry(mesh_fluid_position, mesh_wall_position, wall_identity,
+                                                crossed_wall_normal, depth_ratio, mirror_displacement,
                                                 wall_velocity_point, wall_velocity_body);
 #else
         wall_crossing_mesh_pair_geometry(mesh_fluid_position, mesh_wall_position, wall_identity, mirror_displacement,

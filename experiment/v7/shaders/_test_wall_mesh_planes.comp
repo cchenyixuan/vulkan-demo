@@ -1,0 +1,54 @@
+#version 460
+#extension GL_GOOGLE_include_directive : enable
+// TEST shader of round 8's unified crossing (general geometry phase 2 round 8; experiment/wall_crossing/
+// geometry_p2_round8.py verify; not compiled by compile_shaders_v7.py: its name starts with "_"). Runs the solver's own
+// functions of wall_boundary.glsl (the WALL_CROSSING_MESH_PLANES section) on pairs from the host:
+//   test_pairs[3 n]       = (r_i, uintBitsToFloat(the identity word's bits: kappa, the edge and fallback bits))
+//   test_pairs[3 n + 1]   = (r_j, 0)
+//   test_pairs[3 n + 2]   = uintBitsToFloat(the record's three plane words), 0
+//   test_results[3 n]     = (x_c, depth ratio)                 (wall_crossing_mesh_planes_pair_geometry)
+//   test_results[3 n + 1] = (sigma_i corrected, s = (x_c - r_i) . (r_j - r_i) / |r_j - r_i|^2, n_c.x, n_c.y)
+//   test_results[3 n + 2] = (the rebuilt mirror displacement, n_c.z)
+// The signed-distance texture is the solver's (set 1 binding 15); spec const 163 is the texel. The pairs are uint
+// here (the record's words must not pass through a float).
+#define WALL_CROSSING
+#define WALL_CROSSING_MESH
+#define WALL_CROSSING_MESH_PLANES
+#include "common.glsl"
+#include "helpers.glsl"
+#include "wall_boundary.glsl"
+
+layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
+
+layout(std430, set = 1, binding = 30) readonly buffer TestPairBuffer {
+    uvec4 test_pairs[];
+};
+layout(std430, set = 1, binding = 31) writeonly buffer TestResultBuffer {
+    vec4 test_results[];
+};
+
+void main() {
+    uint test_index = gl_GlobalInvocationID.x;
+    if (test_index * 3u + 2u >= uint(test_pairs.length())) return;
+    uvec4 first  = test_pairs[3u * test_index];
+    uvec4 second = test_pairs[3u * test_index + 1u];
+    uvec4 third  = test_pairs[3u * test_index + 2u];
+    vec3 fluid_position = uintBitsToFloat(first.xyz);
+    uint wall_identity = first.w;
+    vec3 wall_position = uintBitsToFloat(second.xyz);
+    wall_crossing_plane_words = third.xyz;
+
+    wall_crossing_sample_fluid_sigma_corrected(fluid_position);
+    vec3  crossed_wall_normal;
+    float depth_ratio;
+    vec3  mirror_displacement;
+    vec3  wall_velocity_point;
+    uint  wall_velocity_body;
+    wall_crossing_mesh_planes_pair_geometry(fluid_position, wall_position, wall_identity, crossed_wall_normal,
+                                            depth_ratio, mirror_displacement, wall_velocity_point, wall_velocity_body);
+    vec3 segment = wall_position - fluid_position;
+    float crossing = dot(wall_velocity_point - fluid_position, segment) / max(dot(segment, segment), 1e-30);
+    test_results[3u * test_index]      = vec4(wall_velocity_point, depth_ratio);
+    test_results[3u * test_index + 1u] = vec4(wall_crossing_fluid_sigma, crossing, crossed_wall_normal.xy);
+    test_results[3u * test_index + 2u] = vec4(mirror_displacement, crossed_wall_normal.z);
+}
