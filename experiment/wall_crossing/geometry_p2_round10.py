@@ -390,13 +390,506 @@ def block_table(record: dict) -> None:
     write_table("block_pairs.md", lines)
 
 
+# ------------------------------------------------------------------------------------------------ the runs
+REMOTE = ROUND / "remote"
+GAP_REFERENCE = ROUND9 / "rest" / "hydrostatic" / "block_rest_v2"        # round 9's block, second geometry
+GAP_FIRST = ROUND9 / "rest" / "hydrostatic" / "block_rest"               # round 9's block, first geometry
+GAP_LINE = 3.0
+ONE_CARD_STEP = 9560.2            # µs, round 9's remote one-card timing of the N = 100 cube (analytic = unified)
+ONE_CARD_CUBE = ROUND9 / "box" / "box_run" / "cube_unified"
+DUAL_LINE = 0.002
+
+
+def series(directory: pathlib.Path) -> list:
+    with open(directory / "series.csv", encoding="utf-8") as handle:
+        return list(csv.DictReader(handle))
+
+
+def value_at(rows: list, name: str, moment: float) -> float:
+    times = np.array([float(row["time"]) for row in rows])
+    values = np.array([float(row[name]) for row in rows])
+    return float(np.interp(moment, times, values))
+
+
+def counters_of(rows: list) -> dict:
+    names = [name for name in rows[0] if name.startswith("overflow") or name in ("outside_box_count",
+                                                                               "correction_fallbacks",
+                                                                               "gradient_fallbacks")]
+    return {name: max(int(float(row[name])) for row in rows) for name in names}
+
+
+def last_fifth(rows: list, scale: float) -> tuple:
+    """(rms, max) of the fluid speed over the last fifth of the samples, over the velocity scale."""
+    tail = rows[-max(1, len(rows) // 5):]
+    rms = float(np.sqrt(np.mean([float(row["speed_root_mean_square"]) ** 2 for row in tail])))
+    return rms / scale, max(float(row["speed_maximum"]) for row in tail) / scale
+
+
+def rest_scale(summary: dict) -> float:
+    scales = summary.get("scales") or {}
+    for key in ("velocity", "speed", "sqrt_gH"):
+        if key in scales:
+            return float(scales[key])
+    return float(next(iter(scales.values()))) if scales else 1.0
+
+
+def gap_run_table() -> dict:
+    """2.2: the round-9 block's first geometry without lattice_fill.origin, at rest to t = 5."""
+    lines = ["| 算例 | 流体粒子（全程） | g | 动能：t = 1 / 2 / 5 | t = 4–5 的速度：rms / 最大（√(gH)） | 线（t = 5 的动能 ≤ 3 × 第二版的） |",
+             "|---|---|---|---|---|---|"]
+    record = {}
+    reference = value_at(series(GAP_REFERENCE), "kinetic_energy", 5.0)
+    for key, label, directory, gap_value in (
+            ("first", "上一轮第一版（盒 1.0、块 0.2，origin 写成 0）", GAP_FIRST, "+0.507"),
+            ("second", "上一轮第二版（盒 1.004、块 0.204）", GAP_REFERENCE, "+0.000"),
+            ("moved", "**本轮：第一版的几何，不写 origin（点阵自动错开）**", REMOTE / "rest" / "hydrostatic" / "block_integer",
+             "+0.507 → +0.000")):
+        if not (directory / "series.csv").exists():
+            lines.append(f"| {label} | 没跑完 | | | | |")
+            continue
+        rows = [row for row in series(directory) if float(row["time"]) <= 5.0 + 1e-6]
+        summary = json.loads((directory / "summary.json").read_text(encoding="utf-8"))
+        alive = sorted({int(row["alive"]) for row in rows})
+        energies = [value_at(rows, "kinetic_energy", moment) for moment in (1.0, 2.0, 5.0)]
+        scale = rest_scale(summary)
+        tail = [row for row in rows if float(row["time"]) >= 4.0 - 1e-6]
+        rms = float(np.sqrt(np.mean([float(row["speed_root_mean_square"]) ** 2 for row in tail]))) / scale
+        peak = max(float(row["speed_maximum"]) for row in tail) / scale
+        record[key] = {"alive": alive, "energies": energies, "rms": rms, "max": peak}
+        verdict = ""
+        if key == "moved":
+            verdict = ("过" if energies[2] <= GAP_LINE * reference else "**没过**") + f"（{energies[2] / reference:.2f} 倍）"
+        lines.append(f"| {label} | {', '.join(f'{count:,}' for count in alive)} | {gap_value} | "
+                     + " / ".join(f"{energy:.2e}" for energy in energies) + f" | {rms:.2e} / {peak:.2e} | {verdict} |")
+    record["reference"] = reference
+    write_table("gap_run.md", lines + [
+        "", "`hydrostatic.py`。上一轮的两次是到 t = 10 的本机运行，这里取到 t = 5 为止的同一段；本轮的到 t = 5，在远端的 RTX "
+            "5090，冻结的 1ea25765。三个算例的壁面都是泊松撒种加按层松弛，交点用统一写法。"])
+    return record
+
+
+BLOCK_3D_BOX_HALF = 0.64
+BLOCK_RUNS = (("rest", "静水（重力 −y）", "hydrostatic_3d_box_block_mesh", ("rest", "hydrostatic", "block3d_rest")),
+              ("cavity", "盖驱动（顶面以 (1, 0, 0) 运动）", "cavity_3d_box_block_mesh", ("box", "box_run", "block3d_cavity")),
+              ("rest_normals", "加跑的对照：静水，交点换成第七轮的组合", "hydrostatic_3d_box_block_mesh_normals",
+               ("rest", "hydrostatic", "block3d_rest_normals")))
+
+
+def nearest_particles(case: str, directory: pathlib.Path, spacing: float, support: float) -> dict | None:
+    """Where the fluid particles nearest to the wall are in a run's last state (final.npz): the mesh's exact signed
+    distance; below the distance floor (0.25 dx) and behind the surface (< 0), by the part of the wall (the block's
+    edges: within 0.5 h of an edge line of the block; the block's faces; the box)."""
+    file = directory / "final.npz"
+    if not file.exists():
+        return None
+    geometry, _, _, _ = round6.case_geometry(case)
+    surface = geometry.mesh.surface()
+    positions = np.load(file)["positions"].astype(np.float64)
+    sigma = surface.signed_distance(positions) / spacing
+    low = sigma < 0.25
+    beyond = np.sort(np.abs(np.abs(positions[low]) - BLOCK_3D_HALF), axis=1)
+    to_edge = np.linalg.norm(beyond[:, :2], axis=1)
+    to_vertex = np.linalg.norm(beyond, axis=1)
+    near_block = np.abs(positions[low]).max(axis=1) < BLOCK_3D_HALF + 0.5 * support
+    on_edge = near_block & (to_edge < 0.5 * support)
+    return {"particles": int(positions.shape[0]), "minimum": float(sigma.min()), "behind": int((sigma < 0.0).sum()),
+            "below_floor": int(low.sum()), "block_edges": int(on_edge.sum()),
+            "block_edges_far_from_vertex": int((on_edge & (to_vertex > support)).sum()),
+            "block_faces": int((near_block & ~on_edge).sum()), "box": int((~near_block).sum()),
+            "edge_distance_maximum_over_support": float(to_edge[on_edge].max() / support) if on_edge.any() else 0.0}
+
+
+def block_runs_table() -> dict:
+    """3.1: the 3-D block at rest and lid-driven, to t = 5 (and the added control with round 7's crossing)."""
+    lines = ["| 运行 | 到 t | 流体粒子（各采样时刻） | 离墙最小距离 / Δx：全程最小（出现在 t）；为负的采样时刻 | 末状态：墙后的流体粒子数；"
+             "离墙不到 0.25Δx 的（其中在块的棱线上 / 块的面上 / 盒壁旁） | 溢出 / 回退的计数（全程最大） | 末动能 | 步 / 秒 | "
+             "不丢粒子 | 没有流体粒子进入固体 |", "|---|---|---|---|---|---|---|---|---|---|"]
+    record = {}
+    for key, label, case, parts in BLOCK_RUNS:
+        directory = REMOTE.joinpath(*parts)
+        if not (directory / "summary.json").exists():
+            if key != "rest_normals":
+                lines.append(f"| {label} | 没跑完 | | | | | | | | |")
+            continue
+        rows = series(directory)
+        summary = json.loads((directory / "summary.json").read_text(encoding="utf-8"))
+        spacing = float(summary["spacing"])
+        alive = sorted({int(row["alive"]) for row in rows})
+        moments = np.array([float(row["time"]) for row in rows])
+        if "wall_distance_minimum_over_spacing" in rows[0]:
+            distance = np.array([float(row["wall_distance_minimum_over_spacing"]) for row in rows])
+        else:
+            distance = np.array([float(row["wall_distance_minimum"]) for row in rows]) / spacing
+        counters = counters_of(rows)
+        where = nearest_particles(case, directory, spacing, 4.0 * spacing)
+        entry = {"time": float(summary["time"]), "alive": alive, "distance": float(distance.min()),
+                 "distance_time": float(moments[distance.argmin()]), "negative_samples": int((distance < 0.0).sum()),
+                 "samples": int(distance.size), "counters": counters, "energy": float(rows[-1]["kinetic_energy"]),
+                 "speed": float(rows[-1]["speed_maximum"]), "rate": float(summary["steps_per_second"]), "where": where}
+        if key != "cavity":
+            entry["rms"], entry["max"] = last_fifth(rows, rest_scale(summary))
+            entry["energies"] = [value_at(rows, "kinetic_energy", moment) for moment in (1.0, 2.0, 5.0)]
+        record[key] = entry
+        overflow = max([value for name, value in counters.items() if name.startswith("overflow")] or [0])
+        fallbacks = counters.get("correction_fallbacks", 0) + counters.get("gradient_fallbacks", 0)
+        place = "—" if where is None else (f"{where['behind']}；{where['below_floor']}（{where['block_edges']} / "
+                                           f"{where['block_faces']} / {where['box']}）")
+        lines.append(f"| {label} | {entry['time']:.2f} | {', '.join(f'{count:,}' for count in alive)} | "
+                     f"{entry['distance']:+.3f}（t = {entry['distance_time']:.2f}）；{entry['negative_samples']} / "
+                     f"{entry['samples']} | {place} | {overflow} / {fallbacks} | {entry['energy']:.4e} | {entry['rate']:.0f} | "
+                     f"{'过' if len(alive) == 1 else '**没过**'} | "
+                     f"{'过' if entry['distance'] >= 0.0 else '**没过**（最深 ' + format(-entry['distance'], '.2f') + 'Δx）'} |")
+    notes = []
+    for key, label in (("rest", "静水"), ("rest_normals", "对照（第七轮的组合）")):
+        if key in record:
+            rest = record[key]
+            notes.append(f"{label}最后五分之一（t = 4–5）：速度的 rms {rest['rms']:.2e}、最大 {rest['max']:.2e} √(gH)；动能在 "
+                         "t = 1 / 2 / 5 是 " + " / ".join(f"{energy:.2e}" for energy in rest["energies"]) + "。")
+    write_table("block_runs.md", lines + [
+        "", "盒子边长 64Δx、块边长 24Δx（= 6h）、块到盒壁 20Δx（= 5h），都由 12 个三角形的网格给出，粒子也从网格生成，全走默认"
+            "（泊松撒种的壁面、贴壁填充加松弛、统一写法）；流体粒子 248,320 个。远端的 RTX 5090，冻结的 1ea25765。"
+            "“离墙距离”是到网格的带符号距离（负 = 在固体一侧）；“块的棱线上” = 离块的某条棱不到 0.5h。" + " ".join(notes)])
+    return record
+
+
+def two_rows_table() -> dict:
+    """3.2: the two rows of the summary's table that were round 8's (facet normals), once with the current code."""
+    record = {}
+    lines = ["| 算例 | 运行 | 力矩 | 窗口里的平均动能 | 粒子数守恒 | 力矩：对第八轮解析的平均 % | 动能：同 |", "|---|---|---|---|---|---|---|"]
+
+    def rotor(directory: pathlib.Path):
+        file = directory / "summary.json"
+        return json.loads(file.read_text(encoding="utf-8")) if file.exists() else None
+
+    analytic = [rotor(ROUND8 / "rotor" / f"a4_analytic_r{run}") for run in (1, 2)]
+    old = [rotor(ROUND8 / "rotor" / f"a4_unified_r{run}") for run in (1, 2)]
+    new = [entry for entry in (rotor(REMOTE / "rotor" / name) for name in ("a4_unified", "a4_unified_r2")) if entry]
+    torque = float(np.mean([entry["torque"] for entry in analytic]))
+    energy = float(np.mean([entry["kinetic_energy_window_mean"] for entry in analytic]))
+    for label, entries in (("解析的交点（第八轮）", analytic), ("统一写法，面片法向（第八轮）", old),
+                           ("**统一写法，现在的默认（本轮）**", new)):
+        if not entries:
+            lines.append(f"| 2-D 盒中转动的圆 | {label} | 没跑完 | | | | |")
+            continue
+        mean_torque = float(np.mean([entry["torque"] for entry in entries]))
+        mean_energy = float(np.mean([entry["kinetic_energy_window_mean"] for entry in entries]))
+        lines.append("| 2-D 盒中转动的圆（R = 10h，到 t = 60，平均 55–60） | " + label + " | "
+                     + "、".join(f"{entry['torque']:.6f}" for entry in entries) + " | "
+                     + "、".join(f"{entry['kinetic_energy_window_mean']:.6f}" for entry in entries) + " | "
+                     + ("是" if all(entry["alive_constant"] for entry in entries) else "**否**") + " | "
+                     + ("—" if entries is analytic else f"{100 * (mean_torque / torque - 1):+.4f}") + " | "
+                     + ("—" if entries is analytic else f"{100 * (mean_energy / energy - 1):+.4f}") + " |")
+    if new:
+        old_torque = float(np.mean([entry["torque"] for entry in old]))
+        old_energy = float(np.mean([entry["kinetic_energy_window_mean"] for entry in old]))
+        spread = (abs(old[0]["torque"] - old[1]["torque"]) / old_torque,
+                  abs(old[0]["kinetic_energy_window_mean"] - old[1]["kinetic_energy_window_mean"]) / old_energy)
+        difference = (abs(new[0]["torque"] / old_torque - 1.0), abs(new[0]["kinetic_energy_window_mean"] / old_energy - 1.0))
+        analytic_spread = (abs(analytic[0]["torque"] - analytic[1]["torque"]) / torque,
+                           abs(analytic[0]["kinetic_energy_window_mean"] - analytic[1]["kinetic_energy_window_mean"]) / energy)
+        record["rotor"] = {"torque": [entry["torque"] for entry in new],
+                           "energy": [entry["kinetic_energy_window_mean"] for entry in new],
+                           "against_analytic": (float(np.mean([entry["torque"] for entry in new])) / torque - 1.0,
+                                                float(np.mean([entry["kinetic_energy_window_mean"] for entry in new]))
+                                                / energy - 1.0),
+                           "against_old": difference, "old_spread": spread, "analytic_spread": analytic_spread}
+        beyond = difference[0] > 2 * spread[0] or difference[1] > 2 * spread[1]
+        lines += ["", f"本轮第 1 次与第八轮统一写法（两次的平均）的差：力矩 {100 * difference[0]:.4f} %、动能 {100 * difference[1]:.4f} %；"
+                      f"第八轮自己两次之间的差：{100 * spread[0]:.4f} %、{100 * spread[1]:.4f} %（两倍是 {200 * spread[0]:.4f} %、"
+                      f"{200 * spread[1]:.4f} %）。"
+                      + ("超过了两倍，补了 1 次。" if len(new) > 1 else ("**超过两倍。**" if beyond else "不超过两倍，不补。"))
+                      + f" 解析两次之间的差：{100 * analytic_spread[0]:.4f} %、{100 * analytic_spread[1]:.4f} %。"]
+    write_table("two_rows_rotor.md", lines + [
+        "", "`rotor_run.py`，同一组粒子（解析图元生成），纹理和平面取自网格。本轮的在远端的 RTX 5090，冻结的 1ea25765；"
+            "第八轮的在本机 0 号卡。力矩和动能的定义同第八轮。"])
+    lines = ["| 运行 | 到 t | 粒子数（各采样时刻） | 动能（同一时刻，末） | 最大速度 | 离墙最小距离 / Δx | 回退 / 溢出 | 步 / 秒 |",
+             "|---|---|---|---|---|---|---|---|"]
+    energies = {}
+    for key, label, directory in (("old1", "统一写法，面片法向（第八轮）第 1 次", ROUND8 / "plates" / "box_run" / "plates_unified_r1"),
+                                  ("old2", "同上第 2 次", ROUND8 / "plates" / "box_run" / "plates_unified_r2"),
+                                  ("new", "**统一写法，现在的默认（本轮）**", REMOTE / "box" / "box_run" / "plates_unified"),
+                                  ("new2", "同上，补的第 2 次", REMOTE / "box" / "box_run" / "plates_unified_r2")):
+        if not (directory / "summary.json").exists():
+            if key == "new":
+                lines.append(f"| {label} | 没跑完 | | | | | | |")
+            continue
+        rows = series(directory)
+        summary = json.loads((directory / "summary.json").read_text(encoding="utf-8"))
+        alive = sorted({int(row["alive"]) for row in rows})
+        whole = summary["whole_run"]
+        energies[key] = float(rows[-1]["kinetic_energy"])
+        lines.append(f"| {label} | {float(summary['time']):.2f} | {', '.join(f'{count:,}' for count in alive)} | "
+                     f"{energies[key]:.5f} | {float(rows[-1]['speed_maximum']):.3f} | "
+                     f"{float(whole['wall_distance_minimum_over_spacing']):.3f} | "
+                     f"{whole.get('gradient_fallbacks', 0) + whole.get('correction_fallbacks', 0)} / {whole.get('overflow', 0)} | "
+                     f"{float(summary['steps_per_second']):.0f} |")
+    if "new" in energies and "old1" in energies and "old2" in energies:
+        old_mean = 0.5 * (energies["old1"] + energies["old2"])
+        spread = abs(energies["old1"] - energies["old2"]) / old_mean
+        difference = abs(energies["new"] / old_mean - 1.0)
+        record["plates"] = {"energy": energies, "against_old": difference, "old_spread": spread,
+                            "signed": energies["new"] / old_mean - 1.0}
+        lines += ["", f"本轮与第八轮（两次的平均 {old_mean:.5f}）的差 {100 * (energies['new'] / old_mean - 1.0):+.4f} %；第八轮自己两次之间的差 "
+                      f"{100 * spread:.4f} %（两倍 {200 * spread:.4f} %）。"
+                      + ("超过了两倍，补了 1 次。" if "new2" in energies else
+                         ("**超过两倍。**" if difference > 2 * spread else "不超过两倍，不补。"))]
+    write_table("two_rows_plates.md", lines + [
+        "", "`box_run.py` 到 t = 10，3-D 圆柱加端板，同一组粒子（解析图元生成，88,260 个流体粒子），纹理和平面取自网格。"
+            "本轮的在远端的 RTX 5090，冻结的 1ea25765；第八轮的在本机 1 号卡。"])
+    return record
+
+
+def dual_tables() -> dict:
+    """3.3: the two-card timing of the N = 100 cube and the two-card accuracy of the N = 50 cube."""
+    record = {}
+    file = ROUND / "timing" / "cube_k2" / "summary.json"
+    lines = ["| 算例 | 交点 | 每步（µs）：三轮的中位数（最小–最大） | 步 / 秒（中位数） | 对解析 | 线（不比解析慢 5 % 以上） | "
+             "两张卡对一张卡的步速 |", "|---|---|---|---|---|---|---|"]
+    if file.exists():
+        summary = json.loads(file.read_text(encoding="utf-8"))
+        reference = None
+        for mode, label in (("analytic", "解析的交点"), ("unified", "统一写法")):
+            rate = (summary["labels"].get(mode) or {}).get("steady_fps")
+            if not rate:
+                lines.append(f"| 3-D 立方体 N = 100 | {label} | 没测 | | | | |")
+                continue
+            step = (1.0e6 / rate["median"], 1.0e6 / rate["maximum"], 1.0e6 / rate["minimum"])
+            reference = reference or step
+            ratio = step[0] / reference[0]
+            record[mode] = {"step": step, "ratio": ratio, "speedup": ONE_CARD_STEP / step[0]}
+            lines.append(f"| 3-D 立方体 N = 100（转 30°），两张卡 | {label} | {step[0]:.1f}（{step[1]:.1f}–{step[2]:.1f}） | "
+                         f"{rate['median']:.1f} | " + ("—" if mode == "analytic" else f"{100 * (ratio - 1):+.1f} %") + " | "
+                         + ("" if mode == "analytic" else ("过" if ratio <= 1.05 else "**没过**"))
+                         + f" | {ONE_CARD_STEP / step[0]:.2f} 倍 |")
+    write_table("dual_timing.md", lines + [
+        "", "`dual_timing.py --device-map 0,1 --no-anatomy`（不带任何时间戳），三轮交错，3000 步（前 1000 步不计），本机两张 RTX "
+            f"5090，冻结的 1ea25765。一张卡的每步时间用上一轮在远端量的 {ONE_CARD_STEP:.1f} µs（解析和统一写法相同；那是另一台机器上"
+            "同型号的卡）。"])
+    lines = ["| 卡数 | 到 t | 粒子数（全程） | 溢出、出界、回退的计数（各项全程最大） | 离墙不到下限 0.25Δx 的流体粒子（一次采样里最多） | "
+             "末动能 | t = 8–10 的平均动能 | 离墙最小距离 / Δx | 步 / 秒 |", "|---|---|---|---|---|---|---|---|---|"]
+    values = {}
+    for key, label, directory in (("one", "1（上一轮，本机 0 号卡；顶点取最近的面）", ONE_CARD_CUBE),
+                                  ("one_new", "1（本轮的代码，补跑）", ROUND / "box" / "box_run" / "cube_unified_k1"),
+                                  ("two", "**2（本机两张卡，本轮的代码）**", ROUND / "box" / "box_run" / "cube_unified_k2")):
+        if not (directory / "summary.json").exists():
+            if key == "two":
+                lines.append(f"| {label} | 没跑完 | | | | | | | |")
+            continue
+        rows = series(directory)
+        summary = json.loads((directory / "summary.json").read_text(encoding="utf-8"))
+        alive = sorted({int(row["alive"]) for row in rows})
+        counters = counters_of(rows)
+        below = max(int(float(row["below_floor_count"])) for row in rows)
+        window = [float(row["kinetic_energy"]) for row in rows if float(row["time"]) >= 8.0]      # round 7's cube_entry
+        values[key] = {"final": float(rows[-1]["kinetic_energy"]), "mean": float(np.mean(window)), "alive": alive,
+                       "counters": counters, "time": float(summary["time"])}
+        lines.append(f"| {label} | {float(summary['time']):.2f} | {', '.join(f'{count:,}' for count in alive)} | "
+                     f"{max(counters.values())}（{len(counters)} 项） | {below} | {values[key]['final']:.4f} | "
+                     f"{values[key]['mean']:.4f} | {float(summary['whole_run']['wall_distance_minimum_over_spacing']):.3f} | "
+                     f"{float(summary['steps_per_second']):.0f} |")
+    if "two" in values:
+        base = values.get("one_new") or values["one"]
+        final = values["two"]["final"] / base["final"] - 1.0
+        mean = values["two"]["mean"] / base["mean"] - 1.0
+        fine = (abs(final) <= DUAL_LINE and abs(mean) <= DUAL_LINE and len(values["two"]["alive"]) == 1
+                and max(values["two"]["counters"].values()) == 0)
+        record["accuracy"] = {"values": values, "final": final, "mean": mean, "pass": fine}
+        which = "本轮补跑的" if "one_new" in values else "上一轮的"
+        lines += ["", f"两张卡对一张卡（{which}）：末动能 {100 * final:+.4f} %，t = 8–10 的平均 {100 * mean:+.4f} %。"
+                      f"线：两个数的差都不超过 0.2 %，粒子数守恒，溢出、出界、回退的计数全为 0：{'过' if fine else '**没过**'}。"]
+    write_table("dual_accuracy.md", lines + [
+        "", "`box_run.py` 到 t = 10，立方体 N = 50（只转墙 30°，粒子由解析图元生成，132,735 个流体粒子，交点用统一写法）；平均动能取 t ≥ 8 的全部采样，与上一轮的表相同。"
+            "“离墙不到下限”一栏不是溢出计数：它数的是离墙比距离下限（0.25Δx）还近的流体粒子，公式在那里取下限。"])
+    return record
+
+
+def timing_diagnosis_table() -> dict:
+    """3.3, added: where the unified crossing loses time on two cards. (a) the bench's breakdown with time stamps
+    (one round): the kernels' GPU times per slab; (b) without time stamps: other crossings that read the texture, and
+    one frame in flight."""
+    import re
+    record = {}
+    file = ROUND / "timing" / "cube_k2_anatomy" / "summary.json"
+    lines = []
+    if file.exists():
+        summary = json.loads(file.read_text(encoding="utf-8"))["labels"]
+        keys = (("phase_b", "阶段 B（内部的修正加密度、深内部的受力）"), ("correction_density_interior", "　其中：修正加密度（内部）"),
+                ("force_deep_interior", "　其中：受力（深内部）"), ("phase_c", "阶段 C（接缝带的修正加密度、其余的受力）"),
+                ("correction_density_boundary", "　其中：修正加密度（接缝带）"), ("force", "　其中：受力"))
+        lines = ["| 量（µs，带时间戳的那一帧） | 解析：块 0 / 块 1 | 统一写法：块 0 / 块 1 | 统一写法对解析（两块的平均） |", "|---|---|---|---|"]
+        record["anatomy"] = {}
+        for key, label in keys:
+            values = {mode: [summary[mode]["slabs"][slab][key]["median_us"] for slab in ("0", "1")]
+                      for mode in ("analytic", "unified")}
+            ratio = sum(values["unified"]) / sum(values["analytic"])
+            record["anatomy"][key] = {**values, "ratio": ratio}
+            lines.append(f"| {label} | {values['analytic'][0]:.0f} / {values['analytic'][1]:.0f} | "
+                         f"{values['unified'][0]:.0f} / {values['unified'][1]:.0f} | {100 * (ratio - 1):+.1f} % |")
+        rates = {mode: summary[mode]["steady_fps"]["median"] for mode in ("analytic", "unified")}
+        record["anatomy"]["rates"] = rates
+        lines.append(f"| 带时间戳运行时的步速（步 / 秒） | {rates['analytic']:.1f} | {rates['unified']:.1f} | "
+                     f"每步 {100 * (rates['analytic'] / rates['unified'] - 1):+.1f} % |")
+        lines += ["", "`dual_timing.py --device-map 0,1`（带时间戳的分解，1 轮，6000 步、前 1000 步不计）。这是加做的诊断，不是 3.3 的线。"
+                      "带时间戳时每一帧的命令里都写时间戳，步速本身也变了（解析从 130.4 降到 "
+                      f"{rates['analytic']:.1f}，统一写法从 113.3 降到 {rates['unified']:.1f}）。"]
+    file = ROUND / "timing" / "cube_k2_variants" / "summary.json"
+    rows = []
+    if file.exists():
+        summary = json.loads(file.read_text(encoding="utf-8"))["labels"]
+        base = summary["analytic"]["steady_fps"]["median"]
+        record["variants"] = {}
+        for mode, label in (("analytic", "解析的交点（不读纹理）"), ("unified", "统一写法（读纹理，平面在记录里）"),
+                            ("normals", "第七轮的组合（读纹理和它的梯度）"), ("samples", "第六轮的取样（读纹理，每对最多再取 3 次）")):
+            rate = (summary.get(mode) or {}).get("steady_fps", {}).get("median")
+            if not rate:
+                continue
+            record["variants"][mode] = rate
+            rows.append(f"| 两帧在途（默认） | {label} | {rate:.1f} | {1.0e6 / rate:.0f} | "
+                        + ("—" if mode == "analytic" else f"{100 * (base / rate - 1):+.1f} %") + " |")
+    depth = {}
+    for mode, label in (("analytic", "解析的交点"), ("unified", "统一写法")):
+        log = ROUND / "timing" / "cube_k2_depth1" / f"{mode}.log"
+        if log.exists():
+            found = re.search(r"STEADY[^=]*= *([0-9.]+) fps", log.read_text(encoding="utf-8", errors="replace"))
+            if found:
+                depth[mode] = float(found.group(1))
+    if depth:
+        record["depth1"] = depth
+        for mode, label in (("analytic", "解析的交点"), ("unified", "统一写法")):
+            if mode in depth:
+                rows.append(f"| 一帧在途（`--depth 1`） | {label} | {depth[mode]:.1f} | {1.0e6 / depth[mode]:.0f} | "
+                            + ("—" if mode == "analytic" or "analytic" not in depth
+                               else f"{100 * (depth['analytic'] / depth[mode] - 1):+.1f} %") + " |")
+    if rows:
+        lines += ["", "| 流水 | 交点 | 步 / 秒 | 每步（µs） | 每步对同一流水下的解析 |", "|---|---|---|---|---|"] + rows
+        lines += ["", "两张卡，不带时间戳，各 1 次，3000 步（前 1000 步不计）；加做的诊断。"]
+    if lines:
+        write_table("dual_timing_diagnosis.md", lines)
+    return record
+
+
+def runs(arguments) -> int:
+    record = {"gap": gap_run_table(), "block": block_runs_table(), "two_rows": two_rows_table(), "dual": dual_tables(),
+              "timing_diagnosis": timing_diagnosis_table()}
+    save("runs.json", record)
+    return 0
+
+
+# ------------------------------------------------------------------------------------------------ 3.4
+BENCHMARK_RUN = ROUND / "bench" / "box_run" / "mesh_n100"
+BENCHMARK_REFERENCE = REPOSITORY_ROOT / "logs" / "wall_store" / "round9" / "box_run" / "L100_long"
+BENCHMARK_BOX = 0.505
+BENCHMARK_WINDOWS = (32.0, 36.0, 40.0, 44.0, 48.0)       # the starts of the box path's 4-unit windows; plateau from 44
+BENCHMARK_PLATEAU = 44.0
+BENCHMARK_LINE = 0.005
+BENCHMARK_QUANTITIES = (("u_min", "u_min"), ("v_max", "v_max"), ("v_min", "v_min"), ("w_abs_max", "|w|max"))
+
+
+def benchmark(arguments) -> int:
+    """3.4: the mesh cavity's extrema (direct fit of the tube particles, the box path's own post-processing:
+    cavity3d_round9.window_deviations) in the box path's 4-unit windows, next to the box path's long run in the same
+    windows (its tube records are on disk); the histories of the kinetic energy and of the mean density."""
+    from experiment.wall_crossing import cavity3d_round9 as benchmark_tool
+    from experiment.wall_crossing import cavity3d_extrema as extrema_methods
+    lower, upper = np.full(3, -BENCHMARK_BOX), np.full(3, BENCHMARK_BOX)
+    support = 0.04
+    record = {"windows": {}, "runs": {}}
+    samples = {}
+    for key, directory in (("box", BENCHMARK_REFERENCE), ("mesh", BENCHMARK_RUN)):
+        samples[key], _ = extrema_methods.tube_samples(directory / "tubes")
+        summary_file = directory / "summary.json"
+        rows = series(directory)
+        entry = {"reached": max(sample["time"] for sample in samples[key]), "records": len(samples[key]),
+                 "alive": sorted({int(row["alive"]) for row in rows}),
+                 "counters": counters_of(rows),
+                 "below_floor": max(int(float(row["below_floor_count"])) for row in rows),
+                 "history": {str(moment): {"kinetic_energy": value_at(rows, "kinetic_energy", moment),
+                                           "density_mean": value_at(rows, "density_mean", moment),
+                                           "speed_maximum": value_at(rows, "speed_maximum", moment)}
+                             for moment in (5.0, 10.0, 20.0, 30.0, 40.0, 44.0, 48.0, 52.0)
+                             if moment <= float(rows[-1]["time"]) + 0.2},
+                 "wall_distance": min(float(row["wall_distance_minimum_over_spacing"]) for row in rows)}
+        if summary_file.exists():
+            summary = json.loads(summary_file.read_text(encoding="utf-8"))
+            entry.update({"steps": summary["steps"], "time": summary["time"], "rate": summary["steps_per_second"],
+                          "particles": summary["fluid_particles"], "end_reason": summary.get("end_reason")})
+        else:
+            rates = [float(row["steps_per_second"]) for row in rows if float(row["steps_per_second"]) > 0]
+            entry.update({"rate": float(np.median(rates[len(rates) // 2:])) if rates else float("nan"),
+                          "time": float(rows[-1]["time"])})
+        record["runs"][key] = entry
+    reached = record["runs"]["mesh"]["reached"]
+    for start in BENCHMARK_WINDOWS:
+        if start + benchmark_tool.WINDOW > reached + 0.3:
+            continue
+        row = {}
+        for key in ("box", "mesh"):
+            chunk = [sample for sample in samples[key]
+                     if start - 1e-9 <= sample["time"] < start + benchmark_tool.WINDOW - 1e-9]
+            row[key] = {"records": len(chunk), **benchmark_tool.window_deviations(chunk, lower, upper, 100, support)}
+        record["windows"][str(start)] = row
+        print(f"[benchmark] window {start:g}-{start + 4:g}: {json.dumps(row, default=float)}", flush=True)
+        save("benchmark.json", record)
+    save("benchmark.json", record)
+    benchmark_table(record)
+    return 0
+
+
+def benchmark_table(record: dict) -> None:
+    lines = ["| 窗口（t） | 记录数（盒子 / 网格） | 量 | 盒子路径（相对 A&K 表 10） | 网格路径 | 差（网格 − 盒子，百分点） |", "|---|---|---|---|---|---|"]
+    plateau = {key: {name: [] for name, _ in BENCHMARK_QUANTITIES} for key in ("box", "mesh")}
+    for start, row in sorted(record["windows"].items(), key=lambda item: float(item[0])):
+        on_plateau = float(start) >= BENCHMARK_PLATEAU - 1e-9
+        for index, (name, label) in enumerate(BENCHMARK_QUANTITIES):
+            if on_plateau:
+                for key in ("box", "mesh"):
+                    plateau[key][name].append(row[key][name])
+            lines.append((f"| {float(start):g}–{float(start) + 4:g}{'（平台）' if on_plateau else ''} | "
+                          f"{row['box']['records']} / {row['mesh']['records']} | " if index == 0 else "| | | ")
+                         + f"{label} | {100 * row['box'][name]:+.2f} % | {100 * row['mesh'][name]:+.2f} % | "
+                           f"{100 * (row['mesh'][name] - row['box'][name]):+.2f} |")
+    verdicts = {}
+    count = len(plateau["box"]["u_min"])
+    if count:
+        for index, (name, label) in enumerate(BENCHMARK_QUANTITIES):
+            box, mesh = float(np.mean(plateau["box"][name])), float(np.mean(plateau["mesh"][name]))
+            verdicts[name] = abs(mesh - box) <= BENCHMARK_LINE
+            line = ("过" if verdicts[name] else "**没过**") if name in ("u_min", "v_max") else "（不设线）"
+            lines.append((f"| **平台 t = 44–{44 + 4 * count:g} 的平均（{count} 个窗口）** | | " if index == 0 else "| | | ")
+                         + f"**{label}** | **{100 * box:+.2f} %** | **{100 * mesh:+.2f} %** | **{100 * (mesh - box):+.2f}** {line} |")
+    box, mesh = record["runs"]["box"], record["runs"]["mesh"]
+    write_table("benchmark.md", lines + [
+        "", "两次运行用同一套后处理（`cavity3d_round9.window_deviations`：中心线细管里的粒子直接拟合，窗口内各记录合在一起），"
+            "盒子取 [−0.505, 0.505]³，窗口与 `wall_store_report.md` 15.4 的表相同（[t, t + 4)）。偏差 = (\\|值\\| − \\|表 10 的值\\|) / "
+            "\\|表 10 的值\\|，负的是变弱。盒子路径 = `logs/wall_store/round9/box_run/L100_long`（当时的运行，细管记录还在，没有重跑；"
+            "它在 t ≥ 44 的 6 个窗口的平均是 −1.94 / −1.80 / −1.42 / +1.35 %）。线：u_min、v_max 的差不超过 0.5 个百分点。"])
+    lines = ["| 项 | 盒子路径（L100_long，11-25） | 网格路径（本轮） |", "|---|---|---|",
+             f"| 跑到 | t = {box.get('time', box['reached']):.2f} | t = {mesh.get('time', mesh['reached']):.2f} |",
+             f"| 流体粒子（各采样时刻） | {', '.join(f'{count:,}' for count in box['alive'])} | "
+             f"{', '.join(f'{count:,}' for count in mesh['alive'])} |",
+             f"| 溢出、出界、回退的计数（各项全程最大） | {max(box['counters'].values())} | {max(mesh['counters'].values())} |",
+             f"| 离墙不到下限 0.25Δx 的流体粒子（一次采样里最多） | {box['below_floor']} | {mesh['below_floor']} |",
+             f"| 离墙最小距离 / Δx（全程） | {box['wall_distance']:.3f} | {mesh['wall_distance']:.3f} |",
+             f"| 步 / 秒（两张卡） | {box['rate']:.1f} | {mesh['rate']:.1f} |"]
+    for moment in ("5.0", "10.0", "20.0", "30.0", "40.0", "44.0", "48.0", "52.0"):
+        if moment in box["history"] and moment in mesh["history"]:
+            one, two = box["history"][moment], mesh["history"][moment]
+            lines.append(f"| t = {float(moment):g}：动能；平均密度 − ρ₀；最大速度 | {one['kinetic_energy']:.4f}；"
+                         f"{one['density_mean'] - 1000.0:+.4f}；{one['speed_maximum']:.3f} | {two['kinetic_energy']:.4f}"
+                         f"（{100 * (two['kinetic_energy'] / one['kinetic_energy'] - 1):+.2f} %）；"
+                         f"{two['density_mean'] - 1000.0:+.4f}；{two['speed_maximum']:.3f} |")
+    write_table("benchmark_runs.md", lines + [
+        "", "两次都是本机两张 RTX 5090、`box_run.py`、每 0.1 采样一次、每 0.5 存一次细管。盒子路径那次另外每 0.5 取一次中心线"
+            "（`--lines-time`），网格路径这次没有取，另加了每 20,000 步一次的非有限值检查。"])
+
+
 # ------------------------------------------------------------------------------------------------ main
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
     sub = commands.add_parser("vertex")
     sub.add_argument("--fluid", type=int, default=30_000)
-    for name in ("gap", "gap-table", "block", "block-table", "vertex-table"):
+    for name in ("gap", "gap-table", "block", "block-table", "vertex-table", "runs", "benchmark", "benchmark-table"):
         commands.add_parser(name)
     arguments = parser.parse_args()
     if arguments.command == "gap-table":
@@ -408,7 +901,11 @@ def main() -> int:
     if arguments.command == "vertex-table":
         vertex_table(load("vertex.json"))
         return 0
-    return {"vertex": vertex, "gap": gap, "block": block}[arguments.command](arguments)
+    if arguments.command == "benchmark-table":
+        benchmark_table(load("benchmark.json"))
+        return 0
+    return {"vertex": vertex, "gap": gap, "block": block, "runs": runs,
+            "benchmark": benchmark}[arguments.command](arguments)
 
 
 if __name__ == "__main__":

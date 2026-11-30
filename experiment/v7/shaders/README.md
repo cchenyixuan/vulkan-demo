@@ -492,6 +492,20 @@ fail with test meshes whose vertices lie ON the circle / sphere (Taylor-Couette 
 -0.13 %): an inscribed mesh is smaller than the surface by ~L^2 / 8R, and meshes of the same edge that enclose the same
 area / volume pass (0.91x; +0.005 %).
 
+Phase 2, round 10 (`claude/general_geometry_phase2_report.md` 第十轮 and the updated 第二期小结: the close of phase
+2). **No shader changed**: all 161 modules are byte-identical to round 9's. On the host, plane 2 of a wall nearest to a
+vertex of three faces is now the face the wall is deepest behind (`wall_planes_v7.wall_planes`, `vertex_face`
+"deepest"; those pairs' median error 24 % -> 0.01 %). Measured with these modules: (1) a wall less than h deep behind
+THREE faces of a solid that pokes into the fluid (next to a vertex of a cube block) holds only two of them; the pairs
+whose line enters through the third face (0.79 % of the block's pairs) take the guard value 9 times in 10, so 0.69 %
+of the block's pairs are off by more than 10 %, all of this kind, while every pair at such a solid's EDGES is right;
+(2) in a run, fluid particles come to sit ON the edge lines of such a block in 3-D, up to 0.13 dx behind the surface
+(none lost; the same with the `*_mesh_normal` modules; not seen at a 2-D corner); (3) **on two cards the
+`*_mesh_planes` modules run 15 % slower per step than the analytic crossing** (turned N = 100 cube: 8826 against 7669
+us; equal on one card, 9560 us), while the `*_mesh_normal` modules run 5 % faster than the analytic ones and the
+`*_mesh` ones 5 % slower. The bench's breakdown with time stamps has the kernels within -1 .. +4 %, one frame in flight
+shows the same gap, the long slab is slab 1: the cause is not found.
+
 Free: none in 116-130. `_test_seam_layout.py` (`check_packed_shader_layout`) fails when one id names two constants.
 
 ---

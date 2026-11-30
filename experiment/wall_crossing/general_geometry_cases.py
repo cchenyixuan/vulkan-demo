@@ -1323,7 +1323,10 @@ LATER_DEFAULT_CASES = ("hydrostatic_2d_triangle_default", "cavity_2d_n250_rot45_
                        "cavity_2d_n250_rot45_walls_smooth_lid", "cavity3d_n50_rot45_walls",
                        "taylor_couette_3d_default_rule6",      # phase 2 round 4's rule 6
                        "hydrostatic_2d_hexagon_default_rule7",  # phase 2 round 5's rule 7
-                       "hydrostatic_3d_hexagonal_prism_default")   # phase 2 round 5, 2.3: rule 6 on a prism
+                       "hydrostatic_3d_hexagonal_prism_default",   # phase 2 round 5, 2.3: rule 6 on a prism
+                       # phase 2 round 10: a mesh's region with no key of the walls or the fluid written
+                       "hydrostatic_3d_box_block_mesh", "hydrostatic_3d_box_block_mesh_normals",
+                       "cavity_3d_box_block_mesh", "cavity3d_re1000_n100_hdx4_mesh")
 PHASE2_ROUND3_GENERATION = (   # 4.1: every geometry of round 2's re-judging and the two 45-degree ones
     "cavity_2d_n250_box_lattice", "cavity_2d_n250_rot30_walls", "cavity_2d_n250_rot45_walls", "hydrostatic_2d_hexagon",
     "hydrostatic_2d_triangle", "hydrostatic_2d_circle", "taylor_couette_2d_r10", "taylor_couette_2d_r20",
@@ -2347,7 +2350,15 @@ def write_phase2_round10(force: bool) -> None:
                       f"upper: [{extent:g}, {extent:g}, {extent:g}]}}\n")],
                     f"{ROUND10_LABEL}, 3.1: {what} The box's top face (y = +{box:g}, the group lid) moves at (1, 0, 0); "
                     "no gravity; the material library of the N = 50 cavity.", force)
-    for target, groups in ((ROUND10_BLOCK_3D_STATIC, None), (ROUND10_BLOCK_3D_CAVITY, {"y+": "lid"})):
+    # added (beyond the brief), a control of 3.1: the block at rest with round 7's crossing (normals), to see whether the
+    # fluid particles that reach the block's edges do so with the unified crossing only
+    own_header_case(ROUND10_BLOCK_3D_STATIC, ROUND10_BLOCK_3D_STATIC + "_normals",
+                    [("          - {file: block.obj, fluid: outside}\n",
+                      "          - {file: block.obj, fluid: outside}\n        crossing: normals\n")],
+                    f"{ROUND10_LABEL}, 3.1 (added control): {ROUND10_BLOCK_3D_STATIC} with round 7's crossing "
+                    "(mesh.crossing normals) in place of the default (unified).", force)
+    for target, groups in ((ROUND10_BLOCK_3D_STATIC, None), (ROUND10_BLOCK_3D_STATIC + "_normals", None),
+                           (ROUND10_BLOCK_3D_CAVITY, {"y+": "lid"})):
         write_mesh(target, "box.obj", mesh_shapes.box_3d((-box,) * 3, (box,) * 3, groups=groups), 3)
         write_mesh(target, "block.obj", mesh_shapes.box_3d((-block,) * 3, (block,) * 3), 3)
 
