@@ -35,7 +35,7 @@ numerics:
   pst_main: 0.1
   pst_anti: 0.0005
   defrag_enabled: true
-  defrag_cadence: 1000
+  defrag_cadence: 200
   defrag_order: prefix
   wall_boundary: crossing
   volume_constraint:

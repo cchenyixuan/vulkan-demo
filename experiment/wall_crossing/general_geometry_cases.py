@@ -1971,7 +1971,9 @@ def write_phase2_round7(force: bool) -> None:
     # cube larger than 50 dx (the sphere's diameter is 48 dx): the side is 80 dx (the gap to the faces 16 dx = 4 h)
     axis = np.array([1.0, 1.0, 1.0]) / math.sqrt(3.0)
     turn_3d = rotation(30.0, axis)
-    numerics_3d = NUMERICS_2D.replace("  defrag_cadence: 1000\n", "  defrag_cadence: 1000\n  defrag_order: prefix\n")
+    # c0 = 20: dt = 6e-4, five times the N = 50 cube's; the defrag cadence 200 keeps its interval in time (0.12), which
+    # the volume constraint's update interval (0.2) needs
+    numerics_3d = NUMERICS_2D.replace("  defrag_cadence: 1000\n", "  defrag_cadence: 200\n  defrag_order: prefix\n")
     primitives_3d = box_primitives(ROTOR_3D_HALF_WIDTH, 3, turn_3d, lid_body=0) + [
         {"type": "sphere", "name": "sphere", "centre": (0.0, 0.0, 0.0), "radius": ROTOR_3D_RADIUS, "fluid": "outside",
          "body": 1}]
