@@ -746,6 +746,52 @@ def structure(arguments) -> int:
     return 0
 
 
+# ------------------------------------------------------------------------------------------------ slopes
+SLOPE_KEYS = (("speed_maximum", "最大速度（m/s）"), ("speed_maximum_inside", "盒内最大速度（m/s）"),
+              ("speed_root_mean_square", "均方根速度（m/s）"),
+              ("pressure_error_root_mean_square", "去电平压力误差均方根（Pa）"),
+              ("diagnostic_pressure_level", "诊断：电平（Pa）"))
+
+
+def slopes(arguments) -> int:
+    """The long runs (item B1): per run the least-squares line over the samples with --from <= t <= the end of
+    every quantity of SLOPE_KEYS: the value at the window's start and end from the line, the slope per time unit
+    and per 90 time units relative to the window's mean, and the means of the first and the last tenth of the
+    window. Writes <out>/slopes.md and slopes.json and copies each run's series.csv to <out>/<name>_series.csv."""
+    out = (REPOSITORY_ROOT / arguments.out).resolve()
+    out.mkdir(parents=True, exist_ok=True)
+    lines = [f"| 运行 | 量 | 窗口 | 斜率（每时间单位） | 斜率 × 窗口长 ÷ 窗口平均 | 前 1/10 平均 | 后 1/10 平均 |",
+             "|---|---|---|---|---|---|---|"]
+    record = {}
+    for name in arguments.runs:
+        run = load_run(name)
+        if run is None:
+            print(f"[th551] {name}: no summary", flush=True)
+            continue
+        rows = [row for row in run["series"] if row["time"] >= arguments.start - 1e-9]
+        time_values = np.array([row["time"] for row in rows])
+        length = time_values[-1] - time_values[0]
+        tenth = max(1, len(rows) // 10)
+        record[name] = {"run_id": run["summary"]["run_id"], "commit": run["summary"]["commit"],
+                        "window": [float(time_values[0]), float(time_values[-1])], "quantities": {}}
+        for key, label in SLOPE_KEYS:
+            values = np.array([row[key] for row in rows], dtype=np.float64)
+            slope, intercept = np.polyfit(time_values, values, 1)
+            relative = slope * length / values.mean() if values.mean() != 0 else float("nan")
+            record[name]["quantities"][key] = {"slope": float(slope), "intercept": float(intercept),
+                                               "relative_change_over_window": float(relative),
+                                               "first_tenth_mean": float(values[:tenth].mean()),
+                                               "last_tenth_mean": float(values[-tenth:].mean())}
+            lines.append(f"| `{name}`（{run['summary']['run_id']}） | {label} | {time_values[0]:.2f}–{time_values[-1]:.2f} | "
+                         f"{slope:+.3e} | {relative:+.3f} | {values[:tenth].mean():.4g} | {values[-tenth:].mean():.4g} |")
+        shutil.copyfile(run["directory"] / "series.csv", out / f"{name}_series.csv")
+    (out / "slopes.json").write_text(json.dumps(record, indent=1) + "\n", encoding="utf-8", newline="\n")
+    text = "\n".join(lines) + "\n"
+    (out / "slopes.md").write_text(text, encoding="utf-8", newline="\n")
+    print(text)
+    return 0
+
+
 # ------------------------------------------------------------------------------------------------ markdown
 GROUP_NAMES = {"crossing": "(i) crossing", "adami": "(ii) adami"}
 
@@ -914,11 +960,15 @@ def main() -> int:
     structure_parser = commands.add_parser("structure")
     structure_parser.add_argument("--runs", nargs="+", required=True)
     structure_parser.add_argument("--out", default="claude/thesis_data/ch5_hydrostatic")
+    slopes_parser = commands.add_parser("slopes")
+    slopes_parser.add_argument("--runs", nargs="+", required=True)
+    slopes_parser.add_argument("--start", type=float, default=10.0)
+    slopes_parser.add_argument("--out", default="claude/thesis_data/ch5_hydrostatic/long_runs")
     markdown_parser = commands.add_parser("markdown")
     markdown_parser.add_argument("--dir", default="claude/thesis_data/ch5_hydrostatic")
     arguments = parser.parse_args()
     return {"run": run_case, "queue": queue, "tables": tables, "voxel-order": voxel_order,
-            "markdown": markdown, "structure": structure}[arguments.command](arguments)
+            "markdown": markdown, "structure": structure, "slopes": slopes}[arguments.command](arguments)
 
 
 if __name__ == "__main__":
