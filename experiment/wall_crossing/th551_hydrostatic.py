@@ -663,6 +663,89 @@ def voxel_order(arguments) -> int:
     return 0
 
 
+# ------------------------------------------------------------------------------------------------ structure
+STRUCTURE_LAYER_EDGES = (0.0, 1.0, 2.0, 3.0, 5.0, 10.0, 25.0, np.inf)
+STRUCTURE_CELLS = 20
+
+
+def structure(arguments) -> int:
+    """The velocity field of a run's last sample (final.npz; item B2): the rms speed and the share of the kinetic
+    energy by wall-distance layer (particles outside the box apart), and the flow averaged over a coarse grid of
+    STRUCTURE_CELLS^2 cells over the box (the share of the kinetic energy in the cell means: a box-wide circulation
+    has most of it there, a flow confined to the walls or to particle-scale noise little). Writes
+    <out>/structure.md and <out>/structure.png (the cell-mean flow of every run given, its own log colour scale)."""
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from experiment.wall_crossing.report_figures import INK_PRIMARY, INK_SECONDARY, setup_style
+    out = (REPOSITORY_ROOT / arguments.out).resolve()
+    out.mkdir(parents=True, exist_ok=True)
+    lines = ["| 运行 | 区域 | 粒子数 | 均方根速度（m/s） | 动能占比 |", "|---|---|---|---|---|"]
+    grid_lines = ["| 运行 | 格子平均流的动能占比 | 格子平均速度的最大值（m/s）与位置 | 格子平均速度的中位数（m/s） |",
+                  "|---|---|---|---|"]
+    setup_style()
+    figure, axes = plt.subplots(1, len(arguments.runs), figsize=(4.6 * len(arguments.runs), 4.3), squeeze=False)
+    for axis, name in zip(axes[0], arguments.runs):
+        directory = LOG_ROOT / "hydrostatic" / name
+        summary = json.loads((directory / "summary.json").read_text(encoding="utf-8"))
+        final = np.load(directory / "final.npz")
+        positions, velocities = final["positions"].astype(np.float64), final["velocities"].astype(np.float64)
+        distance = final["wall_distance"].astype(np.float64) / summary["spacing"]
+        lower, upper = np.asarray(summary["box_lower"]), np.asarray(summary["box_upper"])
+        energy = (velocities ** 2).sum(axis=1)
+        total = float(energy.sum())
+        label = f"`{name}`（{summary['run_id']}，t = {float(final['time']):.2f}）"
+        outside = distance < 0.0
+        if outside.any():
+            lines.append(f"| {label} | 盒外 | {int(outside.sum())} | {np.sqrt(energy[outside].mean()):.3e} | "
+                         f"{energy[outside].sum() / total:.1%} |")
+        for first_edge, last_edge in zip(STRUCTURE_LAYER_EDGES[:-1], STRUCTURE_LAYER_EDGES[1:]):
+            mask = (distance >= first_edge) & (distance < last_edge)
+            if mask.any():
+                upper_text = "∞" if np.isinf(last_edge) else f"{last_edge:g}"
+                lines.append(f"| {label} | [{first_edge:g}, {upper_text}) Δx | {int(mask.sum())} | "
+                             f"{np.sqrt(energy[mask].mean()):.3e} | {energy[mask].sum() / total:.1%} |")
+        inside = ~outside
+        cell = np.floor((positions[inside, :2] - lower[:2]) / (upper[:2] - lower[:2]) * STRUCTURE_CELLS).astype(int)
+        cell = np.clip(cell, 0, STRUCTURE_CELLS - 1)
+        index = cell[:, 0] * STRUCTURE_CELLS + cell[:, 1]
+        count = np.bincount(index, minlength=STRUCTURE_CELLS ** 2)
+        mean_u = np.bincount(index, weights=velocities[inside, 0], minlength=STRUCTURE_CELLS ** 2) / np.maximum(count, 1)
+        mean_v = np.bincount(index, weights=velocities[inside, 1], minlength=STRUCTURE_CELLS ** 2) / np.maximum(count, 1)
+        mean_energy = float((count * (mean_u ** 2 + mean_v ** 2)).sum())
+        mean_speed = np.sqrt(mean_u ** 2 + mean_v ** 2)
+        largest = int(np.argmax(mean_speed))
+        centre = lower[:2] + (np.array([largest // STRUCTURE_CELLS, largest % STRUCTURE_CELLS]) + 0.5) \
+            * (upper[:2] - lower[:2]) / STRUCTURE_CELLS
+        grid_lines.append(f"| {label} | {mean_energy / float(energy[inside].sum()):.1%} | {mean_speed.max():.3e}"
+                          f"（{centre[0]:+.3f}, {centre[1]:+.3f}） | {np.median(mean_speed):.3e} |")
+        centres = (np.arange(STRUCTURE_CELLS) + 0.5) / STRUCTURE_CELLS
+        x_grid, y_grid = np.meshgrid(lower[0] + centres * (upper[0] - lower[0]),
+                                     lower[1] + centres * (upper[1] - lower[1]), indexing="ij")
+        speed_grid = mean_speed.reshape(STRUCTURE_CELLS, STRUCTURE_CELLS)
+        image = axis.pcolormesh(x_grid, y_grid, np.log10(np.maximum(speed_grid, 1e-12)), cmap="Blues", shading="auto")
+        axis.quiver(x_grid, y_grid, mean_u.reshape(x_grid.shape) / np.maximum(speed_grid, 1e-30),
+                    mean_v.reshape(x_grid.shape) / np.maximum(speed_grid, 1e-30), color=INK_PRIMARY, scale=32,
+                    width=0.004, alpha=0.8)
+        colour_bar = figure.colorbar(image, ax=axis, shrink=0.85)
+        colour_bar.set_label("log10 格子平均速度（m/s）", color=INK_SECONDARY)
+        axis.set_aspect("equal")
+        axis.set_xlim(lower[0], upper[0])
+        axis.set_ylim(lower[1], upper[1])
+        axis.grid(False)
+        axis.set_title(f"{summary['wall_boundary']}：{name}（t = {float(final['time']):.2f}）")
+        axis.set_xlabel("x（m）")
+        axis.set_ylabel("y（m）")
+    figure.suptitle(f"{STRUCTURE_CELLS} × {STRUCTURE_CELLS} 格子平均的流动（箭头只示方向）", color=INK_PRIMARY, x=0.02,
+                    ha="left", fontsize=10)
+    figure.tight_layout()
+    figure.savefig(out / "structure.png")
+    text = "\n".join(lines) + "\n\n" + "\n".join(grid_lines) + "\n"
+    (out / "structure.md").write_text(text, encoding="utf-8", newline="\n")
+    print(text)
+    return 0
+
+
 # ------------------------------------------------------------------------------------------------ markdown
 GROUP_NAMES = {"crossing": "(i) crossing", "adami": "(ii) adami"}
 
@@ -828,11 +911,14 @@ def main() -> int:
     order_parser.add_argument("--cases", nargs="+", default=[
         "cases/wall_crossing/hydrostatic_2d_n250_g30_crossing/case.yaml",
         "cases/wall_crossing/hydrostatic_2d_n250_g30_adami/case.yaml"])
+    structure_parser = commands.add_parser("structure")
+    structure_parser.add_argument("--runs", nargs="+", required=True)
+    structure_parser.add_argument("--out", default="claude/thesis_data/ch5_hydrostatic")
     markdown_parser = commands.add_parser("markdown")
     markdown_parser.add_argument("--dir", default="claude/thesis_data/ch5_hydrostatic")
     arguments = parser.parse_args()
     return {"run": run_case, "queue": queue, "tables": tables, "voxel-order": voxel_order,
-            "markdown": markdown}[arguments.command](arguments)
+            "markdown": markdown, "structure": structure}[arguments.command](arguments)
 
 
 if __name__ == "__main__":

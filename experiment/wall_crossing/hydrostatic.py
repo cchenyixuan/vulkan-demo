@@ -4,6 +4,8 @@ does the pressure settle on the hydrostatic solution?
 
     # the cases (2-D: the n250 cavity geometry with the lid at rest; 3-D: a generated box)
     .venv/Scripts/python.exe -m experiment.wall_crossing.hydrostatic make-cases
+    # the 30-degree box (crossing, adami) on the 500^2 and 1000^2 cavity geometry
+    .venv/Scripts/python.exe -m experiment.wall_crossing.hydrostatic make-cases --resolutions 500 1000
     # one run
     .venv/Scripts/python.exe -m experiment.wall_crossing.hydrostatic run --case cases/wall_crossing/hydrostatic_2d_n250_gy_crossing/case.yaml \
         --name 2d_n250_gy_crossing --device 1 --uuid ae137c668a40f5acaab90a83f7cda175 --time 10
@@ -143,6 +145,66 @@ def make_cases(force: bool = False) -> list:
                 volume_constraint=mode in VOLUME_CONSTRAINT_MODES,
                 comment=f"hydrostatic box, gravity direction {direction}")
             written.append(write_box_case(directory, specification))
+    return written
+
+
+def make_cases_at_resolution(resolution: int, force: bool = False) -> list:
+    """The 2-D box of make_cases on the cavity geometry of another resolution (cases/lid_driven_cavity_2d_n<N>_
+    xi0p001_eps0p0025: 500, 1000), gravity 30 degrees off -y (g30), modes crossing (with the volume constraint, as
+    at 250^2) and adami: cases/wall_crossing/hydrostatic_2d_n<N>_g30_<mode>. The same text replacements as
+    make_cases with n250 replaced by n<N> (the base cases differ in h, the particle radius, the pool and their
+    particle files only)."""
+    if resolution == 250:
+        raise ValueError("250: make_cases writes these")
+    written = []
+    tag = f"n{resolution}"
+    base = REPOSITORY_ROOT / "cases" / f"lid_driven_cavity_2d_{tag}_xi0p001_eps0p0025" / "case.yaml"
+    base_text = base.read_text(encoding="utf-8").replace("\r\n", "\n")
+    replacements = (
+        ("  gravity: [0.0, 0.0, 0.0]\n", None),
+        ("material_library: ../../materials/standard.yaml", "material_library: ../../../materials/standard.yaml"),
+        (f"    - {{file: ../lid_driven_cavity_2d_{tag}/wall_top.obj, material: stick_lid}}",
+         f"    - {{file: ../../lid_driven_cavity_2d_{tag}/wall_top.obj, material: stick_wall}}   # the lid at rest"),
+        (f"  frame: ../lid_driven_cavity_2d_{tag}/frame.obj", f"  frame: ../../lid_driven_cavity_2d_{tag}/frame.obj"),
+        (f"    - {{file: ../lid_driven_cavity_2d_{tag}/domain.obj,   material: stick_water}}",
+         f"    - {{file: ../../lid_driven_cavity_2d_{tag}/domain.obj,   material: stick_water}}"),
+        (f"    - {{file: ../lid_driven_cavity_2d_{tag}/wall.obj,     material: stick_wall}}",
+         f"    - {{file: ../../lid_driven_cavity_2d_{tag}/wall.obj,     material: stick_wall}}"),
+        ("  use_prefix_sum_defrag: false\n", None),
+    )
+    for old, _ in replacements:
+        if base_text.count(old) != 1:
+            raise ValueError(f"{base}: expected exactly one {old!r}")
+    direction = "g30"
+    gravity = [float(round(GRAVITY_MAGNITUDE * float(component), 9)) for component in DIRECTIONS_2D[direction]]
+    for mode in ("crossing", "adami"):
+        wall_boundary, continuity = MODES[mode]
+        directory = CASE_ROOT / f"hydrostatic_2d_{tag}_{direction}_{mode}"
+        target = directory / "case.yaml"
+        if target.exists() and not force:
+            continue
+        option = f"  use_prefix_sum_defrag: false\n  wall_boundary: {wall_boundary}\n"
+        if mode in VOLUME_CONSTRAINT_MODES:
+            option += VOLUME_CONSTRAINT_LINES_2D
+        if continuity is not None:
+            option += f"  wall_crossing:\n    continuity: {continuity}\n"
+        text = base_text
+        for old, new in replacements:
+            if old.startswith("  gravity"):
+                new = f"  gravity: {gravity!r}\n"
+            elif old.startswith("  use_prefix_sum_defrag"):
+                new = option
+            text = text.replace(old, new)
+        header = ("schema_version: 2\n\n"
+                  f"# HYDROSTATIC BOX (experiment/wall_crossing/hydrostatic.py make-cases --resolutions): the {tag} cavity\n"
+                  f"# geometry of cases/lid_driven_cavity_2d_{tag}_xi0p001_eps0p0025 with the lid at rest (stick_wall),\n"
+                  f"# gravity {gravity} (|g| H / c0^2 = 1e-3, direction {direction}) and wall_boundary "
+                  f"{wall_boundary}" + (f" (continuity {continuity})" if continuity else "") + ".\n")
+        if not text.startswith("schema_version: 2\n"):
+            raise ValueError(f"{base} does not start with the schema line")
+        directory.mkdir(parents=True, exist_ok=True)
+        target.write_text(header + text[len("schema_version: 2\n"):], encoding="utf-8", newline="\n")
+        written.append(target)
     return written
 
 
@@ -446,6 +508,9 @@ def main() -> int:
     commands = parser.add_subparsers(dest="command", required=True)
     make_parser = commands.add_parser("make-cases")
     make_parser.add_argument("--force", action="store_true", help="rewrite existing generated case files")
+    make_parser.add_argument("--resolutions", type=int, nargs="+", default=None,
+                             help="instead: the g30 crossing / adami boxes on the cavity geometry of these "
+                                  "resolutions (500, 1000; make_cases_at_resolution)")
     run_parser = commands.add_parser("run")
     run_parser.add_argument("--case", required=True)
     run_parser.add_argument("--name", required=True)
@@ -457,7 +522,10 @@ def main() -> int:
     table_parser.add_argument("--out", default="claude/wall_crossing/hydrostatic")
     arguments = parser.parse_args()
     if arguments.command == "make-cases":
-        for path in make_cases(arguments.force):
+        paths = (make_cases(arguments.force) if arguments.resolutions is None else
+                 [path for resolution in arguments.resolutions
+                  for path in make_cases_at_resolution(resolution, arguments.force)])
+        for path in paths:
             print(f"wrote {path.relative_to(REPOSITORY_ROOT)}")
         return 0
     if arguments.command == "run":
