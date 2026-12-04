@@ -39,8 +39,10 @@ method of experiment/seam_audit/canonical_dump.py), and
                b = 0.052 / 1.004 x the edge): interior, wall, corner (2-D) / edge, corner (3-D);
   diagnostics  (not for the thesis) the level mean(e), the mean density, the fluid volume sum m / rho against its
                initial value.
-A sample whose alive count is not the initial one, or with a non-finite velocity, ends the run as hydrostatic.py
-does (summary "failed" with the time); what it did until then is kept.
+Particles lost (an alive count below the initial one: a particle that left the grid) are counted, with the time of
+the first loss, and the run goes on (hydrostatic.py stops at the first loss; changed here so that a run of a wall
+mode that loses a particle early still gives its residual flow). A run FAILS (stops, summary "failed" with the
+time) on a non-finite velocity or when more than 1 % of the fluid is lost; what it did until then is kept.
 
 Output (LOG_ROOT = logs/wall_crossing, or WALL_CROSSING_LOG_ROOT): LOG_ROOT/hydrostatic/<name>/series.csv,
 final.npz (the last sample: positions, velocities, densities, pressures, the two references, the wall distance, the
@@ -74,6 +76,8 @@ GLOBAL_ID_LOW_BASE = 2 ** 20
 # the wall-store report 9.4: "left-lower corner" = x < -0.45 and y < -0.45 in the box [-0.502, 0.502]^2
 REGION_BAND_FRACTION = 0.052 / 1.004
 WINDOW_STARTS = (5.0, 8.0)
+# a run stops (fails) when fewer than this fraction of its fluid particles are alive
+LOSS_LIMIT = 0.99
 
 
 # ------------------------------------------------------------------------------------------------ the run
@@ -220,7 +224,7 @@ def run_case(arguments) -> int:
         series = []
         latest = {}
         ever_outside = set()
-        initial_volume = {}
+        losses = {}
 
         def on_sample(step: int, simulators: list, slab_cases: list) -> None:
             parts = [read_fluid_state_with_ids(simulator, slab) for simulator, slab in zip(simulators, slab_cases)]
@@ -233,10 +237,11 @@ def run_case(arguments) -> int:
             distance = box_distance_to_wall(positions, lower, upper, dimension)
             inside = distance >= 0.0
             ever_outside.update(int(identifier) for identifier in state["ids"][~inside])
-            if not initial_volume:
-                # the initial volume: uniform rho0 at t = 0 (the masses do not change)
-                initial_volume["value"] = float(masses.sum() / rest_density)
-            volume0 = initial_volume["value"]
+            # the initial volume of the particles present: uniform rho0 at t = 0 (the masses do not change; a lost
+            # particle takes its share with it)
+            volume0 = float(masses.sum() / rest_density)
+            if state["fluid_alive"] < expected_fluid and "first_loss_time" not in losses:
+                losses["first_loss_time"] = step * timestep
             signed_coordinate = positions @ unit
             reference, _, level_coordinate = tait_reference(signed_coordinate, masses, rest_density, gravity_norm,
                                                             speed_of_sound, power, volume0)
@@ -279,7 +284,7 @@ def run_case(arguments) -> int:
             latest["arrays"] = {"pressure_reference": reference,
                                 "pressure_reference_linear": rest_density * ((positions - centre) @ gravity)
                                 + linear_level, "wall_distance": distance}
-            if state["alive"] != expected_alive or not np.isfinite(speed).all():
+            if state["fluid_alive"] < LOSS_LIMIT * expected_fluid or not np.isfinite(speed).all():
                 raise RuntimeError(f"step {step}: alive {state['alive']} of {expected_alive} (fluid "
                                    f"{state['fluid_alive']} of {expected_fluid})"
                                    + ("" if np.isfinite(speed).all() else "; non-finite velocity"))
@@ -320,6 +325,7 @@ def run_case(arguments) -> int:
             "case": str(arguments.case).replace("\\", "/"), "wall_boundary": case.numerics.wall_boundary,
             "volume_constraint": bool(case.numerics.volume_constraint.enabled),
             "failed": failure, "failed_time": reached * timestep if failure else None,
+            "first_loss_time": losses.get("first_loss_time"), "fluid_lost": int(expected_fluid - state["fluid_alive"]),
             "dimension": dimension, "gravity": gravity.tolist(), "gravity_unit": unit.tolist(),
             "box_lower": lower.tolist(), "box_upper": upper.tolist(), "side": side,
             "extent_along_gravity": extent_along_gravity, "spacing": spacing,
@@ -420,6 +426,7 @@ def run_quantities(run: dict) -> dict:
     out["samples_with_outside"] = int(sum(1 for row in rows if row["outside"] > 0))
     out["ever_outside"] = int(rows[-1]["ever_outside"])
     out["fluid_lost"] = int(summary["fluid_particles"] - rows[-1]["fluid_alive"])
+    out["first_loss_time"] = summary.get("first_loss_time")
     # the fastest particle over 5 <= t <= end
     window = [row for row in rows if row["time"] >= WINDOW_STARTS[0] - 1e-9]
     regions = {}
@@ -656,6 +663,146 @@ def voxel_order(arguments) -> int:
     return 0
 
 
+# ------------------------------------------------------------------------------------------------ markdown
+GROUP_NAMES = {"crossing": "(i) crossing", "adami": "(ii) adami"}
+
+
+def markdown(arguments) -> int:
+    """The report's tables of one set (the files `tables` wrote into --dir): constants and scales, speeds,
+    pressure, the two references, walls, the fastest particle, diagnostics; raw units and both scales. Written to
+    --dir/tables.md and printed."""
+    directory = (REPOSITORY_ROOT / arguments.dir).resolve()
+    with open(directory / "summary.csv", newline="", encoding="utf-8") as handle:
+        groups = list(csv.DictReader(handle))
+    with open(directory / "runs.csv", newline="", encoding="utf-8") as handle:
+        runs = list(csv.DictReader(handle))
+    constants = json.loads((directory / "constants.json").read_text(encoding="utf-8"))
+    first = next(iter(constants["constants"].values()))
+    scales = first["scales"]
+    side, extent = first["side"], first["extent_along_gravity"]
+    lines = []
+
+    def value(line: dict, key: str, suffix: str) -> float:
+        text = line.get(f"{key}_{suffix}", "")
+        return float(text) if text not in ("", None) else float("nan")
+
+    def cell(line: dict, key: str, pattern: str = "{:.3e}", scale: float = 1.0) -> str:
+        median = value(line, key, "median")
+        if not np.isfinite(median):
+            return "—"
+        return (pattern.format(median / scale) + "（" + pattern.format(value(line, key, "q1") / scale) + " – "
+                + pattern.format(value(line, key, "q3") / scale) + "；" + pattern.format(value(line, key, "minimum") / scale)
+                + " … " + pattern.format(value(line, key, "maximum") / scale) + "）")
+
+    def group_name(line: dict) -> str:
+        return GROUP_NAMES.get(line["group"], line["group"])
+
+    lines += ["**常数与尺度**", "",
+              "| 量 | 值 |", "|---|---|",
+              f"| 壁面平面 | {first['box_lower'][:first['dimension']]} 到 {first['box_upper'][:first['dimension']]} m |",
+              f"| 边长 H_s | {side:.6g} m |", f"| 沿重力方向的伸展 H_g = Σ_k \\|ĝ_k\\| (upper − lower)_k | {extent:.6g} m |",
+              f"| √(g H_s) | {scales['sqrt_g_side']:.6g} m/s |",
+              f"| √(g H_g) | {scales['sqrt_g_extent_along_gravity']:.6g} m/s |",
+              f"| ρ0 g H_s | {scales['rho0_g_side']:.6g} Pa |",
+              f"| ρ0 g H_g | {scales['rho0_g_extent_along_gravity']:.6g} Pa |", ""]
+    header = "| 组 | 运行（失败） | "
+    lines += ["**速度**（中位数（四分位；最小 … 最大），没有失败的运行）", "",
+              header + "8–10 s 最大速度的最大值 | 8–10 s 均方根速度的平均 | 5–10 s 最大速度的平均 | 5–10 s 均方根速度的平均 | t_end 最大速度 | t_end 均方根速度 |",
+              "|---|---|---|---|---|---|---|---|"]
+    keys = ("speed_maximum_max_8_end", "speed_root_mean_square_mean_8_end", "speed_maximum_mean_5_end",
+            "speed_root_mean_square_mean_5_end", "speed_maximum_final", "speed_root_mean_square_final")
+    for scale_name, scale, unit in (("m/s", 1.0, ""), ("÷ √(g H_s)", scales["sqrt_g_side"], ""),
+                                    ("÷ √(g H_g)", scales["sqrt_g_extent_along_gravity"], "")):
+        for line in groups:
+            lines.append(f"| {group_name(line)}，{scale_name} | {line['runs']}（{line['failed']}） | "
+                         + " | ".join(cell(line, key, scale=scale) for key in keys) + " |")
+    lines += ["", "adami 只算盒内粒子的最大速度：", "",
+              "| 组 | 8–10 s 最大值（m/s） | 5–10 s 平均（m/s） |", "|---|---|---|"]
+    for line in groups:
+        lines.append(f"| {group_name(line)} | {cell(line, 'speed_maximum_inside_max_8_end')} | "
+                     f"{cell(line, 'speed_maximum_inside_mean_5_end')} |")
+    lines += ["", "**去电平的压力误差**（参考 = Tait 状态方程的精确静水解；Pa）", "",
+              "| 组 | 均方根，5–10 s 平均 | 最大绝对值，5–10 s 平均 | 均方根，8–10 s 平均 | 最大绝对值，8–10 s 平均 | 均方根，t_end | 最大绝对值，t_end |",
+              "|---|---|---|---|---|---|---|"]
+    keys = ("pressure_error_root_mean_square_mean_5_end", "pressure_error_maximum_mean_5_end",
+            "pressure_error_root_mean_square_mean_8_end", "pressure_error_maximum_mean_8_end",
+            "pressure_error_root_mean_square_final", "pressure_error_maximum_final")
+    for scale_name, scale in (("Pa", 1.0), ("÷ ρ0 g H_s", scales["rho0_g_side"]),
+                              ("÷ ρ0 g H_g", scales["rho0_g_extent_along_gravity"])):
+        for line in groups:
+            lines.append(f"| {group_name(line)}，{scale_name} | "
+                         + " | ".join(cell(line, key, scale=scale) for key in keys) + " |")
+    lines += ["", "离壁各层的去电平误差均方根（Pa，中位数（四分位；最小 … 最大））：", "",
+              "| 组 | 窗口 | [0,1) Δx | [1,2) | [2,3) | [3,5) | ≥ 5 |", "|---|---|---|---|---|---|---|"]
+    for line in groups:
+        for window, suffix in (("5–10 s 平均", "mean_5_end"), ("8–10 s 平均", "mean_8_end"), ("t_end", "final")):
+            lines.append(f"| {group_name(line)} | {window} | " + " | ".join(
+                cell(line, f"pressure_error_root_mean_square_layer_{name}_{suffix}", "{:.3g}")
+                for name in LAYER_NAMES) + " |")
+    lines += ["", "两种参考之差（线性参考 ρ0 g·(r − r_c) 减去 Tait 精确解后的去电平误差之差；5–10 s 平均与 t_end）：", "",
+              "| 组 | 差的均方根（Pa） | ÷ ρ0 g H_s | 差的最大绝对值（Pa） | ÷ ρ0 g H_s | t_end 均方根 / 最大（Pa） |",
+              "|---|---|---|---|---|---|"]
+    for line in groups:
+        rms = value(line, "reference_difference_root_mean_square_mean_5_end", "median")
+        largest = value(line, "reference_difference_maximum_mean_5_end", "median")
+        lines.append(f"| {group_name(line)} | {rms:.3g} | {rms / scales['rho0_g_side']:.2e} | {largest:.3g} | "
+                     f"{largest / scales['rho0_g_side']:.2e} | "
+                     f"{value(line, 'reference_difference_root_mean_square_final', 'median'):.3g} / "
+                     f"{value(line, 'reference_difference_maximum_final', 'median'):.3g} |")
+    lines += ["", "**穿壁与失败**", "",
+              "| 组 | 运行 | 失败（时刻） | 曾有粒子在盒外的运行 | 曾在盒外的粒子数（各运行） | 丢失粒子的运行 | 丢失数（首次丢失的时刻） | "
+              "φ_min/Δx：中位数（最小 … 最大） |",
+              "|---|---|---|---|---|---|---|---|"]
+    for line in groups:
+        chosen = [row for row in runs if row["group"] == line["group"]]
+        outside = [int(row["ever_outside"]) for row in chosen]
+        lost = [(int(row["fluid_lost"]), row.get("first_loss_time") or "") for row in chosen]
+        minima = [float(row["wall_distance_minimum_over_spacing"]) for row in chosen]
+        lines.append(f"| {group_name(line)} | {len(chosen)} | {line['failed']}"
+                     + (f"（t = {line['failed_times'].replace(';', '、')}）" if line["failed_times"] else "")
+                     + f" | {sum(1 for count in outside if count > 0)} | "
+                     + ("、".join(str(count) for count in outside if count > 0) or "0")
+                     + f" | {sum(1 for count, _ in lost if count > 0)} | "
+                     + ("、".join(f"{count}（{float(first):.2f}）" for count, first in lost if count > 0) or "0")
+                     + f" | {np.median(minima):.3f}（{min(minima):.3f} … {max(minima):.3f}） |")
+    lines += ["", "**最快粒子**（5 ≤ t ≤ t_end 的采样）", "",
+              "| 组 | 在重力指向的角里的比例：中位数（最小 … 最大） | 比例 ≥ 0.5 的运行 | 全部采样按区域合计 |",
+              "|---|---|---|---|"]
+    for line in groups:
+        chosen = [row for row in runs if row["group"] == line["group"] and row["fastest_in_lower_corner_fraction"]]
+        fractions = [float(row["fastest_in_lower_corner_fraction"]) for row in chosen]
+        totals = {}
+        for row in chosen:
+            for part in row["fastest_regions_5_end"].split(";"):
+                if part:
+                    name, count = part.rsplit(":", 1)
+                    totals[name] = totals.get(name, 0) + int(count)
+        total = sum(totals.values())
+        lines.append(f"| {group_name(line)}（{chosen[0]['fastest_lower_corner'] if chosen else '—'}） | "
+                     + (f"{np.median(fractions):.2f}（{min(fractions):.2f} … {max(fractions):.2f}）" if fractions else "—")
+                     + f" | {sum(1 for fraction in fractions if fraction >= 0.5)} / {len(fractions)} | "
+                     + "；".join(f"{name} {count / total:.1%}" for name, count in
+                                sorted(totals.items(), key=lambda item: -item[1])) + " |")
+    lines += ["", "**诊断（不进论文）**：t_end 的电平 mean(e) 与流体总体积相对初值的偏差", "",
+              "| 组 | 电平（Pa） | 体积偏差 |", "|---|---|---|"]
+    for line in groups:
+        lines.append(f"| {group_name(line)} | {cell(line, 'diagnostic_pressure_level_final', '{:.4g}')} | "
+                     f"{cell(line, 'diagnostic_volume_deviation_final', '{:.2e}')} |")
+    ratio = constants.get("median_ratio", {})
+    if ratio:
+        lines += ["", "**中位数之比（第二组 / 第一组）**", "", "| 量 | 比 |", "|---|---|"]
+        for key, number in ratio.items():
+            lines.append(f"| {key} | {number:.3g} |")
+    lines += ["", "**构建与机器**", "", "| 组 | commit | 机器 | GPU | 代表运行 |", "|---|---|---|---|---|"]
+    for line in groups:
+        lines.append(f"| {group_name(line)} | {line['commits']} | {line['machines']} | {line['gpus']} | "
+                     f"{line.get('representative_run_id', '—')}（{line.get('representative_name', '')}） |")
+    text = "\n".join(lines) + "\n"
+    (directory / "tables.md").write_text(text, encoding="utf-8", newline="\n")
+    print(text)
+    return 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -681,8 +828,11 @@ def main() -> int:
     order_parser.add_argument("--cases", nargs="+", default=[
         "cases/wall_crossing/hydrostatic_2d_n250_g30_crossing/case.yaml",
         "cases/wall_crossing/hydrostatic_2d_n250_g30_adami/case.yaml"])
+    markdown_parser = commands.add_parser("markdown")
+    markdown_parser.add_argument("--dir", default="claude/thesis_data/ch5_hydrostatic")
     arguments = parser.parse_args()
-    return {"run": run_case, "queue": queue, "tables": tables, "voxel-order": voxel_order}[arguments.command](arguments)
+    return {"run": run_case, "queue": queue, "tables": tables, "voxel-order": voxel_order,
+            "markdown": markdown}[arguments.command](arguments)
 
 
 if __name__ == "__main__":
