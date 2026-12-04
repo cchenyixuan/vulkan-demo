@@ -471,9 +471,10 @@ SUMMARY_KEYS = ("speed_maximum_mean_5_end", "speed_root_mean_square_mean_5_end",
 
 
 def tables(arguments) -> int:
-    """runs.csv (one row per run), summary.csv (one row per group: median, quartiles, minimum, maximum of the runs
-    that did not fail), the representative run of every group (its 8-10 s largest speed nearest the group's median)
-    with its series.csv and final.npz, and constants.json (the box, the scales, the case's constants)."""
+    """In --out: runs.csv (one row per run), summary.csv (one row per group: median, quartiles, minimum, maximum of
+    the runs that did not fail), <group>_representative/ (the run whose 8-10 s largest speed is nearest the group's
+    median: series.csv, final.npz, run.json) and constants.json (the box, the scales, the case's constants, the
+    ratios of the medians); one --out directory per set of runs."""
     out = (REPOSITORY_ROOT / arguments.out).resolve()
     out.mkdir(parents=True, exist_ok=True)
     names = gpu_names()
@@ -500,7 +501,7 @@ def tables(arguments) -> int:
     keys = []
     for row in rows:
         keys += [key for key in row if key not in keys]
-    with open(out / f"runs_{arguments.set}.csv", "w", newline="", encoding="utf-8") as handle:
+    with open(out / "runs.csv", "w", newline="", encoding="utf-8") as handle:
         writer = csv.DictWriter(handle, fieldnames=keys)
         writer.writeheader()
         writer.writerows(rows)
@@ -530,7 +531,7 @@ def tables(arguments) -> int:
             representative = min(good, key=lambda row: abs(row["speed_maximum_max_8_end"] - median))
             line["representative_run_id"] = representative["run_id"]
             line["representative_name"] = representative["name"]
-            target = out / f"{arguments.set}_{group}_representative"
+            target = out / f"{group}_representative"
             target.mkdir(parents=True, exist_ok=True)
             source = LOG_ROOT / "hydrostatic" / representative["name"]
             with open(source / "series.csv", newline="", encoding="utf-8") as handle:
@@ -566,7 +567,7 @@ def tables(arguments) -> int:
     keys = []
     for line in summary_rows:
         keys += [key for key in line if key not in keys]
-    with open(out / f"summary_{arguments.set}.csv", "w", newline="", encoding="utf-8") as handle:
+    with open(out / "summary.csv", "w", newline="", encoding="utf-8") as handle:
         writer = csv.DictWriter(handle, fieldnames=keys)
         writer.writeheader()
         writer.writerows(summary_rows)
@@ -588,7 +589,7 @@ def tables(arguments) -> int:
             "sqrt_g_extent_along_gravity": float(np.sqrt(gravity * summary["extent_along_gravity"])),
             "rho0_g_side": summary["rest_density"] * gravity * summary["side"],
             "rho0_g_extent_along_gravity": summary["rest_density"] * gravity * summary["extent_along_gravity"]}
-    (out / f"constants_{arguments.set}.json").write_text(json.dumps({"constants": constants, "median_ratio": ratio},
+    (out / "constants.json").write_text(json.dumps({"constants": constants, "median_ratio": ratio},
                                                                     indent=1) + "\n", encoding="utf-8", newline="\n")
     for line in summary_rows:
         print(f"{line['group']}: {line['runs']} runs, {line['failed']} failed; median 8-10 s max |v| "
@@ -621,23 +622,36 @@ def voxel_order(arguments) -> int:
                            str(arguments.device), "--steps", str(arguments.steps), "--out", str(dump)]
                 if lists == "canonical":
                     command.append("--canonical-lists")
-                result = subprocess.run(command, cwd=REPOSITORY_ROOT, env=environment, capture_output=True, text=True,
-                                        encoding="utf-8", errors="replace")
+                with LoggedRun(kind="th551_voxel_order_dump", case=case, command=" ".join(command[1:])) as run:
+                    result = subprocess.run(command, cwd=REPOSITORY_ROOT, env=environment, capture_output=True,
+                                            text=True, encoding="utf-8", errors="replace")
+                    run.extra.update({"lists": lists, "steps": arguments.steps, "repeat": repeat,
+                                      "dump": str(dump.relative_to(LOG_ROOT)), "exit_code": result.returncode})
+                    if result.returncode != 0:
+                        run.extra["status"] = f"failed: exit code {result.returncode}"
                 (root / f"{dump.stem}.out").write_text(result.stdout + result.stderr, encoding="utf-8")
-                dumps.append((dump, result.returncode))
-            compare = subprocess.run([sys.executable, "-m", "experiment.seam_audit.canonical_dump", "--compare",
-                                      str(dumps[0][0]), str(dumps[1][0])], cwd=REPOSITORY_ROOT, env=environment,
-                                     capture_output=True, text=True, encoding="utf-8", errors="replace")
-            (root / f"{label}_{lists}_{arguments.steps}_compare.out").write_text(compare.stdout + compare.stderr,
-                                                                                encoding="utf-8")
-            verdict = next((line.strip() for line in (compare.stdout + compare.stderr).splitlines()
-                            if "BIT-IDENTICAL" in line or "NOT bit-identical" in line or "differ" in line.lower()),
-                           (compare.stdout + compare.stderr).strip().splitlines()[-1] if (compare.stdout + compare.stderr).strip() else "")
+                dumps.append((dump, result.returncode, run.run_id))
+            compare_command = [sys.executable, "-m", "experiment.seam_audit.canonical_dump", "--compare",
+                               str(dumps[0][0]), str(dumps[1][0])]
+            with LoggedRun(kind="th551_voxel_order_compare", case=case, command=" ".join(compare_command[1:])) as run:
+                compare = subprocess.run(compare_command, cwd=REPOSITORY_ROOT, env=environment, capture_output=True,
+                                         text=True, encoding="utf-8", errors="replace")
+                text = compare.stdout + compare.stderr
+                verdict = ("BIT-IDENTICAL" if "BIT-IDENTICAL" in text else
+                           "NOT bit-identical" if "NOT bit-identical" in text else
+                           (text.strip().splitlines()[-1] if text.strip() else ""))
+                fields = [line.strip() for line in text.splitlines()
+                          if line.strip() and (" identical " in line or " DIFFERENT " in line)]
+                run.extra.update({"lists": lists, "steps": arguments.steps, "verdict": verdict, "fields": fields,
+                                  "dump_run_ids": [run_id for _, _, run_id in dumps]})
+            (root / f"{label}_{lists}_{arguments.steps}_compare.out").write_text(text, encoding="utf-8")
             results.append({"case": case, "lists": lists, "steps": arguments.steps,
-                            "dump_exit_codes": [code for _, code in dumps], "compare_exit_code": compare.returncode,
-                            "verdict": verdict, "dumps": [str(dump.relative_to(LOG_ROOT)) for dump, _ in dumps]})
-            print(f"[th551] voxel order {label} {lists}: dumps {[code for _, code in dumps]}, compare "
-                  f"{compare.returncode}: {verdict}", flush=True)
+                            "dump_run_ids": [run_id for _, _, run_id in dumps], "compare_run_id": run.run_id,
+                            "dump_exit_codes": [code for _, code, _ in dumps], "compare_exit_code": compare.returncode,
+                            "verdict": verdict, "fields": fields,
+                            "dumps": [str(dump.relative_to(LOG_ROOT)) for dump, _, _ in dumps]})
+            print(f"[th551] voxel order {label} {lists}: dumps {[code for _, code, _ in dumps]}, compare "
+                  f"{compare.returncode}: {verdict} ({run.run_id})", flush=True)
     (root / f"voxel_order_{arguments.steps}.json").write_text(json.dumps(results, indent=1), encoding="utf-8")
     return 0
 
