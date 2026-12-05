@@ -1,0 +1,194 @@
+{
+ "constants": {
+  "crossing": {
+   "case": "cases/wall_crossing/hydrostatic_2d_n250_g30_crossing/case.yaml",
+   "wall_boundary": "crossing",
+   "switches": {},
+   "initial": null,
+   "volume_constraint": true,
+   "use_pst": true,
+   "dimension": 2,
+   "gravity": [
+    -5.0,
+    -8.660254038,
+    0.0
+   ],
+   "gravity_unit": [
+    -0.4999999999932617,
+    -0.8660254037883289,
+    0.0
+   ],
+   "box_lower": [
+    -0.502,
+    -0.502,
+    0.0
+   ],
+   "box_upper": [
+    0.502,
+    0.502,
+    0.0
+   ],
+   "side": 1.004,
+   "extent_along_gravity": 1.3714895053967169,
+   "spacing": 0.004,
+   "smoothing_length": 0.02,
+   "rest_density": 1000.0,
+   "speed_of_sound": 100.0,
+   "power": 7.0,
+   "viscosity": 0.001,
+   "cfl": 0.15,
+   "delta_coefficient": 0.1,
+   "volume_constraint_settings": "VolumeConstraintSettings(enabled=True, relaxation_time=1.0, update_interval=None, gpu_mean_volume=True, integral=True, integral_time=None)",
+   "timestep": 3e-05,
+   "defrag_cadence": 1000,
+   "sample_steps": 2000,
+   "sample_time": 0.060000000000000005,
+   "entry_check_steps": 0,
+   "fluid_particles": 63001,
+   "particles": 63001,
+   "time_requested": 200.0,
+   "scales": {
+    "sqrt_g_side": 3.1685959035723226,
+    "rho0_g_side": 10040.000000135304,
+    "sqrt_g_extent": 3.7033626684611916,
+    "rho0_g_extent": 13714.895054151997
+   }
+  },
+  "adami": {
+   "case": "cases/wall_crossing/hydrostatic_2d_n250_g30_adami/case.yaml",
+   "wall_boundary": "adami",
+   "switches": {},
+   "initial": null,
+   "volume_constraint": false,
+   "use_pst": true,
+   "dimension": 2,
+   "gravity": [
+    -5.0,
+    -8.660254038,
+    0.0
+   ],
+   "gravity_unit": [
+    -0.4999999999932617,
+    -0.8660254037883289,
+    0.0
+   ],
+   "box_lower": [
+    -0.502,
+    -0.502,
+    0.0
+   ],
+   "box_upper": [
+    0.502,
+    0.502,
+    0.0
+   ],
+   "side": 1.004,
+   "extent_along_gravity": 1.3714895053967169,
+   "spacing": 0.004,
+   "smoothing_length": 0.02,
+   "rest_density": 1000.0,
+   "speed_of_sound": 100.0,
+   "power": 7.0,
+   "viscosity": 0.001,
+   "cfl": 0.15,
+   "delta_coefficient": 0.1,
+   "volume_constraint_settings": null,
+   "timestep": 3e-05,
+   "defrag_cadence": 1000,
+   "sample_steps": 2000,
+   "sample_time": 0.060000000000000005,
+   "entry_check_steps": 0,
+   "fluid_particles": 63001,
+   "particles": 74529,
+   "time_requested": 200.0,
+   "scales": {
+    "sqrt_g_side": 3.1685959035723226,
+    "rho0_g_side": 10040.000000135304,
+    "sqrt_g_extent": 3.7033626684611916,
+    "rho0_g_extent": 13714.895054151997
+   }
+  },
+  "adami_eos": {
+   "case": "cases/wall_crossing/hydrostatic_2d_n250_g30_adami/case.yaml",
+   "wall_boundary": "adami",
+   "switches": {
+    "V7_ADAMI_WALL_DENSITY": "eos"
+   },
+   "initial": null,
+   "volume_constraint": false,
+   "use_pst": true,
+   "dimension": 2,
+   "gravity": [
+    -5.0,
+    -8.660254038,
+    0.0
+   ],
+   "gravity_unit": [
+    -0.4999999999932617,
+    -0.8660254037883289,
+    0.0
+   ],
+   "box_lower": [
+    -0.502,
+    -0.502,
+    0.0
+   ],
+   "box_upper": [
+    0.502,
+    0.502,
+    0.0
+   ],
+   "side": 1.004,
+   "extent_along_gravity": 1.3714895053967169,
+   "spacing": 0.004,
+   "smoothing_length": 0.02,
+   "rest_density": 1000.0,
+   "speed_of_sound": 100.0,
+   "power": 7.0,
+   "viscosity": 0.001,
+   "cfl": 0.15,
+   "delta_coefficient": 0.1,
+   "volume_constraint_settings": null,
+   "timestep": 3e-05,
+   "defrag_cadence": 1000,
+   "sample_steps": 2000,
+   "sample_time": 0.060000000000000005,
+   "entry_check_steps": 0,
+   "fluid_particles": 63001,
+   "particles": 74529,
+   "time_requested": 200.0,
+   "scales": {
+    "sqrt_g_side": 3.1685959035723226,
+    "rho0_g_side": 10040.000000135304,
+    "sqrt_g_extent": 3.7033626684611916,
+    "rho0_g_extent": 13714.895054151997
+   }
+  }
+ },
+ "median_ratio": {
+  "adami/crossing": {
+   "speed_maximum": 75.78048173706378,
+   "speed_maximum_inside": 41.25566614225945,
+   "speed_root_mean_square": 186.2122776899793,
+   "speed_root_mean_square_inside": 186.00420527945232,
+   "pressure_error_root_mean_square": 26.379893246361856,
+   "pressure_error_root_mean_square_inside": 19.829736778094617
+  },
+  "adami_eos/crossing": {
+   "speed_maximum": 0.545902450993106,
+   "speed_maximum_inside": 0.545902450993106,
+   "speed_root_mean_square": 0.4373749299148405,
+   "speed_root_mean_square_inside": 0.4373749299148405,
+   "pressure_error_root_mean_square": 0.2852618500862959,
+   "pressure_error_root_mean_square_inside": 0.2852618500862959
+  }
+ },
+ "steady_criterion": {
+  "window": 10.0,
+  "windows": 3,
+  "ratio_speed": 1.1,
+  "ratio_pressure": 1.05,
+  "relative_change_speed": 0.1,
+  "relative_change_pressure": 0.05
+ }
+}

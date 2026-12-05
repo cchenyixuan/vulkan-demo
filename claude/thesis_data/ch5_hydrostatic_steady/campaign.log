@@ -48,3 +48,8 @@
 2026-12-05 21:52:54 card 0: th552_p1_watch_cavity_n1000_adami_c100 exit 0
 2026-12-05 21:52:54 card 0: item 8 done
 2026-12-05 21:53:01 card 0: part 2 n250 runs 7-12 (tree 47aa6bb6)
+2026-12-05 21:54:13 part 1 pushed: 6bca42d5 (four checks pass)
+2026-12-06 00:21:00 card 1: part 2 n250 runs 1-6 done
+2026-12-06 00:21:56 card 1: part 2 n500 runs 1-2 (tree 3f7bd1c5)
+2026-12-06 01:56:30 card 0: part 2 n250 runs 7-12 done
+2026-12-06 01:56:59 card 0: part 2 n500 runs 3-3 (tree 3f7bd1c5)
