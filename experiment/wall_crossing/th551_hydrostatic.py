@@ -801,6 +801,63 @@ def slopes(arguments) -> int:
     return 0
 
 
+# ------------------------------------------------------------------------------------------------ resolution
+RESOLUTION_KEYS = (("speed_maximum_max_8_end", "8–10 s 最大速度（m/s）", "{:.3e}"),
+                   ("speed_root_mean_square_mean_8_end", "8–10 s 均方根速度（m/s）", "{:.3e}"),
+                   ("pressure_error_root_mean_square_mean_8_end", "8–10 s 去电平压力误差均方根（Pa）", "{:.3g}"))
+
+
+def resolution(arguments) -> int:
+    """Item C: one row per resolution and group from the directories `tables` wrote (--set LABEL=DIRECTORY, coarse
+    to fine): the runs and failures, the medians (minimum … maximum) of RESOLUTION_KEYS, phi_min, and per run the
+    particles ever outside / lost; the apparent order log2(e_coarse / e_fine) of crossing's medians between
+    neighbouring resolutions. Writes <out>/resolution.md."""
+    import math
+    sets = [(entry.split("=", 1)[0], (REPOSITORY_ROOT / entry.split("=", 1)[1]).resolve()) for entry in arguments.set]
+    summaries = {label: {row["group"]: row for row in csv.DictReader(open(directory / "summary.csv", encoding="utf-8"))}
+                 for label, directory in sets}
+    runs = {label: list(csv.DictReader(open(directory / "runs.csv", encoding="utf-8"))) for label, directory in sets}
+    lines = ["| 分辨率 | 组 | 运行（失败，失败时刻） | " + " | ".join(name for _, name, _ in RESOLUTION_KEYS)
+             + " | φ_min/Δx | 曾在盒外 / 丢失（各运行） |", "|---|---|---|" + "---|" * (len(RESOLUTION_KEYS) + 2)]
+    for label, _ in sets:
+        for group in ("crossing", "adami"):
+            line = summaries[label].get(group)
+            if line is None:
+                continue
+            chosen = [row for row in runs[label] if row["group"] == group]
+            cells = []
+            for key, _, pattern in RESOLUTION_KEYS:
+                median = line.get(f"{key}_median", "")
+                if median == "":
+                    cells.append("—（全部失败）")
+                elif len(chosen) == 1:
+                    cells.append(pattern.format(float(median)))
+                else:
+                    cells.append(pattern.format(float(median)) + "（" + pattern.format(float(line[f"{key}_minimum"]))
+                                 + " … " + pattern.format(float(line[f"{key}_maximum"])) + "）")
+            minima = [float(row["wall_distance_minimum_over_spacing"]) for row in chosen]
+            failures = (f"{line['runs']}（{line['failed']}"
+                        + (f"，t = {line['failed_times'].replace(';', '、')}" if line["failed_times"] else "") + "）")
+            counts = [(int(row["ever_outside"]), int(row["fluid_lost"])) for row in chosen]
+            outside = ("全部 0 / 0" if all(count == (0, 0) for count in counts)
+                       else "、".join(f"{first} / {second}" for first, second in counts))
+            lines.append(f"| {label} | {group} | {failures} | " + " | ".join(cells)
+                         + f" | {min(minima):.3f} … {max(minima):.3f} | {outside} |")
+    order_lines = ["| 量（crossing，中位数） | " + " | ".join(f"{coarse} → {fine}" for (coarse, _), (fine, _)
+                                                       in zip(sets[:-1], sets[1:])) + " |",
+                   "|---|" + "---|" * (len(sets) - 1)]
+    for key, name, _ in RESOLUTION_KEYS:
+        values = [float(summaries[label]["crossing"][f"{key}_median"]) for label, _ in sets]
+        order_lines.append(f"| {name} | " + " | ".join(f"{math.log2(coarse / fine):.2f}"
+                                                         for coarse, fine in zip(values[:-1], values[1:])) + " |")
+    text = ("\n".join(lines) + "\n\n表观阶 log₂(e_粗 / e_细)（crossing 的中位数）：\n\n" + "\n".join(order_lines) + "\n")
+    out = (REPOSITORY_ROOT / arguments.out).resolve()
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "resolution.md").write_text(text, encoding="utf-8", newline="\n")
+    print(text)
+    return 0
+
+
 # ------------------------------------------------------------------------------------------------ budget table
 BUDGET_TERMS = ("drift_fluid", "drift_wall", "diffusion_fluid", "diffusion_wall", "applied")
 BUDGET_REGION_ORDER = ("bottom_left", "bottom", "bottom_right", "left", "right", "top_left", "top", "top_right",
@@ -1030,6 +1087,9 @@ def main() -> int:
     slopes_parser.add_argument("--runs", nargs="+", required=True)
     slopes_parser.add_argument("--start", type=float, default=10.0)
     slopes_parser.add_argument("--out", default="claude/thesis_data/ch5_hydrostatic/long_runs")
+    resolution_parser = commands.add_parser("resolution")
+    resolution_parser.add_argument("--set", action="append", required=True, help="LABEL=DIRECTORY, coarse to fine")
+    resolution_parser.add_argument("--out", default="claude/thesis_data/ch5_hydrostatic")
     budget_parser = commands.add_parser("budget-table")
     budget_parser.add_argument("--runs", nargs="+", required=True)
     budget_parser.add_argument("--start", type=float, default=5.0)
@@ -1039,7 +1099,7 @@ def main() -> int:
     arguments = parser.parse_args()
     return {"run": run_case, "queue": queue, "tables": tables, "voxel-order": voxel_order,
             "markdown": markdown, "structure": structure, "slopes": slopes,
-            "budget-table": budget_table}[arguments.command](arguments)
+            "budget-table": budget_table, "resolution": resolution}[arguments.command](arguments)
 
 
 if __name__ == "__main__":

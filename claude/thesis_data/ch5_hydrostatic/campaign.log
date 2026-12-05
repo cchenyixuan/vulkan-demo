@@ -22,3 +22,24 @@
 2026-12-05 09:21:44 card 0: A queue exit 0
 2026-12-05 09:21:49 card 1: voxel-order exit 0
 2026-12-05 09:21:49 A finished
+2026-12-05 09:24:59 A pushed (7ad5b596..6db2ef42; check 4 counted the two requested final.npz files of claude/thesis_data/ch5_hydrostatic, the other three checks passed). Frozen tree moved to 6db2ef42 for B
+2026-12-05 09:25:03 B starts (th551 tree 6db2ef42)
+2026-12-05 09:40:26 card 0: queue (th551_b1_crossing_r01=cases/wall_crossing/hydrostatic_2d_n250_g30_crossing/case.yaml) exit 0
+2026-12-05 09:43:38 card 1: queue (th551_b1_adami_r01=cases/wall_crossing/hydrostatic_2d_n250_g30_adami/case.yaml) exit 0
+2026-12-05 09:43:38 th551_b2_budget_adami: starts on device 1 (solver tree 9afd2481)
+2026-12-05 09:45:39 th551_b2_budget_adami: exit 0
+2026-12-05 09:45:39 th551_b2_budget_crossing_pool: starts on device 1 (solver tree 9afd2481)
+2026-12-05 09:45:40 th551_b2_budget_crossing_pool: exit 1
+2026-12-05 09:58:03 card 0: queue (th551_b3_crossing_r01=cases/wall_crossing/hydrostatic_3d_n48_gtilt_crossing/case.yaml th551_b3_adami_r01=cases/wall_crossing/hydrostatic_3d_n48_gtilt_adami/case.yaml th551_b3_crossing_r02=cases/wall_crossing/hydrostatic_3d_n48_gtilt_crossing/case.yaml th551_b3_adami_r02=cases/wall_crossing/hydrostatic_3d_n48_gtilt_adami/case.yaml th551_b3_crossing_r03=cases/wall_crossing/hydrostatic_3d_n48_gtilt_crossing/case.yaml th551_b3_adami_r03=cases/wall_crossing/hydrostatic_3d_n48_gtilt_adami/case.yaml) exit 0
+2026-12-05 10:03:18 card 1: queue (th551_b3_crossing_r04=cases/wall_crossing/hydrostatic_3d_n48_gtilt_crossing/case.yaml th551_b3_adami_r04=cases/wall_crossing/hydrostatic_3d_n48_gtilt_adami/case.yaml th551_b3_crossing_r05=cases/wall_crossing/hydrostatic_3d_n48_gtilt_crossing/case.yaml th551_b3_adami_r05=cases/wall_crossing/hydrostatic_3d_n48_gtilt_adami/case.yaml th551_b3_crossing_r06=cases/wall_crossing/hydrostatic_3d_n48_gtilt_crossing/case.yaml th551_b3_adami_r06=cases/wall_crossing/hydrostatic_3d_n48_gtilt_adami/case.yaml) exit 0
+2026-12-05 10:03:18 B finished
+2026-12-05 10:03:50 th551_b2_budget_crossing_pool_constraint_off: starts on device 1 (the tag's budget refuses the volume constraint: case without it)
+2026-12-05 10:05:36 th551_b2_budget_crossing_pool_constraint_off: done
+2026-12-05 10:06:40 C (500^2) starts (tree 6db2ef42)
+2026-12-05 10:13:38 card 1: C queue exit 0
+2026-12-05 10:20:24 card 0: C queue exit 0
+2026-12-05 10:20:24 C finished
+2026-12-05 10:20:43 C (1000^2, one run each) starts (tree 6db2ef42): the 500^2 runs took 5.5 min (crossing), so 1000^2 is about 35 min, not the 2 h estimated
+2026-12-05 10:51:39 card 0: C 1000 exit 0
+2026-12-05 10:51:58 NOTE: the card-1 half of the 1000^2 start never ran (my shell line put the environment into the background part only); th551_c1000_adami_r01 starts now on device 1
+2026-12-05 10:57:18 card 1: C 1000 adami exit 0

@@ -1,0 +1,107 @@
+{
+ "constants": {
+  "crossing": {
+   "case": "cases/wall_crossing/hydrostatic_2d_n1000_g30_crossing/case.yaml",
+   "wall_boundary": "crossing",
+   "volume_constraint": true,
+   "dimension": 2,
+   "gravity": [
+    -5.0,
+    -8.660254038,
+    0.0
+   ],
+   "gravity_unit": [
+    -0.4999999999932617,
+    -0.8660254037883289,
+    0.0
+   ],
+   "box_lower": [
+    -0.5005,
+    -0.5005,
+    0.0
+   ],
+   "box_upper": [
+    0.5005,
+    0.5005,
+    0.0
+   ],
+   "side": 1.001,
+   "extent_along_gravity": 1.3673914291853722,
+   "spacing": 0.001,
+   "smoothing_length": 0.005,
+   "rest_density": 1000.0,
+   "speed_of_sound": 100.0,
+   "power": 7.0,
+   "viscosity": 0.001,
+   "cfl": 0.15,
+   "delta_coefficient": 0.1,
+   "volume_constraint_settings": "VolumeConstraintSettings(enabled=True, relaxation_time=1.0, update_interval=None, gpu_mean_volume=True, integral=True, integral_time=None)",
+   "timestep": 7.5e-06,
+   "defrag_cadence": 1000,
+   "steps": 1334000,
+   "time": 10.005,
+   "sample_steps": 7000,
+   "sample_time": 0.0525,
+   "fluid_particles": 1002001,
+   "particles": 1002001,
+   "scales": {
+    "sqrt_g_side": 3.1638584039325934,
+    "sqrt_g_extent_along_gravity": 3.6978256167696713,
+    "rho0_g_side": 10010.000000134898,
+    "rho0_g_extent_along_gravity": 13673.914292037998
+   }
+  },
+  "adami": {
+   "case": "cases/wall_crossing/hydrostatic_2d_n1000_g30_adami/case.yaml",
+   "wall_boundary": "adami",
+   "volume_constraint": false,
+   "dimension": 2,
+   "gravity": [
+    -5.0,
+    -8.660254038,
+    0.0
+   ],
+   "gravity_unit": [
+    -0.4999999999932617,
+    -0.8660254037883289,
+    0.0
+   ],
+   "box_lower": [
+    -0.5005,
+    -0.5005,
+    0.0
+   ],
+   "box_upper": [
+    0.5005,
+    0.5005,
+    0.0
+   ],
+   "side": 1.001,
+   "extent_along_gravity": 1.3673914291853722,
+   "spacing": 0.001,
+   "smoothing_length": 0.005,
+   "rest_density": 1000.0,
+   "speed_of_sound": 100.0,
+   "power": 7.0,
+   "viscosity": 0.001,
+   "cfl": 0.15,
+   "delta_coefficient": 0.1,
+   "volume_constraint_settings": null,
+   "timestep": 7.5e-06,
+   "defrag_cadence": 1000,
+   "steps": 182000,
+   "time": 1.365,
+   "sample_steps": 7000,
+   "sample_time": 0.0525,
+   "fluid_particles": 1002001,
+   "particles": 1046529,
+   "scales": {
+    "sqrt_g_side": 3.1638584039325934,
+    "sqrt_g_extent_along_gravity": 3.6978256167696713,
+    "rho0_g_side": 10010.000000134898,
+    "rho0_g_extent_along_gravity": 13673.914292037998
+   }
+  }
+ },
+ "median_ratio": {}
+}

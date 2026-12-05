@@ -85,3 +85,10 @@
 | `budget/` | B2：密度收支（`experiment/wall_crossing/th551_budget.py`，标签 crossing-pool 的构建 9afd2481；adami = wc-20261205-094338-e2d9，crossing（无体积约束的诊断算例）= wc-20261205-100351-85b3）：每个区域每个流体粒子的时间平均密度变化率，5 ≤ t ≤ 8.01（`th551_hydrostatic.py budget-table`） |
 | `three_d/` | B3：3-D 48³、重力偏离三个轴（`cases/wall_crossing/hydrostatic_3d_n48_gtilt_{crossing,adami}`），各 6 次到 t = 10.00，提交 6db2ef42；文件同 A（`runs.csv`、`summary.csv`、`constants.json`、`tables.md`、代表运行的 `series.csv` 与 `run.json`；t_end 状态每个 4.4 MB，只留在本机的运行目录）。3-D 常数：Δx = 1/48 m，h = 4Δx，Δt = 1.25e−4 s，每 1000 步（0.125 s）采样；盒 [−0.5, 0.5]³；区域的带宽 b = 0.052/1.004 × 边长 = 0.0518 m，8 个角、12 条棱 |
 
+## C 的数据（报告 C 节，可选部分）
+
+| 文件 | 内容 |
+|---|---|
+| `resolution.md` | 250² / 500² / 1000² 的对照与 crossing 的表观阶（`th551_hydrostatic.py resolution`） |
+| `resolution_500/`、`resolution_1000/` | 文件同 A（`runs.csv`、`summary.csv`、`constants.json`、`tables.md`、crossing 代表运行的 `series.csv`、`run.json`；t_end 状态只留在本机）。算例 `cases/wall_crossing/hydrostatic_2d_n{500,1000}_g30_{crossing,adami}`（`hydrostatic.py make-cases --resolutions 500 1000`），提交 6db2ef42。adami 的运行都在 t ≈ 1.4–2.1 丢掉超过 1 % 的流体而失败 |
+
