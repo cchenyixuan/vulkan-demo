@@ -801,6 +801,57 @@ def slopes(arguments) -> int:
     return 0
 
 
+# ------------------------------------------------------------------------------------------------ budget table
+BUDGET_TERMS = ("drift_fluid", "drift_wall", "diffusion_fluid", "diffusion_wall", "applied")
+BUDGET_REGION_ORDER = ("bottom_left", "bottom", "bottom_right", "left", "right", "top_left", "top", "top_right",
+                       "interior_1h_2h", "interior_2h_4h", "interior_4h_8h", "interior_beyond_8h")
+
+
+def budget_table(arguments) -> int:
+    """The density budget runs of th551_budget.py (item B2): per region (density_budget.glsl's: the wall bands of
+    width h, the corners, and the interior by its distance to the nearest wall) the time-mean rate of every term per
+    fluid particle of the region over --start <= t <= the end, (B(t_end) - B(t_start)) / (t_end - t_start) / the
+    mean particle count of the region (kg/m^3/s; B = the budget's cumulative sum over the region's particles of dt x
+    the term, an exact integral over every step), the sum of the four terms, and the region's mean density minus
+    rho0 and rms speed at the end. Writes <out>/budget.md and budget.json."""
+    out = (REPOSITORY_ROOT / arguments.out).resolve()
+    out.mkdir(parents=True, exist_ok=True)
+    lines = ["| 运行 | 区域 | 粒子数 | 漂移·流体 | 漂移·壁 | 扩散·流体 | 扩散·壁 | 四项之和 | 实际变化 | ρ − ρ0（末） | 均方根速度（末，m/s） |",
+             "|---|---|---|---|---|---|---|---|---|---|---|"]
+    record = {}
+    for name in arguments.runs:
+        directory = LOG_ROOT / "th551_budget" / name
+        summary = json.loads((directory / "summary.json").read_text(encoding="utf-8"))
+        with open(directory / "series.csv", newline="", encoding="utf-8") as handle:
+            rows = [{key: float(value) for key, value in row.items()} for row in csv.DictReader(handle)]
+        window = [row for row in rows if row["time"] >= arguments.start - 1e-9]
+        first, last = window[0], window[-1]
+        length = last["time"] - first["time"]
+        record[name] = {"run_id": summary["run_id"], "solver_commit": summary["commit"],
+                        "wall_boundary": summary["wall_boundary"], "window": [first["time"], last["time"]],
+                        "regions": {}}
+        for region in BUDGET_REGION_ORDER:
+            count = float(np.mean([row[f"count_{region}"] for row in window]))
+            if count <= 0:
+                continue
+            rates = {term: (last[f"budget_{region}_{term}"] - first[f"budget_{region}_{term}"]) / length / count
+                     for term in BUDGET_TERMS}
+            total = sum(rates[term] for term in BUDGET_TERMS[:4])
+            record[name]["regions"][region] = {"count": count, **rates, "sum": total,
+                                               "density_minus_rest": last[f"density_mean_{region}"] - 1000.0,
+                                               "speed_root_mean_square": last[f"speed_root_mean_square_{region}"]}
+            lines.append(f"| `{name}`（{summary['wall_boundary']}，{summary['run_id']}） | {region} | {count:.0f} | "
+                         + " | ".join(f"{rates[term]:+.3e}" for term in BUDGET_TERMS[:4])
+                         + f" | {total:+.3e} | {rates['applied']:+.3e} | "
+                         f"{last[f'density_mean_{region}'] - 1000.0:+.4f} | {last[f'speed_root_mean_square_{region}']:.3e} |")
+    (out / "budget.json").write_text(json.dumps(record, indent=1) + "\n", encoding="utf-8", newline="\n")
+    text = (f"时间平均的密度变化率（kg/m³/s，每个区域里每个流体粒子；{arguments.start:g} ≤ t ≤ 运行结束）\n\n"
+            + "\n".join(lines) + "\n")
+    (out / "budget.md").write_text(text, encoding="utf-8", newline="\n")
+    print(text)
+    return 0
+
+
 # ------------------------------------------------------------------------------------------------ markdown
 GROUP_NAMES = {"crossing": "(i) crossing", "adami": "(ii) adami"}
 
@@ -979,11 +1030,16 @@ def main() -> int:
     slopes_parser.add_argument("--runs", nargs="+", required=True)
     slopes_parser.add_argument("--start", type=float, default=10.0)
     slopes_parser.add_argument("--out", default="claude/thesis_data/ch5_hydrostatic/long_runs")
+    budget_parser = commands.add_parser("budget-table")
+    budget_parser.add_argument("--runs", nargs="+", required=True)
+    budget_parser.add_argument("--start", type=float, default=5.0)
+    budget_parser.add_argument("--out", default="claude/thesis_data/ch5_hydrostatic/budget")
     markdown_parser = commands.add_parser("markdown")
     markdown_parser.add_argument("--dir", default="claude/thesis_data/ch5_hydrostatic")
     arguments = parser.parse_args()
     return {"run": run_case, "queue": queue, "tables": tables, "voxel-order": voxel_order,
-            "markdown": markdown, "structure": structure, "slopes": slopes}[arguments.command](arguments)
+            "markdown": markdown, "structure": structure, "slopes": slopes,
+            "budget-table": budget_table}[arguments.command](arguments)
 
 
 if __name__ == "__main__":
