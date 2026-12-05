@@ -1468,7 +1468,7 @@ def entry_table(arguments) -> int:
         for run in runs:
             summary, rows = run["summary"], run["series"]
             seen = [item for item in run["entries"] if item.get("time") not in ("", None)]
-            for item in run["entries"]:
+            for item in seen:       # particles seen outside (deleted ones never seen outside are only counted)
                 all_rows.append({"group": group, "name": summary["name"], "run_id": summary["run_id"], **item})
             for item in seen:
                 where[item["where"]] = where.get(item["where"], 0) + 1
