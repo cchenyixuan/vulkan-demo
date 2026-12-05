@@ -1745,6 +1745,123 @@ def steady_tables(arguments) -> int:
     return 0
 
 
+MARKDOWN_ROWS = (
+    # (key in summary.csv without _median, label, format, scale name or None)
+    ("steady_time", "定常时刻 T_s (s)", "{:.0f}", None),
+    ("speed_maximum_inside_window_mean", "盒内最大速度（窗口内各采样的平均）(m/s)", "{:.3e}", "sqrt_g_side"),
+    ("speed_maximum_inside_window_max", "盒内最大速度（窗口内的最大）(m/s)", "{:.3e}", "sqrt_g_side"),
+    ("speed_maximum_window_mean", "最大速度，全体（窗口平均）(m/s)", "{:.3e}", "sqrt_g_side"),
+    ("speed_root_mean_square_window_mean", "均方根速度，全体 (m/s)", "{:.3e}", "sqrt_g_side"),
+    ("speed_root_mean_square_inside_window_mean", "均方根速度，盒内 (m/s)", "{:.3e}", "sqrt_g_side"),
+    ("pressure_error_root_mean_square_window_mean", "去电平压力误差均方根，全体 (Pa)", "{:.3g}", "rho0_g_side"),
+    ("pressure_error_root_mean_square_inside_window_mean", "去电平压力误差均方根，盒内 (Pa)", "{:.3g}", "rho0_g_side"),
+    ("pressure_error_maximum_inside_window_mean", "去电平压力误差最大绝对值，盒内 (Pa)", "{:.3g}", "rho0_g_side"),
+    *[(f"pressure_error_root_mean_square_layer_{name}_window_mean", f"压力误差均方根，离壁 {label} (Pa)", "{:.3g}", None)
+      for name, label in zip(LAYER_NAMES, ("[0,1)Δx", "[1,2)Δx", "[2,3)Δx", "[3,5)Δx", "≥5Δx"))],
+    ("speed_maximum_max_8_10", "（对照 th551）8–10 s 最大速度的最大 (m/s)", "{:.3e}", None),
+    ("speed_root_mean_square_mean_8_10", "（对照 th551）8–10 s 均方根速度平均 (m/s)", "{:.3e}", None),
+    ("pressure_error_root_mean_square_mean_8_10", "（对照 th551）8–10 s 压力误差均方根 (Pa)", "{:.3g}", None),
+    ("wall_distance_minimum_over_spacing", "整次运行的 φ_min/Δx", "{:.3f}", None),
+    ("ever_outside", "曾在盒外的粒子", "{:.0f}", None),
+    ("fluid_lost", "丢失的粒子", "{:.0f}", None),
+    ("fastest_in_lower_corner_fraction", "窗口内最快粒子在重力指向之角的比例", "{:.2f}", None),
+    ("diagnostic_pressure_level_final", "（诊断）末态压力电平 (Pa)", "{:.0f}", None),
+    ("diagnostic_volume_deviation_final", "（诊断）末态体积偏差", "{:.2e}", None))
+
+
+def steady_markdown(arguments) -> int:
+    """tables.md of a steady-tables directory: per group the runs, failures, steady runs, and for every
+    MARKDOWN_ROWS quantity the median (quartiles; minimum … maximum), with the scaled median (by sqrt(g H_s) or
+    rho0 g H_s, H_s = the box side) where given; the ratio of every group's medians to the first group's."""
+    directory = (REPOSITORY_ROOT / arguments.dir).resolve()
+    with open(directory / "summary.csv", newline="", encoding="utf-8") as handle:
+        lines = list(csv.DictReader(handle))
+    constants = json.loads((directory / "constants.json").read_text(encoding="utf-8"))
+    groups = [line["group"] for line in lines]
+
+    def cell(line, key, pattern, scale_name):
+        median = line.get(f"{key}_median", "")
+        if median in ("", None):
+            return "—"
+        text = pattern.format(float(median))
+        if int(line["runs"]) - int(line["failed"]) > 1:
+            text += (f"（{pattern.format(float(line[key + '_q1']))} – {pattern.format(float(line[key + '_q3']))}；"
+                     f"{pattern.format(float(line[key + '_minimum']))} … {pattern.format(float(line[key + '_maximum']))}）")
+        if scale_name:
+            scale = constants["constants"][line["group"]]["scales"][scale_name]
+            text += f" = {float(median) / scale:.2e} {'√(gH_s)' if scale_name == 'sqrt_g_side' else 'ρ0gH_s'}"
+        return text
+    out = [f"| 量（统计窗口 = T_s 前 30 s；中位数（四分位；最小 … 最大）） | " + " | ".join(groups) + " |",
+           "|---|" + "---|" * len(groups)]
+    out.append("| 运行 / 失败（时刻） / 定常 / 未定常 | " + " | ".join(
+        f"{line['runs']} / {line['failed']}" + (f"（t = {line['failed_times'].replace(';', '、')}）"
+                                               if line['failed_times'] else "")
+        + f" / {line['steady_runs']} / {line['not_steady_runs']}" for line in lines) + " |")
+    for key, label, pattern, scale_name in MARKDOWN_ROWS:
+        out.append(f"| {label} | " + " | ".join(cell(line, key, pattern, scale_name) for line in lines) + " |")
+    out.append("| 有粒子在盒外 / 有丢失的运行 | " + " | ".join(
+        f"{line['runs_with_particles_outside']} / {line['runs_with_particles_lost']}" for line in lines) + " |")
+    out.append("| 提交 | " + " | ".join(line["commits"].replace(";", "、") for line in lines) + " |")
+    ratio_lines = ["", "组间中位数之比（对第一组 " + groups[0] + "）：", "",
+                   "| 量 | " + " | ".join(groups[1:]) + " |", "|---|" + "---|" * (len(groups) - 1)]
+    names = {"speed_maximum": "最大速度（全体）", "speed_maximum_inside": "盒内最大速度",
+             "speed_root_mean_square": "均方根速度（全体）", "speed_root_mean_square_inside": "均方根速度（盒内）",
+             "pressure_error_root_mean_square": "压力误差均方根（全体）",
+             "pressure_error_root_mean_square_inside": "压力误差均方根（盒内）"}
+    for key, label in names.items():
+        values = [constants["median_ratio"].get(f"{group}/{groups[0]}", {}).get(key) for group in groups[1:]]
+        ratio_lines.append(f"| {label} | " + " | ".join(f"{value:.3g}" if value is not None else "—"
+                                                        for value in values) + " |")
+    text = "\n".join(out + ratio_lines) + "\n"
+    (directory / "tables.md").write_text(text, encoding="utf-8", newline="\n")
+    print(text)
+    return 0
+
+
+def steady_resolution(arguments) -> int:
+    """resolution.md: per group (--groups, in order) and resolution (--set LABEL=DIRECTORY, coarse to fine) the
+    medians of the window quantities and the apparent order log2(e_coarse / e_fine) between neighbouring
+    resolutions (where both medians exist)."""
+    import math
+    sets = [(entry.split("=", 1)[0], (REPOSITORY_ROOT / entry.split("=", 1)[1]).resolve()) for entry in arguments.set]
+    summaries = {}
+    for label, directory in sets:
+        with open(directory / "summary.csv", newline="", encoding="utf-8") as handle:
+            summaries[label] = {line["group"]: line for line in csv.DictReader(handle)}
+    keys = (("speed_maximum_inside_window_mean", "盒内最大速度 (m/s)", "{:.3e}"),
+            ("speed_root_mean_square_inside_window_mean", "均方根速度，盒内 (m/s)", "{:.3e}"),
+            ("pressure_error_root_mean_square_inside_window_mean", "去电平压力误差均方根，盒内 (Pa)", "{:.3g}"),
+            ("steady_time", "T_s (s)", "{:.0f}"))
+    out = ["| 组 | 分辨率 | 运行 / 失败 / 定常 | " + " | ".join(label for _, label, _ in keys) + " |",
+           "|---|---|---|" + "---|" * len(keys)]
+    orders = ["", "表观阶 log₂(e_粗 / e_细)（中位数）：", "",
+              "| 组 | 量 | " + " | ".join(f"{a} → {b}" for (a, _), (b, _) in zip(sets[:-1], sets[1:])) + " |",
+              "|---|---|" + "---|" * (len(sets) - 1)]
+    for group in arguments.groups:
+        for label, _ in sets:
+            line = summaries[label].get(group)
+            if line is None:
+                continue
+            cells = [pattern.format(float(line[f"{key}_median"])) if line.get(f"{key}_median") not in ("", None)
+                     else "—" for key, _, pattern in keys]
+            out.append(f"| {group} | {label} | {line['runs']} / {line['failed']} / {line['steady_runs']} | "
+                       + " | ".join(cells) + " |")
+        for key, name, _ in keys[:3]:
+            values = []
+            for label, _ in sets:
+                line = summaries[label].get(group)
+                value = line.get(f"{key}_median") if line else None
+                values.append(float(value) if value not in ("", None) else None)
+            orders.append(f"| {group} | {name} | " + " | ".join(
+                f"{math.log2(a / b):.2f}" if a and b else "—" for a, b in zip(values[:-1], values[1:])) + " |")
+    text = "\n".join(out + orders) + "\n"
+    target = (REPOSITORY_ROOT / arguments.out).resolve()
+    target.mkdir(parents=True, exist_ok=True)
+    (target / "resolution.md").write_text(text, encoding="utf-8", newline="\n")
+    print(text)
+    return 0
+
+
 # ------------------------------------------------------------------------------------------------ main
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -1792,6 +1909,12 @@ def main() -> int:
     command.add_argument("--set", required=True)
     command.add_argument("--group", action="append", required=True)
     command.add_argument("--out", required=True)
+    command = commands.add_parser("steady-markdown")
+    command.add_argument("--dir", required=True)
+    command = commands.add_parser("steady-resolution")
+    command.add_argument("--set", action="append", required=True)
+    command.add_argument("--groups", nargs="+", required=True)
+    command.add_argument("--out", required=True)
     command = commands.add_parser("track-report")
     command.add_argument("--name", required=True)
     command.add_argument("--count", type=int, default=5)
@@ -1804,6 +1927,10 @@ def main() -> int:
         return entry_table(arguments)
     if arguments.command == "steady-tables":
         return steady_tables(arguments)
+    if arguments.command == "steady-markdown":
+        return steady_markdown(arguments)
+    if arguments.command == "steady-resolution":
+        return steady_resolution(arguments)
     if arguments.command == "track-report":
         return track_report(arguments)
     if arguments.command == "run":
