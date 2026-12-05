@@ -203,12 +203,25 @@ def wall_region(positions: np.ndarray, box: dict) -> np.ndarray:
 
 
 # ------------------------------------------------------------------------------------------------ the run
+def steady_boundary(previous_time: float, time_now: float) -> float | None:
+    """The 10 s window boundary (>= 30 s) that the sample at time_now is the first sample at or after (the previous
+    sample before it), or None. The samples need not fall on the boundaries (250^2: every 0.06 s)."""
+    boundary = np.floor(time_now / STEADY_WINDOW + 1e-9) * STEADY_WINDOW
+    if boundary < STEADY_WINDOWS * STEADY_WINDOW - 1e-9 or previous_time >= boundary - 1e-9:
+        return None
+    return float(boundary)
+
+
 def steady_verdict(series: list, time_now: float) -> dict | None:
-    """The report's criterion at a window boundary time_now (a multiple of 10 s, >= 30 s): None before."""
+    """The report's criterion at the window boundary time_now (a multiple of 10 s, >= 30 s): the three 10 s windows
+    and the least-squares line over the samples in (time_now - 30 s, time_now]. None before 30 s."""
     windows = int(round(time_now / STEADY_WINDOW))
     if windows < STEADY_WINDOWS or abs(windows * STEADY_WINDOW - time_now) > 1e-6:
         return None
     times = np.array([row["time"] for row in series])
+    keep = times <= time_now + 1e-9
+    series = [row for row, kept in zip(series, keep) if kept]
+    times = times[keep]
     speed = np.array([row["speed_root_mean_square"] for row in series])
     pressure = np.array([row["pressure_error_root_mean_square"] for row in series])
     means_speed, means_pressure = [], []
@@ -420,7 +433,9 @@ def run_case(arguments) -> int:
                                    f"{state['fluid_alive']} of {expected_fluid})"
                                    + ("" if np.isfinite(speed).all() else "; non-finite velocity"))
             if arguments.steady:
-                verdict = steady_verdict(series, row["time"])
+                # the first sample at or after a 10 s boundary (>= 30 s): the criterion at that boundary
+                boundary = steady_boundary(series[-2]["time"] if len(series) > 1 else 0.0, row["time"])
+                verdict = steady_verdict(series, boundary) if boundary is not None else None
                 if verdict is not None:
                     steady["verdicts"].append(verdict)
                     print(f"[th552] {arguments.name} t = {row['time']:.2f}: windows rms "
@@ -430,8 +445,8 @@ def run_case(arguments) -> int:
                           f"{verdict['relative_change_speed']:.3f} / {verdict['relative_change_pressure']:.3f}"
                           + (" -> STEADY" if verdict["steady"] else ""), flush=True)
                     if verdict["steady"]:
-                        steady["time"] = row["time"]
-                        raise StopRun(f"steady at t = {row['time']:.2f}")
+                        steady["time"] = boundary
+                        raise StopRun(f"steady at t = {boundary:.2f} (stopped at {row['time']:.2f})")
 
         failure = None
         stopped = None
@@ -1536,8 +1551,20 @@ def steady_quantities(run: dict) -> dict:
     summary, rows = run["summary"], run["series"]
     times = np.array([row["time"] for row in rows])
     end = float(times[-1])
-    steady_time = summary.get("steady_time")
     failed = bool(summary["failed"])
+    # T_s from the series, at every 10 s boundary from 30 s on (the online criterion of runs before the tool's
+    # boundary fix was evaluated only where a sample fell exactly on a boundary: 30, 60, 90 s at 250^2)
+    steady_time, verdict = None, None
+    if summary.get("steady_requested") and not failed:
+        boundary = STEADY_WINDOWS * STEADY_WINDOW
+        while boundary <= end + 1e-9:
+            candidate = steady_verdict(rows, boundary)
+            if candidate is not None:
+                verdict = candidate
+                if candidate["steady"]:
+                    steady_time = boundary
+                    break
+            boundary += STEADY_WINDOW
     out = {"run_id": summary["run_id"], "name": summary["name"], "commit": summary["commit"],
            "machine": summary["machine"], "device_uuid": summary["device_uuid"],
            "switches": ";".join(f"{key}={value}" for key, value in (summary.get("switches") or {}).items()
@@ -1557,7 +1584,7 @@ def steady_quantities(run: dict) -> dict:
     for key in ("speed_maximum", "speed_maximum_inside"):
         values = np.array([row[key] for row in rows])
         out[f"{key}_window_max"] = float(np.nanmax(values[window])) if usable and window.any() else None
-    verdict = summary["steady_verdicts"][-1] if summary.get("steady_verdicts") else None
+    out["steady_time_online"] = summary.get("steady_time")
     if verdict:
         out.update({"final_ratio_speed": verdict["ratio_speed"], "final_ratio_pressure": verdict["ratio_pressure"],
                     "final_relative_change_speed": verdict["relative_change_speed"],
