@@ -1,0 +1,180 @@
+{
+ "constants": {
+  "crossing": {
+   "case": "cases/wall_crossing/hydrostatic_2d_n500_g30_crossing/case.yaml",
+   "wall_boundary": "crossing",
+   "switches": {},
+   "initial": null,
+   "volume_constraint": true,
+   "use_pst": true,
+   "dimension": 2,
+   "gravity": [
+    -5.0,
+    -8.660254038,
+    0.0
+   ],
+   "gravity_unit": [
+    -0.4999999999932617,
+    -0.8660254037883289,
+    0.0
+   ],
+   "box_lower": [
+    -0.501,
+    -0.501,
+    0.0
+   ],
+   "box_upper": [
+    0.501,
+    0.501,
+    0.0
+   ],
+   "side": 1.002,
+   "extent_along_gravity": 1.3687574545891539,
+   "spacing": 0.002,
+   "smoothing_length": 0.01,
+   "rest_density": 1000.0,
+   "speed_of_sound": 100.0,
+   "power": 7.0,
+   "viscosity": 0.001,
+   "cfl": 0.15,
+   "delta_coefficient": 0.1,
+   "volume_constraint_settings": "VolumeConstraintSettings(enabled=True, relaxation_time=1.0, update_interval=None, gpu_mean_volume=True, integral=True, integral_time=None)",
+   "timestep": 1.5e-05,
+   "defrag_cadence": 1000,
+   "sample_steps": 3000,
+   "sample_time": 0.045,
+   "entry_check_steps": 0,
+   "fluid_particles": 251001,
+   "particles": 251001,
+   "time_requested": 200.0,
+   "scales": {
+    "sqrt_g_side": 3.165438358290212,
+    "rho0_g_side": 10020.000000135034,
+    "sqrt_g_extent": 3.6996722214374613,
+    "rho0_g_extent": 13687.574546075999
+   }
+  },
+  "adami": {
+   "case": "cases/wall_crossing/hydrostatic_2d_n500_g30_adami/case.yaml",
+   "wall_boundary": "adami",
+   "switches": {},
+   "initial": null,
+   "volume_constraint": false,
+   "use_pst": true,
+   "dimension": 2,
+   "gravity": [
+    -5.0,
+    -8.660254038,
+    0.0
+   ],
+   "gravity_unit": [
+    -0.4999999999932617,
+    -0.8660254037883289,
+    0.0
+   ],
+   "box_lower": [
+    -0.501,
+    -0.501,
+    0.0
+   ],
+   "box_upper": [
+    0.501,
+    0.501,
+    0.0
+   ],
+   "side": 1.002,
+   "extent_along_gravity": 1.3687574545891539,
+   "spacing": 0.002,
+   "smoothing_length": 0.01,
+   "rest_density": 1000.0,
+   "speed_of_sound": 100.0,
+   "power": 7.0,
+   "viscosity": 0.001,
+   "cfl": 0.15,
+   "delta_coefficient": 0.1,
+   "volume_constraint_settings": null,
+   "timestep": 1.5e-05,
+   "defrag_cadence": 1000,
+   "sample_steps": 3000,
+   "sample_time": 0.045,
+   "entry_check_steps": 0,
+   "fluid_particles": 251001,
+   "particles": 273529,
+   "time_requested": 200.0,
+   "scales": {
+    "sqrt_g_side": 3.165438358290212,
+    "rho0_g_side": 10020.000000135034,
+    "sqrt_g_extent": 3.6996722214374613,
+    "rho0_g_extent": 13687.574546075999
+   }
+  },
+  "adami_eos": {
+   "case": "cases/wall_crossing/hydrostatic_2d_n500_g30_adami/case.yaml",
+   "wall_boundary": "adami",
+   "switches": {
+    "V7_ADAMI_WALL_DENSITY": "eos"
+   },
+   "initial": null,
+   "volume_constraint": false,
+   "use_pst": true,
+   "dimension": 2,
+   "gravity": [
+    -5.0,
+    -8.660254038,
+    0.0
+   ],
+   "gravity_unit": [
+    -0.4999999999932617,
+    -0.8660254037883289,
+    0.0
+   ],
+   "box_lower": [
+    -0.501,
+    -0.501,
+    0.0
+   ],
+   "box_upper": [
+    0.501,
+    0.501,
+    0.0
+   ],
+   "side": 1.002,
+   "extent_along_gravity": 1.3687574545891539,
+   "spacing": 0.002,
+   "smoothing_length": 0.01,
+   "rest_density": 1000.0,
+   "speed_of_sound": 100.0,
+   "power": 7.0,
+   "viscosity": 0.001,
+   "cfl": 0.15,
+   "delta_coefficient": 0.1,
+   "volume_constraint_settings": null,
+   "timestep": 1.5e-05,
+   "defrag_cadence": 1000,
+   "sample_steps": 3000,
+   "sample_time": 0.045,
+   "entry_check_steps": 0,
+   "fluid_particles": 251001,
+   "particles": 273529,
+   "time_requested": 200.0,
+   "scales": {
+    "sqrt_g_side": 3.165438358290212,
+    "rho0_g_side": 10020.000000135034,
+    "sqrt_g_extent": 3.6996722214374613,
+    "rho0_g_extent": 13687.574546075999
+   }
+  }
+ },
+ "median_ratio": {
+  "adami/crossing": {},
+  "adami_eos/crossing": {}
+ },
+ "steady_criterion": {
+  "window": 10.0,
+  "windows": 3,
+  "ratio_speed": 1.1,
+  "ratio_pressure": 1.05,
+  "relative_change_speed": 0.1,
+  "relative_change_pressure": 0.05
+ }
+}
