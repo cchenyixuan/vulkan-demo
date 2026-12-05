@@ -1310,6 +1310,122 @@ def track(arguments) -> int:
     return 0
 
 
+# ------------------------------------------------------------------------------------------------ watch
+def watch(arguments) -> int:
+    """Item 8: any case (no gravity needed), only the walls: every --entry-check steps the alive fluid particles'
+    signed distance to the box (the fluid's initial bounding box widened by one radius); entries.csv as run's
+    (first step outside, which planes it is behind, deletion), series.csv every defrag interval (phi_min / dx so
+    far, outside now, ever outside, alive fluid, largest speed so far); a run never stops for a lost particle."""
+    from experiment.v7.utils.case_loader_v7 import load_case_v7
+    from experiment.v7.utils.case_v7 import KIND_FLUID
+    from experiment.v7.utils.wall_crossing_v7 import box_distance_to_wall
+    from experiment.wall_crossing.hydrostatic import initial_box
+    case_path = (REPOSITORY_ROOT / arguments.case).resolve()
+    out = LOG_ROOT / "th552_watch" / arguments.name
+    if (out / "summary.json").exists():
+        sys.exit(f"{out} has a summary.json: a run is never overwritten")
+    out.mkdir(parents=True, exist_ok=True)
+    case = load_case_v7(case_path)
+    lower, upper, radius, dimension = initial_box(case)
+    spacing = 2.0 * radius
+    timestep = float(case.physics.timestep)
+    cadence = int(case.numerics.defrag_cadence)
+    total_steps = int(np.ceil(arguments.time / timestep / cadence)) * cadence
+    kinds = np.asarray([material.kind for material in case.materials])
+    global_count = int(case.initial.positions.shape[0])
+    install_global_ids(np.asarray(case.initial.positions))
+    entries, series, readers = {}, [], {}
+    state = {"alive": None, "phi_minimum": np.inf, "outside": 0, "fluid": 0, "speed": 0.0}
+
+    def close_readers(_simulators) -> None:
+        for reader in readers.values():
+            reader.close()
+        readers.clear()
+
+    def on_check(step: int, simulators: list, slab_cases: list) -> None:
+        simulator, slab = simulators[0], slab_cases[0]
+        if "watch" not in readers:
+            readers["watch"] = PersistentReader(simulator, ["position_voxel_id", "velocity_mass", "material",
+                                                            "extension_fields"])
+        raw = readers["watch"].read()
+        capacity = slab.capacities.total_pool_capacity()
+        first = simulator.own_first_pid()
+        rows = slice(first, first + slab.capacities.own_pool_size)
+        position = np.frombuffer(raw["position_voxel_id"], np.float32)[:capacity * 4].reshape(capacity, 4)[rows]
+        velocity = np.frombuffer(raw["velocity_mass"], np.float32)[:capacity * 4].reshape(capacity, 4)[rows]
+        material = np.frombuffer(raw["material"], np.uint32)[:capacity][rows]
+        extension = np.frombuffer(raw["extension_fields"], np.float32)[:capacity * 4].reshape(capacity, 4)[rows]
+        alive = (velocity[:, 3] > 0.0) & (position[:, 3] > 0.5)
+        fluid = alive & (kinds[np.minimum(material, kinds.size - 1)] == KIND_FLUID)
+        ids = extension[fluid, 2].astype(np.int64) * GLOBAL_ID_LOW_BASE + extension[fluid, 3].astype(np.int64)
+        positions = position[fluid, :3].astype(np.float64)
+        speeds = np.sqrt((velocity[fluid, :3].astype(np.float64) ** 2).sum(axis=1))
+        distance = box_distance_to_wall(positions, lower, upper, dimension)
+        state["phi_minimum"] = min(state["phi_minimum"], float(distance.min()))
+        state["outside"] = int((distance < 0.0).sum())
+        state["fluid"] = int(fluid.sum())
+        state["speed"] = max(state["speed"], float(speeds.max()))
+        for index in np.flatnonzero(distance < 0.0):
+            identifier = int(ids[index])
+            if identifier in entries:
+                continue
+            behind = [f"{name}{sign}" for axis, name in enumerate("xyz"[:dimension]) for sign, test in
+                      (("-", positions[index, axis] < lower[axis]), ("+", positions[index, axis] > upper[axis]))
+                      if test]
+            entries[identifier] = {"id": identifier, "step": step, "time": step * timestep,
+                                   "x": positions[index, 0], "y": positions[index, 1], "z": positions[index, 2],
+                                   "phi_over_dx": distance[index] / spacing, "behind": "".join(behind),
+                                   "speed": float(speeds[index]), "deleted_step": "", "deleted_time": ""}
+        now = np.zeros(global_count, dtype=bool)
+        now[ids] = True
+        if state["alive"] is not None:
+            for identifier in np.flatnonzero(state["alive"] & ~now).tolist():
+                entry = entries.setdefault(identifier, {"id": identifier, "step": "", "time": "",
+                                                        "behind": "not seen outside", "deleted_step": "",
+                                                        "deleted_time": ""})
+                entry["deleted_step"] = step
+                entry["deleted_time"] = step * timestep
+        state["alive"] = now
+
+    def on_sample(step: int, simulators: list, slab_cases: list) -> None:
+        series.append({"step": step, "time": step * timestep,
+                       "phi_minimum_so_far_over_dx": state["phi_minimum"] / spacing,
+                       "outside": state["outside"], "ever_outside": len(entries), "fluid_alive": state["fluid"],
+                       "speed_maximum_so_far": state["speed"]})
+
+    with LoggedRun(kind="th552_watch", case=str(arguments.case).replace("\\", "/")) as run:
+        run.extra["name"] = arguments.name
+        outcome = run_slab(case, arguments.device, arguments.uuid, total_steps, cadence, on_sample,
+                           check_steps=arguments.entry_check, on_check=on_check, before_destroy=close_readers)
+        run.record["gpu_uuids"] = outcome["device_uuids"]
+        with open(out / "series.csv", "w", newline="", encoding="utf-8") as handle:
+            writer = csv.DictWriter(handle, fieldnames=list(series[0].keys()))
+            writer.writeheader()
+            writer.writerows(series)
+        columns = ["id", "step", "time", "x", "y", "z", "phi_over_dx", "behind", "speed", "deleted_step",
+                   "deleted_time"]
+        with open(out / "entries.csv", "w", newline="", encoding="utf-8") as handle:
+            writer = csv.DictWriter(handle, fieldnames=columns, extrasaction="ignore", restval="")
+            writer.writeheader()
+            for entry in sorted(entries.values(), key=lambda item: (item["step"] == "", item["step"] or 0,
+                                                                    item["id"])):
+                writer.writerow(entry)
+        summary = {"name": arguments.name, "run_id": run.run_id, "commit": run.record["commit"],
+                   "machine": run.record["machine"], "device_uuid": outcome["device_uuids"][0],
+                   "case": str(arguments.case).replace("\\", "/"), "wall_boundary": case.numerics.wall_boundary,
+                   "box_lower": lower.tolist(), "box_upper": upper.tolist(), "spacing": spacing,
+                   "timestep": timestep, "steps": total_steps, "time": total_steps * timestep,
+                   "entry_check_steps": arguments.entry_check,
+                   "phi_minimum_over_dx": state["phi_minimum"] / spacing, "ever_outside": len(entries),
+                   "fluid_alive_final": state["fluid"], "speed_maximum": state["speed"],
+                   "elapsed_seconds": outcome["elapsed_seconds"]}
+        (out / "summary.json").write_text(json.dumps(summary, indent=1), encoding="utf-8", newline="\n")
+        print(f"[th552] watch {arguments.name} ({run.run_id}): t = {summary['time']:.2f}; phi_min/dx "
+              f"{summary['phi_minimum_over_dx']:.3f}; ever outside {len(entries)}; fluid alive {state['fluid']}; "
+              f"{outcome['elapsed_seconds']:.0f} s", flush=True)
+    return 0
+
+
 # ------------------------------------------------------------------------------------------------ tables
 def load_th552_run(name: str) -> dict | None:
     directory = LOG_ROOT / "hydrostatic" / name
@@ -1558,6 +1674,13 @@ def main() -> int:
     command.add_argument("--diagnostic-every", type=int, default=10)
     command.add_argument("--stop-after-deleted", type=int, default=5)
     command.add_argument("--chunk-steps", type=int, default=2000)
+    command = commands.add_parser("watch")
+    command.add_argument("--case", required=True)
+    command.add_argument("--name", required=True)
+    command.add_argument("--device", type=int, default=1)
+    command.add_argument("--uuid", default=None)
+    command.add_argument("--time", type=float, required=True)
+    command.add_argument("--entry-check", type=int, default=20)
     command = commands.add_parser("steady-tables")
     command.add_argument("--set", required=True)
     command.add_argument("--group", action="append", required=True)
@@ -1568,6 +1691,8 @@ def main() -> int:
     command.add_argument("--every", type=int, default=10)
     command.add_argument("--out", default=None)
     arguments = parser.parse_args()
+    if arguments.command == "watch":
+        return watch(arguments)
     if arguments.command == "steady-tables":
         return steady_tables(arguments)
     if arguments.command == "track-report":
