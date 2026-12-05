@@ -1426,6 +1426,83 @@ def watch(arguments) -> int:
     return 0
 
 
+def entry_table(arguments) -> int:
+    """Item 2 and the D variants: the runs of every --group NAME=PREFIX with an entries.csv. entries_all.csv: every
+    particle seen outside (run, id, time and place of the first phi < 0, where, deletion); entries.md: per group the
+    runs, the particles outside / lost per run, where they went out, the first and median times of going out and of
+    deletion, phi_min, the rms speed of 8-10 s and the near-corner deviations (mean over 5-10 s); one line per run."""
+    out = (REPOSITORY_ROOT / arguments.out).resolve()
+    out.mkdir(parents=True, exist_ok=True)
+    all_rows, lines = [], []
+    lines += ["| 组 | 运行 | 曾在盒外 / 丢失（各运行） | 出盒的位置（全部运行） | 首次出盒 t（各运行最早；中位数） "
+              "| 首次丢失 t（中位数） | φ_min/Δx | 8–10 s 均方根速度 | 左下角区 ρ − ρ_ref（5–10 s） "
+              "| 左下角区 p − p_ref − 电平（5–10 s） | 底壁区 / 左壁区 p − p_ref − 电平 |",
+              "|---|---|---|---|---|---|---|---|---|---|---|"]
+    for entry in arguments.group:
+        group, prefix = entry.split("=", 1)
+        runs = []
+        for directory in sorted((LOG_ROOT / "hydrostatic").glob(prefix + "*")):
+            if directory.is_dir() and not directory.name.endswith("_aborted"):
+                run = load_th552_run(directory.name)
+                if run is not None:
+                    runs.append(run)
+        if not runs:
+            continue
+        where, first_times, loss_times, counts, minima, speeds, corner_density, corner_pressure, walls = \
+            {}, [], [], [], [], [], [], [], []
+        for run in runs:
+            summary, rows = run["summary"], run["series"]
+            seen = [item for item in run["entries"] if item.get("time") not in ("", None)]
+            for item in run["entries"]:
+                all_rows.append({"group": group, "name": summary["name"], "run_id": summary["run_id"], **item})
+            for item in seen:
+                where[item["where"]] = where.get(item["where"], 0) + 1
+            if seen:
+                first_times.append(min(float(item["time"]) for item in seen))
+            if summary.get("first_loss_time") is not None:
+                loss_times.append(float(summary["first_loss_time"]))
+            lost = int(summary["fluid_particles"] - rows[-1]["fluid_alive"])
+            counts.append((len(seen), lost, summary["failed_time"]))
+            minima.append(min(row["wall_distance_minimum_over_spacing"] for row in rows))
+            times = np.array([row["time"] for row in rows])
+            late = (times >= 8.0 - 1e-9)
+            if late.any() and not summary["failed"]:
+                speeds.append(float(np.mean([rows[index]["speed_root_mean_square"] for index in np.flatnonzero(late)])))
+            middle = times >= 5.0 - 1e-9
+            if middle.any() and not summary["failed"]:
+                corner_density.append(float(np.nanmean([rows[index]["near_corner_density_deviation"]
+                                                        for index in np.flatnonzero(middle)])))
+                corner_pressure.append(float(np.nanmean([rows[index]["near_corner_pressure_deviation_level_free"]
+                                                         for index in np.flatnonzero(middle)])))
+                walls.append((float(np.nanmean([rows[index]["near_bottom_pressure_deviation_level_free"]
+                                                 for index in np.flatnonzero(middle)])),
+                              float(np.nanmean([rows[index]["near_left_pressure_deviation_level_free"]
+                                                for index in np.flatnonzero(middle)]))))
+
+        def median_text(values, pattern):
+            return pattern.format(float(np.median(values))) if values else "—"
+        count_text = "、".join(f"{seen} / {lost}" + (f"（t = {failed:.2f} 失败）" if failed else "")
+                              for seen, lost, failed in counts)
+        lines.append(
+            f"| {group} | {len(runs)} | {count_text} | "
+            + ("、".join(f"{name} {number}" for name, number in sorted(where.items(), key=lambda item: -item[1])) or "—")
+            + f" | {(min(first_times) if first_times else float('nan')):.3f}；{median_text(first_times, '{:.3f}')} "
+            f"| {median_text(loss_times, '{:.2f}')}（{len(loss_times)} 次有丢失） "
+            f"| {min(minima):.2f} … {max(minima):.2f} | {median_text(speeds, '{:.3e}')} "
+            f"| {median_text(corner_density, '{:+.3f}')} | {median_text(corner_pressure, '{:+.0f}')} "
+            f"| {median_text([wall[0] for wall in walls], '{:+.0f}')} / {median_text([wall[1] for wall in walls], '{:+.0f}')} |")
+    columns = ["group", "name", "run_id", "id", "step", "time", "x", "y", "z", "phi_over_dx", "left_over_dx",
+               "bottom_over_dx", "vx", "vy", "vz", "where", "deleted_step", "deleted_time"]
+    with open(out / "entries_all.csv", "w", newline="", encoding="utf-8") as handle:
+        writer = csv.DictWriter(handle, fieldnames=columns, extrasaction="ignore", restval="")
+        writer.writeheader()
+        writer.writerows(all_rows)
+    text = "\n".join(lines) + "\n"
+    (out / "entries.md").write_text(text, encoding="utf-8", newline="\n")
+    print(text)
+    return 0
+
+
 # ------------------------------------------------------------------------------------------------ tables
 def load_th552_run(name: str) -> dict | None:
     directory = LOG_ROOT / "hydrostatic" / name
@@ -1681,6 +1758,9 @@ def main() -> int:
     command.add_argument("--uuid", default=None)
     command.add_argument("--time", type=float, required=True)
     command.add_argument("--entry-check", type=int, default=20)
+    command = commands.add_parser("entry-table")
+    command.add_argument("--group", action="append", required=True)
+    command.add_argument("--out", required=True)
     command = commands.add_parser("steady-tables")
     command.add_argument("--set", required=True)
     command.add_argument("--group", action="append", required=True)
@@ -1693,6 +1773,8 @@ def main() -> int:
     arguments = parser.parse_args()
     if arguments.command == "watch":
         return watch(arguments)
+    if arguments.command == "entry-table":
+        return entry_table(arguments)
     if arguments.command == "steady-tables":
         return steady_tables(arguments)
     if arguments.command == "track-report":
