@@ -1,0 +1,92 @@
+{
+ "th551_b1_crossing_r01": {
+  "run_id": "wc-20261205-092503-8ee7",
+  "commit": "6db2ef42",
+  "window": [
+   10.02,
+   100.02
+  ],
+  "quantities": {
+   "speed_maximum": {
+    "slope": -9.206962150398477e-06,
+    "intercept": 0.01719161014462244,
+    "relative_change_over_window": -0.04966283810055848,
+    "first_tenth_mean": 0.01618071833575076,
+    "last_tenth_mean": 0.017753234648174302
+   },
+   "speed_maximum_inside": {
+    "slope": -9.206962150398477e-06,
+    "intercept": 0.01719161014462244,
+    "relative_change_over_window": -0.04966283810055848,
+    "first_tenth_mean": 0.01618071833575076,
+    "last_tenth_mean": 0.017753234648174302
+   },
+   "speed_root_mean_square": {
+    "slope": -1.6125536723334857e-06,
+    "intercept": 0.0007977396039464215,
+    "relative_change_over_window": -0.2046916375715301,
+    "first_tenth_mean": 0.0008979027735727803,
+    "last_tenth_mean": 0.0007353796743113781
+   },
+   "pressure_error_root_mean_square": {
+    "slope": -0.0010699722714503977,
+    "intercept": 4.847186337156943,
+    "relative_change_over_window": -0.020110931509859396,
+    "first_tenth_mean": 4.842794597595322,
+    "last_tenth_mean": 4.759508022473481
+   },
+   "diagnostic_pressure_level": {
+    "slope": 0.10754369711401456,
+    "intercept": -2.8558002660573094,
+    "relative_change_over_window": 3.1617542683548163,
+    "first_tenth_mean": -56.37643805216118,
+    "last_tenth_mean": 19.518859119195294
+   }
+  }
+ },
+ "th551_b1_adami_r01": {
+  "run_id": "wc-20261205-092503-9d48",
+  "commit": "6db2ef42",
+  "window": [
+   10.02,
+   100.02
+  ],
+  "quantities": {
+   "speed_maximum": {
+    "slope": 1.986576300335394e-05,
+    "intercept": 1.1081707294205312,
+    "relative_change_over_window": 0.0016118066424280642,
+    "first_tenth_mean": 1.1094146187890233,
+    "last_tenth_mean": 1.1100804401726119
+   },
+   "speed_maximum_inside": {
+    "slope": -3.130462339066053e-05,
+    "intercept": 0.6061723415442682,
+    "relative_change_over_window": -0.004661123808706638,
+    "first_tenth_mean": 0.6035934995363711,
+    "last_tenth_mean": 0.6038930844330281
+   },
+   "speed_root_mean_square": {
+    "slope": 8.943314937770725e-05,
+    "intercept": 0.11384208669933961,
+    "relative_change_over_window": 0.06777366580888576,
+    "first_tenth_mean": 0.10938400997302605,
+    "last_tenth_mean": 0.12035469084961078
+   },
+   "pressure_error_root_mean_square": {
+    "slope": -0.001646005117747158,
+    "intercept": 123.58665139696073,
+    "relative_change_over_window": -0.0011995558949435897,
+    "first_tenth_mean": 123.5928484218897,
+    "last_tenth_mean": 123.51982127620211
+   },
+   "diagnostic_pressure_level": {
+    "slope": -0.002314107197934156,
+    "intercept": -558.7121279878168,
+    "relative_change_over_window": 0.0003726824363460128,
+    "first_tenth_mean": -558.2957108897126,
+    "last_tenth_mean": -558.7669352633357
+   }
+  }
+ }
+}
