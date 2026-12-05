@@ -1062,6 +1062,205 @@ class CornerTracker:
                 "chunks": self.chunk_index, "columns": list(TRACK_COLUMNS)}
 
 
+def load_track(directory: pathlib.Path, wanted_ids=None) -> np.ndarray:
+    """All rows of a tracker run (float64), or only those of wanted_ids."""
+    parts = []
+    index = TRACK_INDEX["id"]
+    for chunk in sorted(directory.glob("track_*.npy")):
+        rows = np.load(chunk)
+        if wanted_ids is not None:
+            rows = rows[np.isin(rows[:, index].astype(np.int64), np.asarray(list(wanted_ids), dtype=np.int64))]
+        parts.append(rows.astype(np.float64))
+    return np.concatenate(parts) if parts else np.zeros((0, len(TRACK_COLUMNS)))
+
+
+def track_report(arguments) -> int:
+    """The first --count particles outside the box (by the step of their first phi < 0; ties by id): per particle
+    the rows of the tracker from 0.1 s before the last downward crossing of phi = 0.5 dx ahead of that step to its
+    deletion (or the end), every --every steps, as CSV with derived columns (out dir), a summary at the key moments
+    (markdown), one figure per particle and one of the near-corner diagnostics."""
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    directory = LOG_ROOT / "th552_track" / arguments.name
+    summary = json.loads((directory / "summary.json").read_text(encoding="utf-8"))
+    out = (REPOSITORY_ROOT / arguments.out).resolve() if arguments.out else directory / "report"
+    out.mkdir(parents=True, exist_ok=True)
+    timestep, spacing = summary["timestep"], summary["spacing"]
+    gravity = np.asarray(summary["gravity"])
+    first_outside = {int(key): int(value) for key, value in summary["first_outside"].items()}
+    deleted = {int(key): int(value) for key, value in summary["deleted"].items()}
+    chosen = sorted(first_outside, key=lambda identifier: (first_outside[identifier], identifier))[:arguments.count]
+    rows = load_track(directory, chosen)
+    column = TRACK_INDEX
+    lines = [f"# {arguments.name}: the first {len(chosen)} particles outside the box", "",
+             f"run {summary['run_id']}, commit {summary['commit']}, {summary['machine']}, case {summary['case']}; "
+             f"dt = {timestep:g} s, dx = {spacing:g} m; replica checks: {json.dumps(summary['checks'])}", ""]
+    key_rows = []
+    for identifier in chosen:
+        mine = rows[rows[:, column["id"]].astype(np.int64) == identifier]
+        mine = mine[np.argsort(mine[:, column["step"]])]
+        steps = mine[:, column["step"]].astype(np.int64)
+        phi = mine[:, column["phi_over_dx"]]
+        step_out = first_outside[identifier]
+        before = steps < step_out
+        # the last step with phi >= 0.5 ahead of the first step outside: the final approach starts after it
+        above = np.flatnonzero(before & (phi >= 0.5))
+        approach_step = int(steps[above[-1]] + 1) if above.size else int(steps[0])
+        first_below = int(steps[np.flatnonzero(phi < 0.5)[0]]) if (phi < 0.5).any() else None
+        window_start = max(int(steps[0]), approach_step - int(round(0.1 / timestep)))
+        end_step = deleted.get(identifier, int(steps[-1]) + 1)
+        window = (steps >= window_start) & (steps < end_step)
+        part = mine[window]
+        # the shift applied in step n is the one read after step n - 1
+        applied_shift = np.vstack([np.full((1, 2), np.nan), part[:-1][:, [column["shift_gpu_x"], column["shift_gpu_y"]]]])
+        applied_shift[1:][np.diff(part[:, column["step"]]) != 1] = np.nan
+        derived = {
+            "time": part[:, column["step"]] * timestep,
+            "pressure_minus_reference": part[:, column["pressure"]] - part[:, column["pressure_reference"]],
+            "density_minus_reference": part[:, column["density"]] - part[:, column["density_reference"]],
+            "applied_shift_x": applied_shift[:, 0], "applied_shift_y": applied_shift[:, 1],
+            "gravity_x": np.full(part.shape[0], gravity[0]), "gravity_y": np.full(part.shape[0], gravity[1])}
+        csv_path = out / f"particle_{identifier}.csv"
+        keep = np.arange(part.shape[0]) % arguments.every == 0
+        near_events = np.zeros(part.shape[0], dtype=bool)
+        for event in (approach_step, step_out, end_step - 1):
+            near_events |= np.abs(part[:, column["step"]] - event) <= 20
+        keep |= near_events
+        with open(csv_path, "w", newline="", encoding="utf-8") as handle:
+            writer = csv.writer(handle)
+            names = ["time", *TRACK_COLUMNS, *[name for name in derived if name != "time"]]
+            writer.writerow(names)
+            for index in np.flatnonzero(keep):
+                writer.writerow([f"{derived['time'][index]:.6f}"]
+                                + [f"{value:.7g}" for value in part[index]]
+                                + [f"{derived[name][index]:.7g}" for name in derived if name != "time"])
+        # key moments
+        moments = [("window start", window_start), ("first phi < 0.5 dx", first_below),
+                   ("final approach (phi < 0.5 dx)", approach_step), ("first outside", step_out),
+                   ("outside + 0.05 s", step_out + int(round(0.05 / timestep))),
+                   ("outside + 0.2 s", step_out + int(round(0.2 / timestep))),
+                   ("last before deletion", end_step - 1)]
+        lines += [f"## particle {identifier}", "",
+                  f"- first phi < 0.5 dx at t = {first_below * timestep if first_below is not None else float('nan'):.4f} s; "
+                  f"final approach from t = {approach_step * timestep:.4f} s; first outside t = {step_out * timestep:.4f} s; "
+                  + (f"deleted (left the grid) at t = {deleted[identifier] * timestep:.4f} s"
+                     if identifier in deleted else "not deleted while tracked"),
+                  f"- rows {part.shape[0]} (window {window_start * timestep:.4f}-{(end_step - 1) * timestep:.4f} s); "
+                  f"CSV every {arguments.every} steps and every step within 20 of the events: {csv_path.name}", "",
+                  "| moment | t (s) | x, y (m) | phi/dx | v (m/s) | rho - rho_ref | p (Pa) | p_ref (Pa) | a_p fluid | a_p wall "
+                  "| a_visc (f + w) | a GPU | applied shift / (v dt) | n_f / n_w | wall p min / mean / max (fluid nbrs) "
+                  "| drho/dt: drift f / w, diff f / w (GPU) |",
+                  "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
+        for label, step in moments:
+            if step is None:
+                continue
+            matches = np.flatnonzero(part[:, column["step"]] == step)
+            if not matches.size:
+                nearest = np.argmin(np.abs(part[:, column["step"]] - step)) if part.shape[0] else None
+                if nearest is None or abs(part[nearest, column["step"]] - step) > 50:
+                    continue
+                matches = [nearest]
+            index = matches[0]
+            row = part[index]
+
+            def pair(name):
+                return f"({row[column[name + '_x']]:+.2f}, {row[column[name + '_y']]:+.2f})"
+            velocity = np.array([row[column["vx"]], row[column["vy"]]])
+            shift = np.array([derived["applied_shift_x"][index], derived["applied_shift_y"][index]])
+            velocity_step = np.linalg.norm(velocity) * timestep
+            shift_ratio = (np.linalg.norm(shift) / velocity_step) if velocity_step > 0 and np.isfinite(shift).all() else float("nan")
+            viscous = (row[column["viscous_fluid_x"]] + row[column["viscous_wall_x"]],
+                       row[column["viscous_fluid_y"]] + row[column["viscous_wall_y"]])
+            line = (f"| {label} | {row[column['step']] * timestep:.4f} | ({row[column['x']]:+.5f}, {row[column['y']]:+.5f}) "
+                    f"| {row[column['phi_over_dx']]:+.3f} | ({velocity[0]:+.3f}, {velocity[1]:+.3f}) "
+                    f"| {derived['density_minus_reference'][index]:+.3f} | {row[column['pressure']]:.0f} "
+                    f"| {row[column['pressure_reference']]:.0f} | {pair('pressure_fluid')} | {pair('pressure_wall')} "
+                    f"| ({viscous[0]:+.2f}, {viscous[1]:+.2f}) | {pair('acceleration_gpu')} | {shift_ratio:.3f} "
+                    f"| {row[column['fluid_neighbours']]:.0f} / {row[column['wall_neighbours']]:.0f} "
+                    f"| {row[column['wall_pressure_minimum']]:.0f} / {row[column['wall_pressure_mean']]:.0f} / "
+                    f"{row[column['wall_pressure_maximum']]:.0f} ({row[column['wall_fluid_neighbours_of_minimum']]:.0f} / "
+                    f"{row[column['wall_fluid_neighbours_mean']]:.1f} / {row[column['wall_fluid_neighbours_of_maximum']]:.0f}) "
+                    f"| {row[column['drift_fluid']]:+.0f} / {row[column['drift_wall']]:+.0f}, "
+                    f"{row[column['diffusion_fluid']]:+.0f} / {row[column['diffusion_wall']]:+.0f} "
+                    f"({row[column['density_rate_gpu']]:+.0f}) |")
+            lines.append(line)
+            key_rows.append({"id": identifier, "moment": label, **{name: float(row[column[name]]) for name in TRACK_COLUMNS},
+                             "pressure_minus_reference": float(derived["pressure_minus_reference"][index]),
+                             "density_minus_reference": float(derived["density_minus_reference"][index]),
+                             "applied_shift_over_velocity_step": float(shift_ratio)})
+        lines.append("")
+        # the figure
+        time_axis = derived["time"]
+        figure, axes = plt.subplots(5, 1, figsize=(9, 14), sharex=True)
+        axes[0].plot(time_axis, part[:, column["phi_over_dx"]], label="phi / dx")
+        axes[0].plot(time_axis, part[:, column["left_over_dx"]], label="x - x_left / dx", lw=0.8)
+        axes[0].plot(time_axis, part[:, column["bottom_over_dx"]], label="y - y_bottom / dx", lw=0.8)
+        axes[0].axhline(0.0, color="k", lw=0.5)
+        axes[0].legend(fontsize=8)
+        axes[0].set_ylabel("distance / dx")
+        axes[1].plot(time_axis, part[:, column["pressure"]], label="p")
+        axes[1].plot(time_axis, part[:, column["pressure_reference"]], label="p_ref (Tait)")
+        axes[1].plot(time_axis, part[:, column["wall_pressure_minimum"]], label="wall nbr p min", lw=0.7)
+        axes[1].plot(time_axis, part[:, column["wall_pressure_mean"]], label="wall nbr p mean", lw=0.7)
+        axes[1].plot(time_axis, part[:, column["wall_pressure_maximum"]], label="wall nbr p max", lw=0.7)
+        axes[1].legend(fontsize=8)
+        axes[1].set_ylabel("Pa")
+        for axis_index, (axis, name) in enumerate(((axes[2], "x"), (axes[3], "y"))):
+            for label in ("pressure_fluid", "pressure_wall", "viscous_fluid", "viscous_wall", "acceleration_gpu"):
+                axis.plot(time_axis, part[:, column[f"{label}_{name}"]], label=label, lw=0.8)
+            axis.axhline(gravity[axis_index], color="k", lw=0.5, ls="--", label="gravity")
+            axis.set_ylabel(f"a_{name} (m/s^2)")
+            axis.legend(fontsize=7, ncol=3)
+        for label in ("drift_fluid", "drift_wall", "diffusion_fluid", "diffusion_wall", "density_rate_gpu"):
+            axes[4].plot(time_axis, part[:, column[label]], label=label, lw=0.8)
+        axes[4].set_ylabel("drho/dt (kg/m^3/s)")
+        axes[4].legend(fontsize=7, ncol=3)
+        axes[4].set_xlabel("t (s)")
+        for axis in axes:
+            axis.axvline(step_out * timestep, color="r", lw=0.6)
+            axis.axvline(approach_step * timestep, color="g", lw=0.6)
+        figure.suptitle(f"{arguments.name}: particle {identifier} (green: final approach, red: first outside)")
+        figure.tight_layout()
+        figure.savefig(out / f"particle_{identifier}.png", dpi=110)
+        plt.close(figure)
+    # near-corner diagnostics
+    diag_path = directory / "diag.csv"
+    if diag_path.exists():
+        with open(diag_path, newline="", encoding="utf-8") as handle:
+            diag = list(csv.DictReader(handle))
+        time_axis = np.array([float(row["time"]) for row in diag])
+
+        def series(name):
+            return np.array([float(row[name]) for row in diag])
+        figure, axes = plt.subplots(3, 1, figsize=(9, 10), sharex=True)
+        for name in ("corner", "bottom", "left"):
+            axes[0].plot(time_axis, series(f"fluid_{name}_pressure_deviation") - series("level_offset"),
+                         label=f"fluid {name}: p - p_ref - level")
+        for name in ("wall_corner_block", "wall_bottom_near_corner", "wall_left_near_corner"):
+            axes[0].plot(time_axis, series(f"{name}_pressure_deviation") - series("level_offset"),
+                         label=f"{name}: p_w - p_ref - level", ls="--")
+        axes[0].legend(fontsize=7)
+        axes[0].set_ylabel("Pa")
+        for name in ("corner", "bottom", "left"):
+            axes[1].plot(time_axis, series(f"fluid_{name}_density_deviation"), label=f"fluid {name}: rho - rho_ref")
+        axes[1].legend(fontsize=7)
+        axes[1].set_ylabel("kg/m^3")
+        axes[2].plot(time_axis, series("outside"), label="outside now")
+        axes[2].plot(time_axis, series("ever_outside"), label="ever outside")
+        axes[2].plot(time_axis, series("deleted"), label="deleted")
+        axes[2].legend(fontsize=7)
+        axes[2].set_xlabel("t (s)")
+        figure.tight_layout()
+        figure.savefig(out / "near_corner.png", dpi=110)
+        plt.close(figure)
+    (out / "particles.md").write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+    (out / "key_moments.json").write_text(json.dumps(key_rows, indent=1), encoding="utf-8", newline="\n")
+    print("\n".join(lines))
+    return 0
+
+
 def track(arguments) -> int:
     from experiment.v7.utils.case_loader_v7 import load_case_v7
     case_path = (REPOSITORY_ROOT / arguments.case).resolve()
@@ -1111,6 +1310,221 @@ def track(arguments) -> int:
     return 0
 
 
+# ------------------------------------------------------------------------------------------------ tables
+def load_th552_run(name: str) -> dict | None:
+    directory = LOG_ROOT / "hydrostatic" / name
+    if not (directory / "summary.json").exists():
+        return None
+    summary = json.loads((directory / "summary.json").read_text(encoding="utf-8"))
+    with open(directory / "series.csv", newline="", encoding="utf-8") as handle:
+        rows = list(csv.DictReader(handle))
+    for row in rows:
+        for key, value in row.items():
+            if key != "fastest_region":
+                row[key] = float(value) if value not in ("", "nan") else float("nan")
+    entries = []
+    if (directory / "entries.csv").exists():
+        with open(directory / "entries.csv", newline="", encoding="utf-8") as handle:
+            entries = list(csv.DictReader(handle))
+    return {"summary": summary, "series": rows, "entries": entries, "directory": directory}
+
+
+WINDOW_KEYS = ("speed_maximum", "speed_maximum_inside", "speed_root_mean_square", "speed_root_mean_square_inside",
+               "pressure_error_root_mean_square", "pressure_error_maximum", "pressure_error_root_mean_square_inside",
+               "pressure_error_maximum_inside", *[f"pressure_error_root_mean_square_layer_{name}" for name in LAYER_NAMES],
+               "near_corner_density_deviation", "near_corner_pressure_deviation_level_free",
+               "near_bottom_pressure_deviation_level_free", "near_left_pressure_deviation_level_free")
+
+
+def steady_quantities(run: dict) -> dict:
+    """Per run: T_s (the criterion's time, or None: not steady at the end), the statistics window (the last 30 s
+    before T_s, or before the end), the window means of WINDOW_KEYS (and the window maxima of the largest speeds),
+    the 8-10 s values (th551's definitions), walls, fastest particle, diagnostics."""
+    summary, rows = run["summary"], run["series"]
+    times = np.array([row["time"] for row in rows])
+    end = float(times[-1])
+    steady_time = summary.get("steady_time")
+    failed = bool(summary["failed"])
+    out = {"run_id": summary["run_id"], "name": summary["name"], "commit": summary["commit"],
+           "machine": summary["machine"], "device_uuid": summary["device_uuid"],
+           "switches": ";".join(f"{key}={value}" for key, value in (summary.get("switches") or {}).items()
+                                if key in ("V7_ADAMI_WALL_DENSITY", "V7_ADAMI_WALL_DIFFUSION")),
+           "failed": failed, "failed_time": summary["failed_time"], "end_time": end,
+           "steady": steady_time is not None, "steady_time": steady_time,
+           "wall_clock_seconds": summary["wall_clock_seconds"], "steps_per_second": summary["steps_per_second"]}
+    window_end = steady_time if steady_time is not None else end
+    window = (times > window_end - STEADY_WINDOWS * STEADY_WINDOW + 1e-9) & (times <= window_end + 1e-9)
+    out["window_start"] = float(window_end - STEADY_WINDOWS * STEADY_WINDOW)
+    out["window_end"] = float(window_end)
+    out["window_samples"] = int(window.sum())
+    usable = (not failed) and end >= STEADY_WINDOWS * STEADY_WINDOW - 1e-9
+    for key in WINDOW_KEYS:
+        values = np.array([row.get(key, float("nan")) for row in rows])
+        out[f"{key}_window_mean"] = float(np.nanmean(values[window])) if usable and window.any() else None
+    for key in ("speed_maximum", "speed_maximum_inside"):
+        values = np.array([row[key] for row in rows])
+        out[f"{key}_window_max"] = float(np.nanmax(values[window])) if usable and window.any() else None
+    verdict = summary["steady_verdicts"][-1] if summary.get("steady_verdicts") else None
+    if verdict:
+        out.update({"final_ratio_speed": verdict["ratio_speed"], "final_ratio_pressure": verdict["ratio_pressure"],
+                    "final_relative_change_speed": verdict["relative_change_speed"],
+                    "final_relative_change_pressure": verdict["relative_change_pressure"]})
+    # th551's 8-10 s values (the comparison with th551)
+    early = (times >= 8.0 - 1e-9) & (times <= 10.0 + 0.031)
+    if early.any() and end >= 10.0 - 1e-6:
+        out["speed_maximum_max_8_10"] = float(max(rows[index]["speed_maximum"] for index in np.flatnonzero(early)))
+        out["speed_maximum_inside_max_8_10"] = float(max(rows[index]["speed_maximum_inside"]
+                                                         for index in np.flatnonzero(early)))
+        out["speed_root_mean_square_mean_8_10"] = float(np.mean([rows[index]["speed_root_mean_square"]
+                                                                 for index in np.flatnonzero(early)]))
+        out["pressure_error_root_mean_square_mean_8_10"] = float(np.mean(
+            [rows[index]["pressure_error_root_mean_square"] for index in np.flatnonzero(early)]))
+    # walls
+    out["wall_distance_minimum_over_spacing"] = float(min(row["wall_distance_minimum_over_spacing"] for row in rows))
+    out["ever_outside"] = int(rows[-1]["ever_outside"])
+    out["outside_final"] = int(rows[-1]["outside"])
+    out["fluid_lost"] = int(summary["fluid_particles"] - rows[-1]["fluid_alive"])
+    out["first_loss_time"] = summary.get("first_loss_time")
+    entries = [entry for entry in run["entries"] if entry.get("time") not in ("", None)]
+    out["first_outside_time"] = min((float(entry["time"]) for entry in entries), default=None)
+    out["entries_corner"] = sum(1 for entry in entries if entry["where"] == "corner")
+    out["entries_other"] = sum(1 for entry in entries if entry["where"] != "corner")
+    # fastest particle in the window
+    if usable and window.any():
+        regions = {}
+        for index in np.flatnonzero(window):
+            regions[rows[index]["fastest_region"]] = regions.get(rows[index]["fastest_region"], 0) + 1
+        lower_corner = "corner " + "".join(f"{axis}{'-' if component < 0 else '+'}" for axis, component in
+                                           zip("xyz", summary["gravity_unit"][:summary["dimension"]]))
+        out["fastest_in_lower_corner_fraction"] = regions.get(lower_corner, 0) / int(window.sum())
+        out["fastest_regions_window"] = ";".join(f"{name}:{count}" for name, count in
+                                                 sorted(regions.items(), key=lambda item: -item[1]))
+    final = rows[-1]
+    out["diagnostic_pressure_level_final"] = final["diagnostic_pressure_level"]
+    out["diagnostic_density_mean_final"] = final["diagnostic_density_mean"]
+    out["diagnostic_volume_deviation_final"] = final["diagnostic_volume_deviation"]
+    return out
+
+
+STEADY_SUMMARY_KEYS = ("steady_time", "end_time", *[f"{key}_window_mean" for key in WINDOW_KEYS],
+                       "speed_maximum_window_max", "speed_maximum_inside_window_max",
+                       "speed_maximum_max_8_10", "speed_maximum_inside_max_8_10", "speed_root_mean_square_mean_8_10",
+                       "pressure_error_root_mean_square_mean_8_10", "wall_distance_minimum_over_spacing",
+                       "ever_outside", "fluid_lost", "first_outside_time", "first_loss_time",
+                       "fastest_in_lower_corner_fraction", "wall_clock_seconds", "steps_per_second",
+                       "diagnostic_pressure_level_final", "diagnostic_volume_deviation_final")
+
+
+def steady_tables(arguments) -> int:
+    """In --out: runs.csv (one row per run of every --group NAME=PREFIX), summary.csv (per group: the runs, the
+    failures, the steady ones, and median / quartiles / minimum / maximum of STEADY_SUMMARY_KEYS over the runs that
+    did not fail), constants.json (the case constants and scales of each group's first run, the ratios of every
+    group's medians to the first group's)."""
+    out = (REPOSITORY_ROOT / arguments.out).resolve()
+    out.mkdir(parents=True, exist_ok=True)
+    from experiment.wall_crossing.th551_hydrostatic import gpu_names
+    names = gpu_names()
+    groups = {}
+    for entry in arguments.group:
+        group, prefix = entry.split("=", 1)
+        runs = []
+        for directory in sorted((LOG_ROOT / "hydrostatic").glob(prefix + "*")):
+            if directory.is_dir() and not directory.name.endswith("_aborted"):
+                run = load_th552_run(directory.name)
+                if run is not None:
+                    runs.append(run)
+        groups[group] = runs
+    rows = []
+    for group, runs in groups.items():
+        for run in runs:
+            quantities = steady_quantities(run)
+            rows.append({"set": arguments.set, "group": group, **quantities,
+                         "gpu": names.get(str(quantities["device_uuid"]), "")})
+    if not rows:
+        print("[th552] no run found")
+        return 1
+    keys = []
+    for row in rows:
+        keys += [key for key in row if key not in keys]
+    with open(out / "runs.csv", "w", newline="", encoding="utf-8") as handle:
+        writer = csv.DictWriter(handle, fieldnames=keys)
+        writer.writeheader()
+        writer.writerows(rows)
+    summary_rows = []
+    for group in groups:
+        chosen = [row for row in rows if row["group"] == group]
+        good = [row for row in chosen if not row["failed"]]
+        line = {"set": arguments.set, "group": group, "runs": len(chosen), "failed": len(chosen) - len(good),
+                "failed_times": ";".join(f"{row['failed_time']:.2f}" for row in chosen if row["failed"]),
+                "steady_runs": sum(1 for row in good if row["steady"]),
+                "not_steady_runs": sum(1 for row in good if not row["steady"]),
+                "runs_with_particles_outside": sum(1 for row in chosen if row["ever_outside"] > 0),
+                "runs_with_particles_lost": sum(1 for row in chosen if row["fluid_lost"] > 0),
+                "commits": ";".join(sorted({row["commit"] for row in chosen})),
+                "machines": ";".join(sorted({row["machine"] for row in chosen})),
+                "gpus": ";".join(sorted({row["gpu"] or str(row["device_uuid"]) for row in chosen})),
+                "switches": ";".join(sorted({row["switches"] for row in chosen}))}
+        for key in STEADY_SUMMARY_KEYS:
+            values = np.array([row[key] for row in good if row.get(key) is not None], dtype=np.float64)
+            values = values[np.isfinite(values)]
+            if values.size == 0:
+                continue
+            line[f"{key}_median"] = float(np.median(values))
+            line[f"{key}_q1"] = float(np.percentile(values, 25))
+            line[f"{key}_q3"] = float(np.percentile(values, 75))
+            line[f"{key}_minimum"] = float(values.min())
+            line[f"{key}_maximum"] = float(values.max())
+        summary_rows.append(line)
+    keys = []
+    for line in summary_rows:
+        keys += [key for key in line if key not in keys]
+    with open(out / "summary.csv", "w", newline="", encoding="utf-8") as handle:
+        writer = csv.DictWriter(handle, fieldnames=keys)
+        writer.writeheader()
+        writer.writerows(summary_rows)
+    ratios = {}
+    first = summary_rows[0]
+    for line in summary_rows[1:]:
+        ratios[line["group"] + "/" + first["group"]] = {
+            key: line[f"{key}_window_mean_median"] / first[f"{key}_window_mean_median"]
+            for key in ("speed_maximum", "speed_maximum_inside", "speed_root_mean_square",
+                        "speed_root_mean_square_inside", "pressure_error_root_mean_square",
+                        "pressure_error_root_mean_square_inside")
+            if f"{key}_window_mean_median" in line and f"{key}_window_mean_median" in first
+            and first[f"{key}_window_mean_median"]}
+    constants = {}
+    for group, runs in groups.items():
+        if not runs:
+            continue
+        summary = runs[0]["summary"]
+        gravity = float(np.linalg.norm(summary["gravity"]))
+        constants[group] = {key: summary.get(key) for key in (
+            "case", "wall_boundary", "switches", "initial", "volume_constraint", "use_pst", "dimension", "gravity",
+            "gravity_unit", "box_lower", "box_upper", "side", "extent_along_gravity", "spacing", "smoothing_length",
+            "rest_density", "speed_of_sound", "power", "viscosity", "cfl", "delta_coefficient",
+            "volume_constraint_settings", "timestep", "defrag_cadence", "sample_steps", "sample_time",
+            "entry_check_steps", "fluid_particles", "particles", "time_requested")}
+        constants[group]["scales"] = {
+            "sqrt_g_side": float(np.sqrt(gravity * summary["side"])),
+            "rho0_g_side": summary["rest_density"] * gravity * summary["side"]}
+    (out / "constants.json").write_text(json.dumps({"constants": constants, "median_ratio": ratios,
+                                                    "steady_criterion": {
+                                                        "window": STEADY_WINDOW, "windows": STEADY_WINDOWS,
+                                                        "ratio_speed": STEADY_RATIO_SPEED,
+                                                        "ratio_pressure": STEADY_RATIO_PRESSURE,
+                                                        "relative_change_speed": STEADY_SLOPE_SPEED,
+                                                        "relative_change_pressure": STEADY_SLOPE_PRESSURE}},
+                                                   indent=1) + "\n", encoding="utf-8", newline="\n")
+    for line in summary_rows:
+        print(f"{line['group']}: {line['runs']} runs, {line['failed']} failed, {line['steady_runs']} steady; median "
+              f"T_s {line.get('steady_time_median', float('nan'))}; window max |v| inside "
+              f"{line.get('speed_maximum_inside_window_mean_median', float('nan')):.4e}, rms "
+              f"{line.get('speed_root_mean_square_window_mean_median', float('nan')):.4e}, p rms "
+              f"{line.get('pressure_error_root_mean_square_window_mean_median', float('nan')):.3f}", flush=True)
+    print("median ratios:", json.dumps(ratios), flush=True)
+    return 0
+
+
 # ------------------------------------------------------------------------------------------------ main
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -1144,7 +1558,20 @@ def main() -> int:
     command.add_argument("--diagnostic-every", type=int, default=10)
     command.add_argument("--stop-after-deleted", type=int, default=5)
     command.add_argument("--chunk-steps", type=int, default=2000)
+    command = commands.add_parser("steady-tables")
+    command.add_argument("--set", required=True)
+    command.add_argument("--group", action="append", required=True)
+    command.add_argument("--out", required=True)
+    command = commands.add_parser("track-report")
+    command.add_argument("--name", required=True)
+    command.add_argument("--count", type=int, default=5)
+    command.add_argument("--every", type=int, default=10)
+    command.add_argument("--out", default=None)
     arguments = parser.parse_args()
+    if arguments.command == "steady-tables":
+        return steady_tables(arguments)
+    if arguments.command == "track-report":
+        return track_report(arguments)
     if arguments.command == "run":
         return run_case(arguments)
     if arguments.command == "queue":
