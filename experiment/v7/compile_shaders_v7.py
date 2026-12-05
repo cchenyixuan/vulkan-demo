@@ -245,6 +245,11 @@ SHADER_VARIANTS = (
     *MESH_NORMAL_VARIANTS,
     # general geometry phase 2 round 8: the unified crossing (MESH_PLANES_VARIANTS above)
     *MESH_PLANES_VARIANTS,
+    # DIAGNOSTIC (th552, claude/hydrostatic_th552_report_20261205.md; off by default, loaded only by their switch on
+    # an adami slab): D1 V7_ADAMI_WALL_DENSITY=eos - the wall pass stores rho_w = rho0 (1 + p_w / B)^(1 / gamma);
+    # D2 V7_ADAMI_WALL_DIFFUSION=0 - the fused pass without fluid-wall pairs in the density diffusion
+    ("wall_extrapolate_adami_eos", "wall_extrapolate.comp", ("ADAMI_WALL_DENSITY_EOS",)),
+    ("correction_density_adami_no_wall_diffusion", "correction_density.comp", ("ADAMI_NO_WALL_DIFFUSION",)),
 )
 
 

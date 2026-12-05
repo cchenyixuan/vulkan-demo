@@ -355,6 +355,18 @@ def _parse_density_copy_compute(text: str) -> bool:
 
 
 _DENSITY_COPY_COMPUTE = _parse_density_copy_compute(os.environ.get("V7_DENSITY_COPY_COMPUTE", "1"))
+# DIAGNOSTIC (th552, claude/hydrostatic_th552_report_20261205.md), wall_boundary adami only, off by default; each
+# loads a build of its own (compile_shaders_v7.py), so the default modules keep their bytes. Read once at import.
+#   V7_ADAMI_WALL_DENSITY = rho0 (default: the walls store rho0, the reference scheme of the thesis, 5.3.1) | eos (D1:
+#     the wall pass stores rho_w = rho0 (1 + p_w / B)^(1 / gamma), Adami, Hu & Adams 2012; wall_extrapolate.comp).
+#   V7_ADAMI_WALL_DIFFUSION = 1 (default) | 0 (D2: no fluid-wall pair in the density diffusion; correction_density.comp,
+#     the fused pass only).
+_ADAMI_WALL_DENSITY = os.environ.get("V7_ADAMI_WALL_DENSITY", "rho0").strip()
+_ADAMI_WALL_DIFFUSION = os.environ.get("V7_ADAMI_WALL_DIFFUSION", "1").strip()
+if _ADAMI_WALL_DENSITY not in ("rho0", "eos"):
+    raise ValueError(f"V7_ADAMI_WALL_DENSITY={_ADAMI_WALL_DENSITY!r}: accepted values are rho0 (default), eos")
+if _ADAMI_WALL_DIFFUSION not in ("0", "1"):
+    raise ValueError(f"V7_ADAMI_WALL_DIFFUSION={_ADAMI_WALL_DIFFUSION!r}: accepted values are 1 (default), 0")
 # Regions density_scratch_copy.comp takes (spec constants 101-108): the own
 # range, two inner replica regions, the departed pool.
 _DENSITY_COPY_REGION_LIMIT = 4
@@ -1186,6 +1198,27 @@ class SphSimulatorV7:
         """E37: case.yaml numerics.wall_boundary == adami. Read from the case (not stored by __init__): the CPU
         tests call _build_buffer_specs / _global_entries on simulators built with object.__new__ + .case."""
         return self.case.numerics.wall_boundary == "adami"
+
+    def _adami_diagnostic_files(self) -> dict:
+        """DIAGNOSTIC th552 (V7_ADAMI_WALL_DENSITY / V7_ADAMI_WALL_DIFFUSION, off by default): {module name: build}
+        of the switches set, {} with the defaults. Refused off an adami slab, D1 on a split wall pass (a slab with
+        a peer: wall_extrapolate_band has no such build), D2 where the slab does not fuse correction and density
+        or skips deep walls (density.comp / the DEEP_WALL_SKIP build have no such build)."""
+        files = {}
+        if _ADAMI_WALL_DENSITY == "eos":
+            if not self._wall_adami or self._wall_pass_split:
+                raise ValueError("V7_ADAMI_WALL_DENSITY=eos: wall_boundary adami on a slab without a peer only")
+            files["wall_extrapolate"] = "wall_extrapolate_adami_eos"
+        if _ADAMI_WALL_DIFFUSION == "0":
+            if (not self._wall_adami or not self._fused_correction_density_active()
+                    or self._deep_wall_skip_active()):
+                raise ValueError("V7_ADAMI_WALL_DIFFUSION=0: wall_boundary adami on a slab that fuses correction "
+                                 "and density and does not skip deep walls only")
+            files["correction_density"] = "correction_density_adami_no_wall_diffusion"
+        if files:
+            print(f"[SimV7] DIAGNOSTIC th552: V7_ADAMI_WALL_DENSITY={_ADAMI_WALL_DENSITY}, "
+                  f"V7_ADAMI_WALL_DIFFUSION={_ADAMI_WALL_DIFFUSION}: modules {files}", flush=True)
+        return files
 
     @property
     def _wall_pass_split(self) -> bool:
@@ -2547,6 +2580,8 @@ class SphSimulatorV7:
             # round 3 (numerics.shift_correction): predict's SHIFT_CORRECTION build under the name "predict" (the step's
             # predict and, with spec const 152 = 1, the defrag command's apply)
             lean_files["predict"] = "predict" + _SHIFT_CORRECTION_SUFFIX
+        # DIAGNOSTIC th552 (off by default): the adami builds of the wall pass (D1) and of the fused pass (D2)
+        lean_files.update(self._adami_diagnostic_files())
         modules: dict[str, object] = {}
         for shader_name in (
             "bootstrap_half_kick", "initialize_voxelization",

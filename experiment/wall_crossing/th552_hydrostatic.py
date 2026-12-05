@@ -878,6 +878,8 @@ class CornerTracker:
         diffusion_vector = ((self.diffusion_coefficient * (previous_neighbour - previous_self) * rate_volume
                              / (distance ** 2 + self.eps_squared))[:, None] * (-relative)
                             if self.use_diffusion else np.zeros_like(relative))
+        if os.environ.get("V7_ADAMI_WALL_DIFFUSION", "1").strip() == "0":
+            diffusion_vector[is_wall_pair] = 0.0          # D2: the solver's switch, replicated
         drift_term = (drift_vector * corrected).sum(axis=1)
         diffusion_term = (diffusion_vector * corrected).sum(axis=1)
 

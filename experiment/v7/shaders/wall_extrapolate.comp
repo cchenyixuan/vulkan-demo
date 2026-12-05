@@ -113,7 +113,18 @@ void main() {
         dummy_velocity = wall_velocity;
     }
 
+#ifdef ADAMI_WALL_DENSITY_EOS
+    // DIAGNOSTIC (th552 D1, V7_ADAMI_WALL_DENSITY=eos; the ADAMI_WALL_DENSITY_EOS build of this file, which only
+    // that switch loads): the wall's stored density from its pressure by the inverse Tait EOS, as in Adami, Hu &
+    // Adams (2012), rho_w = rho0 (1 + p_w / B)^(1 / gamma), instead of rho0. Every reader of a wall's stored density
+    // then sees rho_w: the volume m / rho_w (correction matrix, kernel sum, continuity, diffusion, force) and
+    // psi = rho_w - rho_i (density diffusion). 1 + p_w / B is floored at 1e-3 (p_w near -B; not reached here).
+    float wall_density = self_params.rest_density
+                       * pow(max(1.0 + wall_pressure / self_params.eos_constant, 1e-3), 1.0 / POWER_PARAMETER);
+    vec2 wall_density_pressure = vec2(stored_rest_density(wall_density), wall_pressure);
+#else
     vec2 wall_density_pressure = vec2(stored_rest_density(self_params.rest_density), wall_pressure);
+#endif
     density_pressure[self_particle_id]         = wall_density_pressure;
     density_pressure_scratch[self_particle_id] = wall_density_pressure;
     wall_dummy_velocity[self_particle_id]      = vec4(dummy_velocity, kernel_weight_sum);

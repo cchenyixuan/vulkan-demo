@@ -444,7 +444,15 @@ void process_particle(uint self_particle_id) {
                     // q_j = -ρ_i V_j (v_j - v_i) + 2 δ h c₀ ψ_ij V_j / (r² + ε²) (r_j - r_i),  ψ_ij = ρ_j - ρ_i
                     vec3 rate_vector = (-self_density * neighbor_volume)
                                      * (neighbor_velocity_mass.xyz - self_velocity);
+#ifdef ADAMI_NO_WALL_DIFFUSION
+                    // DIAGNOSTIC (th552 D2, V7_ADAMI_WALL_DIFFUSION=0; the ADAMI_NO_WALL_DIFFUSION build of this
+                    // file, which only that switch loads, on an adami slab): no fluid-wall pair in the density
+                    // diffusion (continuity, correction matrix and kernel sum keep their wall pairs)
+                    if (USE_DENSITY_DIFFUSION
+                            && material_parameters[material[neighbor_particle_id]].kind != MATERIAL_BOUNDARY) {
+#else
                     if (USE_DENSITY_DIFFUSION) {
+#endif
                         float psi_ij = neighbor_stored_density - self_stored_density;
                         rate_vector += (diffusion_coefficient * psi_ij * neighbor_volume
                                         / (distance * distance + EPS_H_SQUARED))
