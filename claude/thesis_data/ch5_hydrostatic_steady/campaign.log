@@ -1,0 +1,50 @@
+2026-12-05 16:18:46 part 1 batch a starts (tree e5cb616a)
+2026-12-05 16:18:47 card 1: track n250
+2026-12-05 16:18:47 card 0: entry runs c01-c24
+2026-12-05 16:26:05 card 0: entry queue exit 1
+2026-12-05 16:26:13 card 0: entry queue stopped by hand after 7 min (the entry check used per-call uncached staging, ~16 min per run); th552_p1_entry_c01 aborted, no summary (directory renamed th552_p1_entry_c01_aborted); the entry runs restart as th552_p1_entry_rNN with the persistent cached reader, check every 20 steps
+2026-12-05 16:27:19 card 0: entry runs r01-r24 (tree d21fdda6)
+2026-12-05 16:34:22 card 0: D1 250^2 (tree f8c7cb0c)
+2026-12-05 16:35:54 note: the card-0 chain's wait matched the 16:26:05 exit line of the stopped queue, so the D 250^2 queue (from 16:34:22) shares card 0 with the entry queue; results unaffected, wall-clock times of both are not comparable
+2026-12-05 16:55:52 card 0: D1 250^2 exit 0
+2026-12-05 16:55:52 card 0: D2 250^2 (tree ad032e92)
+2026-12-05 17:18:33 card 0: D2 250^2 exit 0
+2026-12-05 17:18:33 card 0: D3 250^2 (tree ad032e92)
+2026-12-05 17:29:13 card 1: track n250 exit 0
+2026-12-05 17:29:13 part 1 batch a done
+2026-12-05 17:29:26 card 1: track n500 (tree ad032e92)
+2026-12-05 17:40:04 card 0: D3 250^2 exit 0
+2026-12-05 17:40:04 card 0: D4 250^2 (tree ad032e92)
+2026-12-05 18:10:56 card 0: D4 250^2 exit 0
+2026-12-05 18:10:57 card 0: D5 250^2 (tree ad032e92)
+2026-12-05 18:11:44 card 0: D5 250^2 exit 0
+2026-12-05 18:11:44 card 0: D jobs [d1 d2 d3 d4 d5] done
+2026-12-05 18:12:13 card 0: D5 control th552_p1_d5c_n250_crossing_r01 (crossing without PST, t = 1; tree 5d0d0bef)
+2026-12-05 18:25:29 card 0: entry queue exit 0
+2026-12-05 18:25:57 card 0: th552_p1_watch_cavity_n250_adami to t = 100 (tree 5d0d0bef)
+2026-12-05 18:32:13 card 1: track n500 exit 0
+2026-12-05 18:32:13 card 1: D0 500^2 (tree 5d0d0bef)
+2026-12-05 18:36:55 card 1: D0 500^2 exit 0
+2026-12-05 18:36:55 card 1: D1 500^2 (tree 5d0d0bef)
+2026-12-05 18:57:03 card 1: D1 500^2 exit 0
+2026-12-05 18:57:03 card 1: D2 500^2 (tree 5d0d0bef)
+2026-12-05 19:06:19 card 0: th552_p1_watch_cavity_n250_adami exit 0
+2026-12-05 19:06:19 card 0: th552_p1_watch_cavity_n500_adami to t = 10 (tree 5d0d0bef)
+2026-12-05 19:18:19 card 1: D2 500^2 exit 0
+2026-12-05 19:18:19 card 1: D3 500^2 (tree 5d0d0bef)
+2026-12-05 19:23:22 card 1: D3 500^2 exit 0
+2026-12-05 19:23:22 card 1: D4 500^2 (tree 5d0d0bef)
+2026-12-05 19:32:23 card 0: th552_p1_watch_cavity_n500_adami exit 0
+2026-12-05 19:32:23 card 0: th552_p1_watch_cavity_n1000_adami to t = 10 (tree 5d0d0bef)
+2026-12-05 19:46:36 card 1: D4 500^2 exit 0
+2026-12-05 19:46:36 card 1: D5 500^2 (tree 5d0d0bef)
+2026-12-05 19:47:19 card 1: D5 500^2 exit 0
+2026-12-05 19:47:19 card 1: D jobs [d0x d1x d2x d3x d4x d5x] done
+2026-12-05 19:47:19 part 1 chained jobs done
+2026-12-05 19:47:22 card 1: part 2 n250 runs 1-6 (tree 5d0d0bef)
+2026-12-05 20:20:55 tool fix (steady criterion at every 10 s boundary; offline T_s in steady-tables) at 47aa6bb6; part-2 runs started before it stopped only at 30/60/90 s, their T_s is recomputed offline
+2026-12-05 20:51:26 card 0: th552_p1_watch_cavity_n1000_adami stopped by hand after 79 min (check every 20 steps reads the whole 1M pool, ~3.5 h projected); rerun as th552_p1_watch_cavity_n1000_adami_c100 with a check every 100 steps (7.5e-4 s)
+2026-12-05 20:51:33 card 0: th552_p1_watch_cavity_n1000_adami_c100 to t = 10 (tree 47aa6bb6)
+2026-12-05 21:52:54 card 0: th552_p1_watch_cavity_n1000_adami_c100 exit 0
+2026-12-05 21:52:54 card 0: item 8 done
+2026-12-05 21:53:01 card 0: part 2 n250 runs 7-12 (tree 47aa6bb6)

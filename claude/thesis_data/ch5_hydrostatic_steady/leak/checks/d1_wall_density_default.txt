@@ -1,0 +1,36 @@
+{
+ "V7_ADAMI_WALL_DENSITY": "(default)",
+ "checks": {
+  "100": {
+   "walls": 11528,
+   "walls_with_pressure": 4577,
+   "max_abs_rho_minus_rho0": 0.0,
+   "max_abs_rho_minus_eos": 0.20570487333634446,
+   "rho_range": [
+    1000.0,
+    1000.0
+   ]
+  },
+  "200": {
+   "walls": 11528,
+   "walls_with_pressure": 4573,
+   "max_abs_rho_minus_rho0": 0.0,
+   "max_abs_rho_minus_eos": 0.3915021339437317,
+   "rho_range": [
+    1000.0,
+    1000.0
+   ]
+  },
+  "300": {
+   "walls": 11528,
+   "walls_with_pressure": 4571,
+   "max_abs_rho_minus_rho0": 0.0,
+   "max_abs_rho_minus_eos": 0.5726540807728497,
+   "rho_range": [
+    1000.0,
+    1000.0
+   ]
+  }
+ }
+}
+tree 5d0d0bef
