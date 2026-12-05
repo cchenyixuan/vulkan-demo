@@ -285,11 +285,19 @@ def run_case(arguments) -> int:
         steady = {"verdicts": []}
         entries = {}
         alive_ids = {"set": None}
+        readers = {}
+
+        def close_readers(_simulators) -> None:
+            for reader in readers.values():
+                reader.close()
+            readers.clear()
 
         def on_check(step: int, simulators: list, slab_cases: list) -> None:
             simulator, slab = simulators[0], slab_cases[0]
-            raw = simulator.readback_buffers_batch(["position_voxel_id", "velocity_mass", "material",
-                                                    "extension_fields"])
+            if "entry" not in readers:
+                readers["entry"] = PersistentReader(simulator, ["position_voxel_id", "velocity_mass", "material",
+                                                                "extension_fields"])
+            raw = readers["entry"].read()
             capacity = slab.capacities.total_pool_capacity()
             first = simulator.own_first_pid()
             rows = slice(first, first + slab.capacities.own_pool_size)
@@ -322,9 +330,10 @@ def run_case(arguments) -> int:
                                        "vx": float(velocity[fluid][index, 0]), "vy": float(velocity[fluid][index, 1]),
                                        "vz": float(velocity[fluid][index, 2]), "where": where,
                                        "deleted_step": "", "deleted_time": ""}
-            now = set(ids.tolist())
+            now = np.zeros(expected_alive, dtype=bool)
+            now[ids] = True
             if alive_ids["set"] is not None:
-                for identifier in alive_ids["set"] - now:
+                for identifier in np.flatnonzero(alive_ids["set"] & ~now).tolist():
                     entry = entries.get(identifier)
                     if entry is None:
                         entries[identifier] = entry = {"id": identifier, "step": "", "time": "", "where":
@@ -428,7 +437,8 @@ def run_case(arguments) -> int:
         stopped = None
         try:
             outcome = run_slab(case, arguments.device, arguments.uuid, total_steps, sample_steps, on_sample,
-                               check_steps=arguments.entry_check, on_check=on_check if arguments.entry_check else None)
+                               check_steps=arguments.entry_check, on_check=on_check if arguments.entry_check else None,
+                               before_destroy=close_readers)
         except StopRun as reason:
             stopped = str(reason)
             outcome = {"device_uuids": [arguments.uuid.replace("-", "").lower()] if arguments.uuid else [],
