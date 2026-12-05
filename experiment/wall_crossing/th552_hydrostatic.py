@@ -1726,7 +1726,9 @@ def steady_tables(arguments) -> int:
             "entry_check_steps", "fluid_particles", "particles", "time_requested")}
         constants[group]["scales"] = {
             "sqrt_g_side": float(np.sqrt(gravity * summary["side"])),
-            "rho0_g_side": summary["rest_density"] * gravity * summary["side"]}
+            "rho0_g_side": summary["rest_density"] * gravity * summary["side"],
+            "sqrt_g_extent": float(np.sqrt(gravity * summary["extent_along_gravity"])),
+            "rho0_g_extent": summary["rest_density"] * gravity * summary["extent_along_gravity"]}
     (out / "constants.json").write_text(json.dumps({"constants": constants, "median_ratio": ratios,
                                                     "steady_criterion": {
                                                         "window": STEADY_WINDOW, "windows": STEADY_WINDOWS,
@@ -1788,10 +1790,25 @@ def steady_markdown(arguments) -> int:
             text += (f"（{pattern.format(float(line[key + '_q1']))} – {pattern.format(float(line[key + '_q3']))}；"
                      f"{pattern.format(float(line[key + '_minimum']))} … {pattern.format(float(line[key + '_maximum']))}）")
         if scale_name:
-            scale = constants["constants"][line["group"]]["scales"][scale_name]
-            text += f" = {float(median) / scale:.2e} {'√(gH_s)' if scale_name == 'sqrt_g_side' else 'ρ0gH_s'}"
+            scales = constants["constants"][line["group"]]["scales"]
+            if scale_name == "sqrt_g_side":
+                text += (f" = {float(median) / scales['sqrt_g_side']:.2e} √(gH_s)"
+                         f" = {float(median) / scales['sqrt_g_extent']:.2e} √(gH_g)")
+            else:
+                text += (f" = {float(median) / scales['rho0_g_side']:.2e} ρ0gH_s"
+                         f" = {float(median) / scales['rho0_g_extent']:.2e} ρ0gH_g")
         return text
-    out = [f"| 量（统计窗口 = T_s 前 30 s；中位数（四分位；最小 … 最大）） | " + " | ".join(groups) + " |",
+    first = constants["constants"][groups[0]]
+    out = ["**常数与尺度**", "", "| 量 | 值 |", "|---|---|",
+           f"| 壁面平面 | {first['box_lower'][:first['dimension']]} 到 {first['box_upper'][:first['dimension']]} m |",
+           f"| 边长 H_s | {first['side']:.6g} m |",
+           f"| 沿重力方向的伸展 H_g = Σ_k \\|ĝ_k\\| (upper − lower)_k | {first['extent_along_gravity']:.6g} m |",
+           f"| √(g H_s) / √(g H_g) | {first['scales']['sqrt_g_side']:.6g} / {first['scales']['sqrt_g_extent']:.6g} m/s |",
+           f"| ρ0 g H_s / ρ0 g H_g | {first['scales']['rho0_g_side']:.6g} / {first['scales']['rho0_g_extent']:.6g} Pa |",
+           f"| Δx、h、Δt、采样间隔 | {first['spacing']:.4g} m、{first['smoothing_length']:.4g} m、"
+           f"{first['timestep']:.3g} s、{first['sample_time']:.4g} s |",
+           f"| 流体粒子 | {first['fluid_particles']} |", "",
+           f"| 量（统计窗口 = T_s 前 30 s；中位数（四分位；最小 … 最大）） | " + " | ".join(groups) + " |",
            "|---|" + "---|" * len(groups)]
     out.append("| 运行 / 失败（时刻） / 定常 / 未定常 | " + " | ".join(
         f"{line['runs']} / {line['failed']}" + (f"（t = {line['failed_times'].replace(';', '、')}）"
@@ -1802,6 +1819,8 @@ def steady_markdown(arguments) -> int:
     out.append("| 有粒子在盒外 / 有丢失的运行 | " + " | ".join(
         f"{line['runs_with_particles_outside']} / {line['runs_with_particles_lost']}" for line in lines) + " |")
     out.append("| 提交 | " + " | ".join(line["commits"].replace(";", "、") for line in lines) + " |")
+    out += ["", "失败的运行不进上面任何一行的中位数（包括 8–10 s、φ_min、出盒与丢失数），只计在第一行和"
+                "“有粒子在盒外 / 有丢失的运行”里；它们的值在 runs.csv。未定常的运行（到 t = 200 仍不满足判据）取最后 30 s。"]
     ratio_lines = ["", "组间中位数之比（对第一组 " + groups[0] + "）：", "",
                    "| 量 | " + " | ".join(groups[1:]) + " |", "|---|" + "---|" * (len(groups) - 1)]
     names = {"speed_maximum": "最大速度（全体）", "speed_maximum_inside": "盒内最大速度",
