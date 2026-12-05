@@ -1,0 +1,116 @@
+{
+ "constants": {
+  "crossing": {
+   "case": "cases/wall_crossing/hydrostatic_2d_n250_g30_crossing/case.yaml",
+   "wall_boundary": "crossing",
+   "volume_constraint": true,
+   "dimension": 2,
+   "gravity": [
+    -5.0,
+    -8.660254038,
+    0.0
+   ],
+   "gravity_unit": [
+    -0.4999999999932617,
+    -0.8660254037883289,
+    0.0
+   ],
+   "box_lower": [
+    -0.502,
+    -0.502,
+    0.0
+   ],
+   "box_upper": [
+    0.502,
+    0.502,
+    0.0
+   ],
+   "side": 1.004,
+   "extent_along_gravity": 1.3714895053967169,
+   "spacing": 0.004,
+   "smoothing_length": 0.02,
+   "rest_density": 1000.0,
+   "speed_of_sound": 100.0,
+   "power": 7.0,
+   "viscosity": 0.001,
+   "cfl": 0.15,
+   "delta_coefficient": 0.1,
+   "volume_constraint_settings": "VolumeConstraintSettings(enabled=True, relaxation_time=1.0, update_interval=None, gpu_mean_volume=True, integral=True, integral_time=None)",
+   "timestep": 3e-05,
+   "defrag_cadence": 1000,
+   "steps": 334000,
+   "time": 10.02,
+   "sample_steps": 2000,
+   "sample_time": 0.060000000000000005,
+   "fluid_particles": 63001,
+   "particles": 63001,
+   "scales": {
+    "sqrt_g_side": 3.1685959035723226,
+    "sqrt_g_extent_along_gravity": 3.7033626684611916,
+    "rho0_g_side": 10040.000000135304,
+    "rho0_g_extent_along_gravity": 13714.895054151997
+   }
+  },
+  "adami": {
+   "case": "cases/wall_crossing/hydrostatic_2d_n250_g30_adami/case.yaml",
+   "wall_boundary": "adami",
+   "volume_constraint": false,
+   "dimension": 2,
+   "gravity": [
+    -5.0,
+    -8.660254038,
+    0.0
+   ],
+   "gravity_unit": [
+    -0.4999999999932617,
+    -0.8660254037883289,
+    0.0
+   ],
+   "box_lower": [
+    -0.502,
+    -0.502,
+    0.0
+   ],
+   "box_upper": [
+    0.502,
+    0.502,
+    0.0
+   ],
+   "side": 1.004,
+   "extent_along_gravity": 1.3714895053967169,
+   "spacing": 0.004,
+   "smoothing_length": 0.02,
+   "rest_density": 1000.0,
+   "speed_of_sound": 100.0,
+   "power": 7.0,
+   "viscosity": 0.001,
+   "cfl": 0.15,
+   "delta_coefficient": 0.1,
+   "volume_constraint_settings": null,
+   "timestep": 3e-05,
+   "defrag_cadence": 1000,
+   "steps": 334000,
+   "time": 10.02,
+   "sample_steps": 2000,
+   "sample_time": 0.060000000000000005,
+   "fluid_particles": 63001,
+   "particles": 74529,
+   "scales": {
+    "sqrt_g_side": 3.1685959035723226,
+    "sqrt_g_extent_along_gravity": 3.7033626684611916,
+    "rho0_g_side": 10040.000000135304,
+    "rho0_g_extent_along_gravity": 13714.895054151997
+   }
+  }
+ },
+ "median_ratio": {
+  "speed_maximum_max_8_end": 74.2735877131262,
+  "speed_root_mean_square_mean_8_end": 77.68271465212007,
+  "speed_maximum_mean_5_end": 78.28326388089903,
+  "speed_root_mean_square_mean_5_end": 58.07050581156134,
+  "pressure_error_root_mean_square_mean_5_end": 25.180254940770926,
+  "pressure_error_root_mean_square_mean_8_end": 25.28878181061244,
+  "pressure_error_maximum_mean_8_end": 71.03934976528774,
+  "pressure_error_root_mean_square_final": 25.147069210577456
+ }
+}

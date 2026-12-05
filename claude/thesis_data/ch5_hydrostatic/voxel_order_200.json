@@ -1,0 +1,132 @@
+[
+ {
+  "case": "cases/wall_crossing/hydrostatic_2d_n250_g30_crossing/case.yaml",
+  "lists": "canonical",
+  "steps": 200,
+  "dump_run_ids": [
+   "wc-20261205-092140-0058",
+   "wc-20261205-092142-ed8e"
+  ],
+  "compare_run_id": "wc-20261205-092143-5bbe",
+  "dump_exit_codes": [
+   0,
+   0
+  ],
+  "compare_exit_code": 0,
+  "verdict": "BIT-IDENTICAL",
+  "fields": [
+   "acceleration                   identical 63001 / 63001   max |diff| 0.000e+00",
+   "correction_inverse             identical 63001 / 63001   max |diff| 0.000e+00",
+   "density_gradient_kernel_sum    identical 63001 / 63001   max |diff| 0.000e+00",
+   "density_pressure               identical 63001 / 63001   max |diff| 0.000e+00",
+   "density_pressure_scratch       identical 63001 / 63001   max |diff| 0.000e+00",
+   "extension_fields               identical 63001 / 63001   max |diff| 0.000e+00",
+   "material                       identical 63001 / 63001   max |diff| 0.000e+00",
+   "position_voxel_id              identical 63001 / 63001   max |diff| 0.000e+00",
+   "shift                          identical 63001 / 63001   max |diff| 0.000e+00",
+   "velocity_mass                  identical 63001 / 63001   max |diff| 0.000e+00"
+  ],
+  "dumps": [
+   "th551_voxel_order\\hydrostatic_2d_n250_g30_crossing_canonical_200_1.npz",
+   "th551_voxel_order\\hydrostatic_2d_n250_g30_crossing_canonical_200_2.npz"
+  ]
+ },
+ {
+  "case": "cases/wall_crossing/hydrostatic_2d_n250_g30_crossing/case.yaml",
+  "lists": "default",
+  "steps": 200,
+  "dump_run_ids": [
+   "wc-20261205-092143-ea81",
+   "wc-20261205-092144-9db0"
+  ],
+  "compare_run_id": "wc-20261205-092145-9bfa",
+  "dump_exit_codes": [
+   0,
+   0
+  ],
+  "compare_exit_code": 1,
+  "verdict": "NOT bit-identical",
+  "fields": [
+   "acceleration                   DIFFERENT 0 / 63001   max |diff| 1.079e-01",
+   "correction_inverse             DIFFERENT 0 / 63001   max |diff| 3.994e-06",
+   "density_gradient_kernel_sum    DIFFERENT 0 / 63001   max |diff| 1.029e-02",
+   "density_pressure               DIFFERENT 49148 / 63001   max |diff| 2.384e+00",
+   "density_pressure_scratch       DIFFERENT 49148 / 63001   max |diff| 2.384e+00",
+   "extension_fields               identical 63001 / 63001   max |diff| 0.000e+00",
+   "material                       identical 63001 / 63001   max |diff| 0.000e+00",
+   "position_voxel_id              DIFFERENT 5953 / 63001   max |diff| 3.874e-07",
+   "shift                          DIFFERENT 0 / 63001   max |diff| 3.057e-08",
+   "velocity_mass                  DIFFERENT 0 / 63001   max |diff| 2.441e-05"
+  ],
+  "dumps": [
+   "th551_voxel_order\\hydrostatic_2d_n250_g30_crossing_default_200_1.npz",
+   "th551_voxel_order\\hydrostatic_2d_n250_g30_crossing_default_200_2.npz"
+  ]
+ },
+ {
+  "case": "cases/wall_crossing/hydrostatic_2d_n250_g30_adami/case.yaml",
+  "lists": "canonical",
+  "steps": 200,
+  "dump_run_ids": [
+   "wc-20261205-092145-8538",
+   "wc-20261205-092146-b711"
+  ],
+  "compare_run_id": "wc-20261205-092147-c3d3",
+  "dump_exit_codes": [
+   0,
+   0
+  ],
+  "compare_exit_code": 0,
+  "verdict": "BIT-IDENTICAL",
+  "fields": [
+   "acceleration                   identical 74529 / 74529   max |diff| 0.000e+00",
+   "correction_inverse             identical 74529 / 74529   max |diff| 0.000e+00",
+   "density_gradient_kernel_sum    identical 74529 / 74529   max |diff| 0.000e+00",
+   "density_pressure               identical 74529 / 74529   max |diff| 0.000e+00",
+   "density_pressure_scratch       identical 74529 / 74529   max |diff| 0.000e+00",
+   "extension_fields               identical 74529 / 74529   max |diff| 0.000e+00",
+   "material                       identical 74529 / 74529   max |diff| 0.000e+00",
+   "position_voxel_id              identical 74529 / 74529   max |diff| 0.000e+00",
+   "shift                          identical 74529 / 74529   max |diff| 0.000e+00",
+   "velocity_mass                  identical 74529 / 74529   max |diff| 0.000e+00",
+   "wall_dummy_velocity            identical 74529 / 74529   max |diff| 0.000e+00"
+  ],
+  "dumps": [
+   "th551_voxel_order\\hydrostatic_2d_n250_g30_adami_canonical_200_1.npz",
+   "th551_voxel_order\\hydrostatic_2d_n250_g30_adami_canonical_200_2.npz"
+  ]
+ },
+ {
+  "case": "cases/wall_crossing/hydrostatic_2d_n250_g30_adami/case.yaml",
+  "lists": "default",
+  "steps": 200,
+  "dump_run_ids": [
+   "wc-20261205-092147-2b9f",
+   "wc-20261205-092148-ab2d"
+  ],
+  "compare_run_id": "wc-20261205-092149-c46b",
+  "dump_exit_codes": [
+   0,
+   0
+  ],
+  "compare_exit_code": 1,
+  "verdict": "NOT bit-identical",
+  "fields": [
+   "acceleration                   DIFFERENT 11528 / 74529   max |diff| 8.339e-02",
+   "correction_inverse             DIFFERENT 1921 / 74529   max |diff| 3.457e-06",
+   "density_gradient_kernel_sum    DIFFERENT 4674 / 74529   max |diff| 7.820e-03",
+   "density_pressure               DIFFERENT 61011 / 74529   max |diff| 2.292e+02",
+   "density_pressure_scratch       DIFFERENT 61011 / 74529   max |diff| 2.292e+02",
+   "extension_fields               identical 74529 / 74529   max |diff| 0.000e+00",
+   "material                       identical 74529 / 74529   max |diff| 0.000e+00",
+   "position_voxel_id              DIFFERENT 18496 / 74529   max |diff| 2.384e-07",
+   "shift                          DIFFERENT 11528 / 74529   max |diff| 1.515e-08",
+   "velocity_mass                  DIFFERENT 11528 / 74529   max |diff| 7.160e-06",
+   "wall_dummy_velocity            DIFFERENT 66832 / 74529   max |diff| 2.064e+04"
+  ],
+  "dumps": [
+   "th551_voxel_order\\hydrostatic_2d_n250_g30_adami_default_200_1.npz",
+   "th551_voxel_order\\hydrostatic_2d_n250_g30_adami_default_200_2.npz"
+  ]
+ }
+]

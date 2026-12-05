@@ -420,6 +420,14 @@ def run_quantities(run: dict) -> dict:
                 "reference_difference_root_mean_square", "reference_difference_maximum"]:
         out[f"{key}_final"] = final[key]
     out["final_time"] = final["time"]
+    # the last sample's level-free error over the particles inside the box only (levelled over them; final.npz)
+    state = np.load(run["directory"] / "final.npz")
+    inside = state["wall_distance"] >= 0.0
+    inside_error = (state["pressures"].astype(np.float64) - state["pressure_reference"].astype(np.float64))[inside]
+    inside_error -= inside_error.mean()
+    out["pressure_error_root_mean_square_inside_final"] = float(np.sqrt((inside_error ** 2).mean()))
+    out["pressure_error_maximum_inside_final"] = float(np.abs(inside_error).max())
+    out["outside_final"] = int((~inside).sum())
     # walls
     out["wall_distance_minimum_over_spacing"] = float(min(row["wall_distance_minimum_over_spacing"] for row in rows))
     out["outside_maximum"] = int(max(row["outside"] for row in rows))
@@ -466,6 +474,7 @@ SUMMARY_KEYS = ("speed_maximum_mean_5_end", "speed_root_mean_square_mean_5_end",
                 "pressure_error_root_mean_square_mean_5_end", "pressure_error_maximum_mean_5_end",
                 "pressure_error_root_mean_square_mean_8_end", "pressure_error_maximum_mean_8_end",
                 "pressure_error_root_mean_square_final", "pressure_error_maximum_final",
+                "pressure_error_root_mean_square_inside_final", "pressure_error_maximum_inside_final", "outside_final",
                 *[f"pressure_error_root_mean_square_layer_{name}_mean_5_end" for name in LAYER_NAMES],
                 *[f"pressure_error_root_mean_square_layer_{name}_mean_8_end" for name in LAYER_NAMES],
                 *[f"pressure_error_root_mean_square_layer_{name}_final" for name in LAYER_NAMES],
@@ -861,6 +870,12 @@ def markdown(arguments) -> int:
         for line in groups:
             lines.append(f"| {group_name(line)}，{scale_name} | "
                          + " | ".join(cell(line, key, scale=scale) for key in keys) + " |")
+    lines += ["", "t_end 只算盒内粒子（在盒内粒子上重新去电平；Pa）：", "",
+              "| 组 | t_end 盒外粒子数 | 均方根 | 最大绝对值 |", "|---|---|---|---|"]
+    for line in groups:
+        lines.append(f"| {group_name(line)} | {cell(line, 'outside_final', '{:.0f}')} | "
+                     f"{cell(line, 'pressure_error_root_mean_square_inside_final', '{:.4g}')} | "
+                     f"{cell(line, 'pressure_error_maximum_inside_final', '{:.4g}')} |")
     lines += ["", "离壁各层的去电平误差均方根（Pa，中位数（四分位；最小 … 最大））：", "",
               "| 组 | 窗口 | [0,1) Δx | [1,2) | [2,3) | [3,5) | ≥ 5 |", "|---|---|---|---|---|---|---|"]
     for line in groups:

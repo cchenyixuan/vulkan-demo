@@ -1,0 +1,24 @@
+2026-12-05 08:38:37 A starts (tree d5b2c736)
+2026-12-05 08:38:37 card 0: A r01-r12
+2026-12-05 08:38:37 card 1: voxel-order check (200 steps)
+2026-12-05 08:38:41 card 0: A queue exit 0
+2026-12-05 08:38:42 card 1: voxel-order exit 0
+2026-12-05 08:38:42 card 1: A r13-r24
+2026-12-05 08:38:46 card 1: A queue exit 0
+2026-12-05 08:38:46 A finished
+2026-12-05 08:39:14 NOTE: the first start (08:38) failed at once: the frozen tree had no particle OBJ files (git-ignored); copied from the development tree (sha256 equal), nothing ran; restarting
+2026-12-05 08:39:14 A starts (tree d5b2c736)
+2026-12-05 08:39:14 card 0: A r01-r12
+2026-12-05 08:39:14 card 1: voxel-order check (200 steps)
+2026-12-05 08:39:26 card 1: voxel-order exit 0
+2026-12-05 08:39:26 card 1: A r13-r24
+2026-12-05 08:42:59 NOTE: A stopped after 4 runs (crossing r01, r13 complete; adami r01, r13 stopped at t = 1.62 by the tool's stop-at-first-lost-particle rule). The rule is changed (a run goes on after losing particles, recording the count and the time; it stops on a non-finite velocity or more than 1 % lost) and A restarts; the adami runs get new names (th551_a_adami_c..); the four runs are kept
+2026-12-05 08:44:56 NOTE: the stop at 08:42:59 also ended adami r02 and r14 (exit 143, no summary, no record) and the queues after crossing r03 / r15; restarting A with the new rule (frozen tree b4eaa486)
+2026-12-05 08:44:56 A starts (tree b4eaa486)
+2026-12-05 08:44:56 card 0: A 01-12
+2026-12-05 08:44:56 card 1: A 13-24
+2026-12-05 09:21:40 card 1: A queue exit 0
+2026-12-05 09:21:40 card 1: voxel-order check (200 steps)
+2026-12-05 09:21:44 card 0: A queue exit 0
+2026-12-05 09:21:49 card 1: voxel-order exit 0
+2026-12-05 09:21:49 A finished
