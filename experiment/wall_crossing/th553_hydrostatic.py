@@ -107,9 +107,17 @@ def pairs(arguments) -> int:
     # the first steps of the pairs: --steps as given and every --times entry rounded to a step (both may be given)
     first_steps = sorted({int(step) for step in (arguments.steps or [])}
                          | {max(1, int(round(value / timestep))) for value in (arguments.times or [])})
+    if arguments.at_defrag:
+        # one pair (N - 1, N) at the defrag step N nearest the one --times entry, without draining every step: the
+        # orchestrator's check every N - 1 steps drains once at N - 1, its defrag hook drains at N (before the defrag)
+        if len(first_steps) != 1 or arguments.steps:
+            sys.exit("--at-defrag takes exactly one --times entry")
+        defrag_step = max(2, int(round(first_steps[0] / cadence))) * cadence
+        first_steps = [defrag_step - 1]
     wanted = set(first_steps) | {step + 1 for step in first_steps}
     last = max(wanted)
-    total_steps = int(np.ceil((last + 1) / cadence)) * cadence
+    total_steps = (first_steps[0] + 1 if arguments.at_defrag
+                   else int(np.ceil((last + 1) / cadence)) * cadence)
     kinds = np.asarray([material.kind for material in case.materials])
     install_global_ids(np.asarray(case.initial.positions))
     records = {}
@@ -141,7 +149,7 @@ def pairs(arguments) -> int:
                          "offset": float(simulator.stored_density_offset())}
         print(f"[th553] {arguments.name}: step {step} (t = {step * timestep:.5f}) read, {fluid.sum():,} fluid",
               flush=True)
-        if step == last:
+        if step == last and not arguments.at_defrag:
             raise StopRun(f"last pair read at step {step}")
 
     def close(_simulators) -> None:
@@ -153,9 +161,16 @@ def pairs(arguments) -> int:
         run.extra["name"] = arguments.name
         run.extra["switches"] = switch_environment()
         try:
-            run_slab(case, arguments.device, arguments.uuid, total_steps, total_steps, lambda *_: None,
-                     check_steps=1, on_check=on_check, depth=1, before_destroy=close,
-                     application_name="wall_crossing_th553")
+            if arguments.at_defrag:
+                # on_check at N - 1 (the only multiple of N - 1 below N); run_slab's sample hook at N = total_steps
+                run_slab(case, arguments.device, arguments.uuid, total_steps, total_steps,
+                         lambda step, simulators, slabs: on_check(step, simulators, slabs),
+                         check_steps=first_steps[0], on_check=on_check, before_destroy=close,
+                         application_name="wall_crossing_th553")
+            else:
+                run_slab(case, arguments.device, arguments.uuid, total_steps, total_steps, lambda *_: None,
+                         check_steps=1, on_check=on_check, depth=1, before_destroy=close,
+                         application_name="wall_crossing_th553")
         except StopRun:
             pass
         offset = next(iter(records.values()))["offset"]
@@ -356,6 +371,8 @@ def main() -> int:
     command.add_argument("--uuid", default=None)
     command.add_argument("--times", type=float, nargs="*", default=None)
     command.add_argument("--steps", type=int, nargs="*", default=None)
+    command.add_argument("--at-defrag", action="store_true",
+                         help="one pair (N - 1, N) at the defrag step N nearest the one --times entry, no per-step drain")
     command = commands.add_parser("rates-compare")
     command.add_argument("--first", required=True)
     command.add_argument("--second", required=True)
