@@ -133,6 +133,26 @@ def run_case(arguments) -> int:
         alive_ids = {"set": None}
         speed_sum = np.zeros(expected_alive)
         speed_count = np.zeros(expected_alive, dtype=np.int64)
+        # --save-acceleration: the force kernel's output (a_pressure + a_viscosity + g, force.comp) per particle, the
+        # window's sum and the final sample's value, by global id
+        acceleration_sum = np.zeros((expected_alive, 3))
+        acceleration_latest = {}
+
+        def read_acceleration(simulator, slab) -> tuple:
+            raw = simulator.readback_buffers_batch(["position_voxel_id", "velocity_mass", "material", "extension_fields",
+                                                    "acceleration"])
+            capacity = slab.capacities.total_pool_capacity()
+            first = simulator.own_first_pid()
+            rows = slice(first, first + slab.capacities.own_pool_size)
+            position = np.frombuffer(raw["position_voxel_id"], np.float32)[:capacity * 4].reshape(capacity, 4)[rows]
+            velocity = np.frombuffer(raw["velocity_mass"], np.float32)[:capacity * 4].reshape(capacity, 4)[rows]
+            material = np.frombuffer(raw["material"], np.uint32)[:capacity][rows]
+            extension = np.frombuffer(raw["extension_fields"], np.float32)[:capacity * 4].reshape(capacity, 4)[rows]
+            acceleration = np.frombuffer(raw["acceleration"], np.float32)[:capacity * 4].reshape(capacity, 4)[rows]
+            alive = (velocity[:, 3] > 0.0) & (position[:, 3] > 0.5)
+            fluid = alive & (kinds[np.minimum(material, kinds.size - 1)] == KIND_FLUID)
+            ids = extension[fluid, 2].astype(np.int64) * GLOBAL_ID_LOW_BASE + extension[fluid, 3].astype(np.int64)
+            return ids, acceleration[fluid, :3].astype(np.float64)
         window = {"start_positions": None, "samples": 0, "speed_maximum_inside_max": 0.0}
 
         def on_check(step: int, simulators: list, slab_cases: list) -> None:
@@ -235,6 +255,10 @@ def run_case(arguments) -> int:
                     window["samples"] += 1
                     window["speed_maximum_inside_max"] = max(window["speed_maximum_inside_max"],
                                                              row["speed_maximum_inside"])
+                    if arguments.save_acceleration:
+                        acceleration_ids, acceleration = read_acceleration(simulators[0], slab_cases[0])
+                        np.add.at(acceleration_sum, acceleration_ids, acceleration)
+                        acceleration_latest["ids"], acceleration_latest["values"] = acceleration_ids, acceleration
             latest["state"] = state
             latest["arrays"] = {"pressure_reference": reference, "pressure_reference_initial_volume": reference_initial,
                                 "wall_distance": distance, "inside": inside}
@@ -299,7 +323,16 @@ def run_case(arguments) -> int:
             displacement = {"rms": float(np.sqrt((moved ** 2).mean()) / spacing),
                             "maximum": float(moved.max() / spacing), "particles": int(both.sum()),
                             "start_time": start["step"] * timestep, "end_time": reached * timestep}
-        np.savez_compressed(out / "final.npz", time=np.float64(reached * timestep),
+        extra_arrays = {}
+        if arguments.save_acceleration and acceleration_latest:
+            # aligned to the final state's ids; the window mean over the samples that read it (as window_mean_speed)
+            final_acceleration = np.full((expected_alive, 3), np.nan)
+            final_acceleration[acceleration_latest["ids"]] = acceleration_latest["values"]
+            extra_arrays["acceleration"] = final_acceleration[ids_final].astype(np.float32)
+            extra_arrays["window_mean_acceleration"] = (acceleration_sum[ids_final]
+                                                        / np.maximum(speed_count[ids_final], 1)[:, None]).astype(np.float32)
+            extra_arrays["gravity"] = box["gravity"].astype(np.float32)
+        np.savez_compressed(out / "final.npz", **extra_arrays, time=np.float64(reached * timestep),
                             positions=state["positions"].astype(np.float32),
                             velocities=state["velocities"].astype(np.float32),
                             densities=state["densities"].astype(np.float32),
@@ -621,6 +654,9 @@ def main() -> int:
         command.add_argument("--sample-time", type=float, default=0.05)
         command.add_argument("--window-start", type=float, default=90.0)
         command.add_argument("--entry-check", type=int, default=500)
+        command.add_argument("--save-acceleration", action="store_true",
+                             help="final.npz also gets the force kernel's acceleration (a_p + a_visc + g): the final "
+                                  "sample's and the window mean, per particle")
     command = commands.add_parser("run")
     command.add_argument("--case", required=True)
     command.add_argument("--name", required=True)
