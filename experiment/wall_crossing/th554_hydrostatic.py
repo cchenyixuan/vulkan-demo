@@ -382,6 +382,233 @@ def queue(arguments) -> int:
     return 0
 
 
+# ------------------------------------------------------------------------------------------------ the tables
+WINDOW_ROWS = (
+    # (summary key, label, unit kind: speed / pressure / length / fraction)
+    ("speed_maximum_inside_window_mean", "盒内最大速度（窗口内各采样的平均）", "speed"),
+    ("speed_maximum_inside_window_max", "盒内最大速度（窗口内的最大）", "speed"),
+    ("speed_root_mean_square_inside_window_mean", "均方根速度（盒内）", "speed"),
+    ("pressure_error_root_mean_square_window_mean", "去电平压力误差均方根（自身体积参考，盒内）", "pressure"),
+    ("pressure_error_maximum_window_mean", "去电平压力误差最大绝对值（同上，窗口平均）", "pressure"),
+    ("pressure_error_root_mean_square_layer_0_1_window_mean", "压力误差均方根，离壁 [0,1)Δx", "pressure"),
+    ("pressure_error_root_mean_square_layer_1_2_window_mean", "压力误差均方根，离壁 [1,2)Δx", "pressure"),
+    ("pressure_error_root_mean_square_layer_2_3_window_mean", "压力误差均方根，离壁 [2,3)Δx", "pressure"),
+    ("pressure_error_root_mean_square_layer_3_5_window_mean", "压力误差均方根，离壁 [3,5)Δx", "pressure"),
+    ("pressure_error_root_mean_square_layer_5_inf_window_mean", "压力误差均方根，离壁 ≥5Δx", "pressure"),
+    ("displacement_rms_over_spacing", "窗口首末之间的位移，盒内均方根 (Δx)", "length"),
+    ("displacement_maximum_over_spacing", "窗口首末之间的位移，盒内最大 (Δx)", "length"),
+    ("fastest_region_fraction_corner", "最快粒子在角（离左、底两面都在 h 内）的比例", "fraction"),
+    ("fastest_region_fraction_bottom", "最快粒子在底壁（只离底面在 h 内）的比例", "fraction"),
+    ("fastest_region_fraction_left", "最快粒子在左壁的比例", "fraction"),
+    ("fastest_region_fraction_other_wall", "最快粒子在右壁或顶壁的比例", "fraction"),
+    ("fastest_region_fraction_interior", "最快粒子在内部（离每面都超过 h）的比例", "fraction"),
+)
+RUN_ROWS = (
+    ("wall_distance_minimum_over_spacing", "整次运行的 φ_min/Δx", "plain"),
+    ("ever_outside", "曾在盒外的粒子", "count"),
+    ("fluid_lost", "丢失的粒子", "count"),
+    ("first_outside_time", "第一次出盒 t (s)", "plain"),
+    ("first_loss_time", "第一次丢失 t (s)", "plain"),
+)
+DIAGNOSTIC_ROWS = (
+    ("diagnostic_pressure_level_window_mean", "（诊断）电平，对初始体积参考，90–100 s 平均 (Pa)", "plain"),
+    ("level_final", "（诊断）电平，末态 (Pa)", "plain"),
+    ("diagnostic_volume_deviation_window_mean", "（诊断）总体积偏差 Σm/ρ ÷ Σm/ρ0 − 1，90–100 s 平均", "plain"),
+    ("volume_deviation_final", "（诊断）总体积偏差，末态", "plain"),
+    ("diagnostic_pressure_error_root_mean_square_initial_volume_window_mean",
+     "（诊断）去电平压力误差均方根，对初始体积参考 (Pa)", "pressure"),
+    ("diagnostic_speed_maximum_window_mean", "（诊断）最大速度，全体流体（含盒外）(m/s)", "speed"),
+    ("diagnostic_speed_root_mean_square_window_mean", "（诊断）均方根速度，全体流体 (m/s)", "speed"),
+)
+
+
+def scales_of(summary: dict) -> dict:
+    g = summary["gravity_norm"]
+    return {"H_s": summary["side"], "H_g": summary["extent_along_gravity"],
+            "sqrt_g_H_s": float(np.sqrt(g * summary["side"])),
+            "sqrt_g_H_g": float(np.sqrt(g * summary["extent_along_gravity"])),
+            "rho0_g_H_s": summary["rest_density"] * g * summary["side"],
+            "rho0_g_H_g": summary["rest_density"] * g * summary["extent_along_gravity"]}
+
+
+def number(value, kind: str = "plain") -> str:
+    if value is None or (isinstance(value, float) and not np.isfinite(value)):
+        return "—"
+    if kind == "count":
+        return f"{value:.0f}"
+    if kind == "fraction":
+        return f"{value:.2f}"
+    if kind == "speed":
+        return f"{value:.3e}"
+    return f"{value:.3g}"
+
+
+def tables(arguments) -> int:
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    out = pathlib.Path(arguments.out)
+    (out / "series").mkdir(parents=True, exist_ok=True)
+    (out / "final").mkdir(parents=True, exist_ok=True)
+    groups = []
+    for item in arguments.group + (arguments.extra or []):
+        label, pattern = item.split("=", 1)
+        directories = sorted(pathlib.Path(path) for path in glob.glob(str(LOG_ROOT / "hydrostatic" / pattern))
+                             if (pathlib.Path(path) / "summary.json").exists())
+        if not directories:
+            sys.exit(f"group {label}: no run matches {pattern}")
+        summaries = [json.loads((directory / "summary.json").read_text(encoding="utf-8")) for directory in directories]
+        groups.append((label, directories, summaries, item in (arguments.extra or [])))
+    # runs.csv
+    keys = ["group", "name", "run_id", "commit", "machine", "device_uuid", "case", "wall_boundary",
+            "volume_constraint", "failed", "failed_time", "time", "window_start", "window_end", "window_samples"]
+    keys += [key for key, _, _ in WINDOW_ROWS + RUN_ROWS + DIAGNOSTIC_ROWS if key not in keys]
+    keys += ["displacement_particles", "outside_where", "ever_outside_samples", "entry_check_steps", "spacing",
+             "smoothing_length", "timestep", "sample_time", "fluid_particles", "elapsed_seconds", "wall_clock_seconds"]
+    with open(out / "runs.csv", "w", newline="", encoding="utf-8") as handle:
+        writer = csv.DictWriter(handle, fieldnames=keys, extrasaction="ignore")
+        writer.writeheader()
+        for label, _, summaries, _ in groups:
+            for summary in summaries:
+                row = {key: summary.get(key) for key in keys}
+                row["group"] = label
+                row["outside_where"] = ";".join(f"{where}:{count}" for where, count in
+                                                sorted(summary["outside_where"].items())) or ""
+                writer.writerow(row)
+    # series (the thesis columns) and the median run's final state
+    medians = {}
+    for label, directories, summaries, _ in groups:
+        for directory in directories:
+            with open(directory / "series.csv", newline="", encoding="utf-8") as handle:
+                rows = list(csv.DictReader(handle))
+            with open(out / "series" / f"{directory.name}.csv", "w", newline="", encoding="utf-8") as handle:
+                writer = csv.writer(handle)
+                writer.writerow(SERIES_COLUMNS_FOR_THESIS)
+                for row in rows:
+                    writer.writerow([row[column] for column in SERIES_COLUMNS_FOR_THESIS])
+        speeds = np.array([summary["speed_root_mean_square_inside_window_mean"] for summary in summaries])
+        chosen = int(np.argmin(np.abs(speeds - np.median(speeds))))
+        medians[label] = (directories[chosen], summaries[chosen], float(np.median(speeds)))
+        shutil.copyfile(directories[chosen] / "final.npz", out / "final" / f"{label}_{directories[chosen].name}.npz")
+    # constants
+    constants = {}
+    for label, _, summaries, _ in groups:
+        first = summaries[0]
+        constants[label] = {key: first[key] for key in (
+            "case", "wall_boundary", "volume_constraint", "dimension", "gravity", "gravity_unit", "gravity_norm",
+            "box_lower", "box_upper", "side", "extent_along_gravity", "spacing", "smoothing_length", "rest_density",
+            "speed_of_sound", "power", "viscosity", "timestep", "defrag_cadence", "cfl", "delta_coefficient",
+            "use_pst", "sample_time", "entry_check_steps", "fluid_particles", "particles", "window_start",
+            "time_requested")}
+        constants[label]["scales"] = scales_of(first)
+        constants[label]["tait_B"] = first["rest_density"] * first["speed_of_sound"] ** 2 / first["power"]
+        constants[label]["median_run"] = medians[label][0].name
+    (out / "constants.json").write_text(json.dumps(constants, indent=1, ensure_ascii=False), encoding="utf-8",
+                                        newline="\n")
+    # summary.md
+    main_groups = [group for group in groups if not group[3]]
+    lines = ["**汇总**（窗口 90–100 s；中位数（最小 … 最大）；盒内 = φ ≥ 0 的流体粒子；原始单位）", "",
+             "| 量 | " + " | ".join(f"{label}（{len(summaries)} 次）" for label, _, summaries, _ in groups)
+             + (" | 中位数之比 " + main_groups[1][0] + " / " + main_groups[0][0] if len(main_groups) >= 2 else "") + " |",
+             "|---|" + "---|" * (len(groups) + (1 if len(main_groups) >= 2 else 0))]
+
+    def cell(values: np.ndarray, kind: str) -> str:
+        values = values[np.isfinite(values)]
+        if not values.size:
+            return "—"
+        if values.size == 1:
+            return number(values[0], kind)
+        return f"{number(np.median(values), kind)}（{number(values.min(), kind)} … {number(values.max(), kind)}）"
+
+    for key, title, kind in WINDOW_ROWS + RUN_ROWS + DIAGNOSTIC_ROWS:
+        cells, medians_by_group = [], []
+        for _, _, summaries, _ in groups:
+            values = np.array([np.nan if summary.get(key) is None else summary[key] for summary in summaries],
+                              dtype=np.float64)
+            cells.append(cell(values, kind))
+            finite = values[np.isfinite(values)]
+            medians_by_group.append(float(np.median(finite)) if finite.size else float("nan"))
+        ratio = ""
+        if len(main_groups) >= 2:
+            first, second = medians_by_group[0], medians_by_group[1]
+            ratio = (f" | {second / first:.3g}" if kind in ("speed", "pressure", "length") and first and np.isfinite(first)
+                     and np.isfinite(second) else " | ")
+        lines.append(f"| {title} | " + " | ".join(cells) + ratio + " |")
+    lines += ["", "**无量纲**（中位数；速度 ÷ √(gH)，压力 ÷ ρ0gH）", "",
+              "| 量 | " + " | ".join(f"{label}：÷H_s 尺度 / ÷H_g 尺度" for label, _, _, _ in groups) + " |",
+              "|---|" + "---|" * len(groups)]
+    for key, title, kind in WINDOW_ROWS + DIAGNOSTIC_ROWS:
+        if kind not in ("speed", "pressure"):
+            continue
+        cells = []
+        for _, _, summaries, _ in groups:
+            scale = scales_of(summaries[0])
+            values = np.array([summary.get(key, np.nan) for summary in summaries], dtype=np.float64)
+            value = float(np.nanmedian(values))
+            if kind == "speed":
+                cells.append(f"{value / scale['sqrt_g_H_s']:.3e} / {value / scale['sqrt_g_H_g']:.3e}")
+            else:
+                cells.append(f"{value / scale['rho0_g_H_s']:.3e} / {value / scale['rho0_g_H_g']:.3e}")
+        lines.append(f"| {title} | " + " | ".join(cells) + " |")
+    lines += ["", "**尺度与常数**", "", "| 组 | H_s (m) | H_g (m) | √(gH_s) (m/s) | √(gH_g) (m/s) | ρ0gH_s (Pa) | ρ0gH_g (Pa) | "
+              "Δx (m) | h (m) | Δt (s) | 采样 (s) | 流体粒子 | 中位数运行（均方根速度最接近中位数） |",
+              "|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
+    for label, _, summaries, _ in groups:
+        scale = scales_of(summaries[0])
+        first = summaries[0]
+        lines.append(f"| {label} | {scale['H_s']:.4g} | {scale['H_g']:.6g} | {scale['sqrt_g_H_s']:.6g} | "
+                     f"{scale['sqrt_g_H_g']:.6g} | {scale['rho0_g_H_s']:.6g} | {scale['rho0_g_H_g']:.6g} | "
+                     f"{first['spacing']:g} | {first['smoothing_length']:g} | {first['timestep']:g} | "
+                     f"{first['sample_time']:g} | {first['fluid_particles']} | {medians[label][0].name} "
+                     f"({medians[label][1]['run_id']}) |")
+    # the checks of the brief
+    lines += ["", "**核对**", ""]
+    for label, _, summaries, _ in groups:
+        outside = [summary["ever_outside"] for summary in summaries]
+        lost = [summary["fluid_lost"] for summary in summaries]
+        wheres = {}
+        for summary in summaries:
+            for where, count in summary["outside_where"].items():
+                wheres[where] = wheres.get(where, 0) + count
+        failed = [summary["failed_time"] for summary in summaries if summary["failed"]]
+        lines.append(f"- {label}：{len(summaries)} 次；曾在盒外 {outside}，丢失 {lost}；出盒位置合计 {wheres or '无'}；"
+                     f"失败 {failed or '无'}")
+    (out / "summary.md").write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+    print("\n".join(lines))
+    # the check figure: time histories of every run, and the window mean speed of the median runs
+    figure, axes = plt.subplots(2, 2, figsize=(12, 9), constrained_layout=True)
+    colours = {}
+    palette = ["#2a6fdb", "#d9480f", "#2b8a3e", "#7048e8"]
+    for index, (label, directories, _, _) in enumerate(groups):
+        colours[label] = palette[index % len(palette)]
+        for number_of_run, directory in enumerate(directories):
+            with open(directory / "series.csv", newline="", encoding="utf-8") as handle:
+                rows = list(csv.DictReader(handle))
+            t = np.array([float(row["time"]) for row in rows])
+            axes[0, 0].plot(t, [float(row["speed_root_mean_square_inside"]) for row in rows], color=colours[label],
+                            linewidth=0.8, alpha=0.7, label=label if number_of_run == 0 else None)
+            axes[0, 1].plot(t, [float(row["pressure_error_root_mean_square"]) for row in rows], color=colours[label],
+                            linewidth=0.8, alpha=0.7, label=label if number_of_run == 0 else None)
+    for axis, title in ((axes[0, 0], "rms speed inside (m/s)"), (axes[0, 1], "level-free pressure error rms, own volume (Pa)")):
+        axis.set_yscale("log")
+        axis.set_xlabel("t (s)")
+        axis.set_title(title)
+        axis.axvspan(90, 100, color="#888888", alpha=0.15)
+        axis.legend()
+    for axis, label in zip(axes[1], [group[0] for group in main_groups[:2]]):
+        archive = np.load(out / "final" / f"{label}_{medians[label][0].name}.npz")
+        speed = archive["window_mean_speed"]
+        positive = np.where(np.isfinite(speed) & (speed > 0), speed, np.nan)
+        points = axis.scatter(archive["positions"][:, 0], archive["positions"][:, 1], c=np.log10(positive), s=0.5,
+                              cmap="viridis")
+        axis.set_aspect("equal")
+        axis.set_title(f"{label}: log10 window mean |v| (m/s), {medians[label][0].name}")
+        figure.colorbar(points, ax=axis, shrink=0.8)
+    figure.savefig(out / "check.png", dpi=110)
+    return 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -400,8 +627,12 @@ def main() -> int:
     command = commands.add_parser("queue")
     command.add_argument("--entry", action="append", required=True)
     run_options(command)
+    command = commands.add_parser("tables")
+    command.add_argument("--group", action="append", required=True, help="LABEL=GLOB, the first two are compared")
+    command.add_argument("--extra", action="append", help="LABEL=GLOB, listed but not in the ratio")
+    command.add_argument("--out", required=True)
     arguments = parser.parse_args()
-    return {"run": run_case, "queue": queue}[arguments.command](arguments)
+    return {"run": run_case, "queue": queue, "tables": tables}[arguments.command](arguments)
 
 
 if __name__ == "__main__":
