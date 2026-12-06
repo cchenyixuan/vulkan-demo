@@ -367,6 +367,13 @@ if _ADAMI_WALL_DENSITY not in ("rho0", "eos"):
     raise ValueError(f"V7_ADAMI_WALL_DENSITY={_ADAMI_WALL_DENSITY!r}: accepted values are rho0 (default), eos")
 if _ADAMI_WALL_DIFFUSION not in ("0", "1"):
     raise ValueError(f"V7_ADAMI_WALL_DIFFUSION={_ADAMI_WALL_DIFFUSION!r}: accepted values are 1 (default), 0")
+# DIAGNOSTIC (th553 (b), claude/hydrostatic_th553_report_20261206.md), wall_boundary adami only, off by default:
+#   V7_ADAMI_VOLUME_CONSTRAINT = 0 (default) | 1 (numerics.volume_constraint on an adami slab: the host side is
+#     crossing's, unchanged; the fused pass's ADAMI_VOLUME_CONSTRAINT build adds rho_i * rate to every fluid
+#     particle's density rate; volume_constraint_state (set 0 binding 15) is allocated on the adami slab then only).
+_ADAMI_VOLUME_CONSTRAINT = os.environ.get("V7_ADAMI_VOLUME_CONSTRAINT", "0").strip()
+if _ADAMI_VOLUME_CONSTRAINT not in ("0", "1"):
+    raise ValueError(f"V7_ADAMI_VOLUME_CONSTRAINT={_ADAMI_VOLUME_CONSTRAINT!r}: accepted values are 0 (default), 1")
 # Regions density_scratch_copy.comp takes (spec constants 101-108): the own
 # range, two inner replica regions, the departed pool.
 _DENSITY_COPY_REGION_LIMIT = 4
@@ -1215,10 +1222,30 @@ class SphSimulatorV7:
                 raise ValueError("V7_ADAMI_WALL_DIFFUSION=0: wall_boundary adami on a slab that fuses correction "
                                  "and density and does not skip deep walls only")
             files["correction_density"] = "correction_density_adami_no_wall_diffusion"
+        if self._adami_volume_constraint():
+            # th553 (b): the same conditions as D2 (the build is of the fused pass), not together with D2 (no build of
+            # both), and a slab without a peer (one slab: the group's volume is this slab's)
+            if (not self._fused_correction_density_active() or self._deep_wall_skip_active()
+                    or self._wall_pass_split or "correction_density" in files):
+                raise ValueError("V7_ADAMI_VOLUME_CONSTRAINT=1: wall_boundary adami on a slab without a peer that fuses "
+                                 "correction and density and does not skip deep walls only, not with "
+                                 "V7_ADAMI_WALL_DIFFUSION=0")
+            files["correction_density"] = "correction_density_adami_volume_constraint"
         if files:
-            print(f"[SimV7] DIAGNOSTIC th552: V7_ADAMI_WALL_DENSITY={_ADAMI_WALL_DENSITY}, "
-                  f"V7_ADAMI_WALL_DIFFUSION={_ADAMI_WALL_DIFFUSION}: modules {files}", flush=True)
+            print(f"[SimV7] DIAGNOSTIC th552/th553: V7_ADAMI_WALL_DENSITY={_ADAMI_WALL_DENSITY}, "
+                  f"V7_ADAMI_WALL_DIFFUSION={_ADAMI_WALL_DIFFUSION}, "
+                  f"V7_ADAMI_VOLUME_CONSTRAINT={_ADAMI_VOLUME_CONSTRAINT}: modules {files}", flush=True)
         return files
+
+    def _adami_volume_constraint(self) -> bool:
+        """DIAGNOSTIC th553 (b): V7_ADAMI_VOLUME_CONSTRAINT=1 on an adami slab whose case enables the volume
+        constraint. The switch with any other slab, or without the constraint, is refused."""
+        if _ADAMI_VOLUME_CONSTRAINT != "1":
+            return False
+        if not self._wall_adami or not self.case.numerics.volume_constraint.enabled:
+            raise ValueError("V7_ADAMI_VOLUME_CONSTRAINT=1: wall_boundary adami with numerics.volume_constraint "
+                             "enabled only")
+        return True
 
     @property
     def _wall_pass_split(self) -> bool:
@@ -1557,7 +1584,9 @@ class SphSimulatorV7:
         mode (also by the loader), a defrag cadence longer than the update interval."""
         if not self._volume_constraint_active():
             return
-        if not self._wall_crossing:
+        # th553 (b): an adami slab with V7_ADAMI_VOLUME_CONSTRAINT=1 takes the constraint as it is (the measure of
+        # gpu_mean_volume counts MATERIAL_FLUID rows only, so the adami pool's walls stay out of it)
+        if not self._wall_crossing and not self._adami_volume_constraint():
             raise ValueError("numerics.volume_constraint.enabled needs numerics.wall_boundary crossing")
         settings = self.case.numerics.volume_constraint
         if self._volume_constraint_gpu_mean():
@@ -1878,6 +1907,10 @@ class SphSimulatorV7:
         # and never written by a kernel; per voxel or per wall, so not in DEFRAG_SET0_BINDINGS / the transport / the
         # restart state.
         wall_crossing_specs = []
+        if self._wall_adami and _ADAMI_VOLUME_CONSTRAINT == "1":
+            # DIAGNOSTIC th553 (b), V7_ADAMI_VOLUME_CONSTRAINT=1 only: crossing's volume_constraint_state on the adami
+            # slab (read by the ADAMI_VOLUME_CONSTRAINT build of the fused pass); the default adami layout is unchanged
+            wall_crossing_specs = [_BufferSpec("volume_constraint_state", 0, 15, 16, BSU | TRANSFER)]
         if self._wall_crossing:
             wall_payloads = self._wall_store_payloads()
             wall_crossing_specs = [

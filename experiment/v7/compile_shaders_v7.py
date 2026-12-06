@@ -250,6 +250,10 @@ SHADER_VARIANTS = (
     # D2 V7_ADAMI_WALL_DIFFUSION=0 - the fused pass without fluid-wall pairs in the density diffusion
     ("wall_extrapolate_adami_eos", "wall_extrapolate.comp", ("ADAMI_WALL_DENSITY_EOS",)),
     ("correction_density_adami_no_wall_diffusion", "correction_density.comp", ("ADAMI_NO_WALL_DIFFUSION",)),
+    # DIAGNOSTIC (th553 (b), claude/hydrostatic_th553_report_20261206.md; off by default, loaded only by
+    # V7_ADAMI_VOLUME_CONSTRAINT=1 on an adami slab with numerics.volume_constraint): crossing's constraint term in
+    # the adami fused pass
+    ("correction_density_adami_volume_constraint", "correction_density.comp", ("ADAMI_VOLUME_CONSTRAINT",)),
 )
 
 

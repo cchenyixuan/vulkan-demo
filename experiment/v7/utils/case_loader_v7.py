@@ -638,7 +638,11 @@ def load_case_v7(case_yaml_path: str | pathlib.Path) -> CaseV7:
     # Implemented in the crossing variant of the fused pass only: simple / adami refuse it.
     numerics.volume_constraint = parse_volume_constraint_settings(nm)
     if numerics.volume_constraint.enabled:
-        if numerics.wall_boundary != "crossing":
+        # DIAGNOSTIC th553 (b) (off by default): V7_ADAMI_VOLUME_CONSTRAINT=1 lets an adami case take the constraint
+        # (simulator_v7 loads the adami fused pass's ADAMI_VOLUME_CONSTRAINT build and checks the slab)
+        adami_diagnostic = (numerics.wall_boundary == "adami"
+                            and os.environ.get("V7_ADAMI_VOLUME_CONSTRAINT", "0").strip() == "1")
+        if numerics.wall_boundary != "crossing" and not adami_diagnostic:
             raise ValueError("numerics.volume_constraint.enabled needs numerics.wall_boundary crossing "
                              f"(this case has {numerics.wall_boundary}): the term lives in the crossing variant "
                              "of the fused correction + density pass")

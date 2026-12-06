@@ -6,6 +6,17 @@
 #ifdef DEEP_WALL_SKIP
 #include "deep_wall_skip.glsl"
 #endif
+#ifdef ADAMI_VOLUME_CONSTRAINT
+#ifdef WALL_CROSSING
+#error "ADAMI_VOLUME_CONSTRAINT is a build of the adami path only (crossing declares the state in wall_boundary.glsl)"
+#endif
+// DIAGNOSTIC (th553 (b), V7_ADAMI_VOLUME_CONSTRAINT=1; the ADAMI_VOLUME_CONSTRAINT build of this file, which only
+// that switch loads, on an adami slab with numerics.volume_constraint enabled): the state crossing's
+// wall_boundary.glsl declares at the same binding, (rate in 1 / time, theta, 0, 0), written by the host.
+layout(std430, set = 0, binding = 15) buffer AdamiVolumeConstraintStateBuffer {
+    vec4 volume_constraint_state;
+};
+#endif
 
 // ============================================================================
 // correction_density.comp - E39 B1 (audit H01, V7_FUSED_CORRECTION_DENSITY):
@@ -607,6 +618,13 @@ void process_particle(uint self_particle_id) {
     // numerics.volume_constraint (off by default): one relative rate for every fluid particle, set by the host
     // from the fluid's total volume (wall_boundary.glsl)
     if (WALL_CROSSING_VOLUME_CONSTRAINT) {
+        density_rate += self_density * volume_constraint_state.x;
+    }
+#endif
+#ifdef ADAMI_VOLUME_CONSTRAINT
+    // DIAGNOSTIC (th553 (b)): crossing's term of numerics.volume_constraint on an adami slab - every fluid self's
+    // density rate takes rho_i * rate (the walls returned above: density_active is false for them)
+    if (self_params.kind == MATERIAL_FLUID) {
         density_rate += self_density * volume_constraint_state.x;
     }
 #endif
