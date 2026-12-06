@@ -649,6 +649,17 @@ def load_case_v7(case_yaml_path: str | pathlib.Path) -> CaseV7:
         print(f"[case_loader_v7] volume constraint: relaxation time "
               f"{numerics.volume_constraint.relaxation_time:g}, update interval "
               f"{numerics.volume_constraint.update_interval_value():g} (simulated time)", flush=True)
+    # numerics.pressure_term (hs1): switch (default, the sum form for P_i > 0) | difference (the difference form for
+    # every particle not near a free surface). Spec const 166; wall_boundary crossing only (simple / adami refuse
+    # `difference`, so it is never silently ignored).
+    numerics.pressure_term = str(nm.get("pressure_term", "switch")).strip()
+    if numerics.pressure_term not in ("switch", "difference"):
+        raise ValueError(f"numerics.pressure_term: {numerics.pressure_term!r}, expected switch or difference")
+    if numerics.pressure_term != "switch" and numerics.wall_boundary != "crossing":
+        raise ValueError(f"numerics.pressure_term {numerics.pressure_term} needs numerics.wall_boundary crossing "
+                         f"(this case has {numerics.wall_boundary})")
+    if numerics.pressure_term != "switch":
+        print(f"[case_loader_v7] pressure term: {numerics.pressure_term} (spec const 166)", flush=True)
     # numerics.shift_correction (general geometry round 3): off | directional | gradient. Only crossing's general
     # geometry takes it (checked again below, once the geometry is known): simple, adami and the axis-aligned box
     # written the old way refuse a case that writes it.

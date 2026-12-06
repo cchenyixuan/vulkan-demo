@@ -104,6 +104,11 @@ class NumericsConstants:
     # case.yaml numerics.volume_constraint: the constraint on the fluid's total volume in a closed container
     # (utils/volume_constraint_v7.py). Off by default; wall_boundary crossing only. Spec const 130.
     volume_constraint: VolumeConstraintSettings = VolumeConstraintSettings()
+    # case.yaml numerics.pressure_term (hs1, claude/hydrostatic_hs1_report.md): the pair form of the pressure force.
+    # switch (default): (P_j + P_i) when P_i > 0 or the particle is near a free surface, (P_j - P_i) otherwise;
+    # difference: (P_j - P_i) for every particle not near a free surface (near_surface keeps the sum). Spec const 166
+    # (force.comp / force_lean.comp); wall_boundary crossing only.
+    pressure_term: str = "switch"
     # case.yaml numerics.grid_boundary_clearance_minimum (particle spacings, default 0.05; report sections 21-22):
     # an axis whose initial particles come closer than this to a voxel boundary gets its grid origin moved
     # (case_loader_v7._place_grid_origin); the loader reads it, nothing on the GPU does.

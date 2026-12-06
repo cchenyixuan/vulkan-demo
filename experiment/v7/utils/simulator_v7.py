@@ -2789,6 +2789,10 @@ class SphSimulatorV7:
                 # stay the ones they were)
                 if self._wall_crossing_velocity_profile():
                     wall_crossing_entries += [(153, 'I', 1)]
+            # hs1: 166 numerics.pressure_term difference (only then: with switch, the default, the entries stay the
+            # ones they were and the shaders' default 0 gives the switched pair form)
+            if getattr(n, "pressure_term", "switch") == "difference":
+                wall_crossing_entries += [(166, 'I', 1)]
         return [
             (0,  'f', p.smoothing_length),
             (1,  'f', p.speed_of_sound),

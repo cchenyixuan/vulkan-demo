@@ -3,6 +3,11 @@
 #include "common.glsl"
 #include "helpers.glsl"
 #include "wall_boundary.glsl"
+// numerics.pressure_term (hs1, claude/hydrostatic_hs1_report.md): 0 switch (the default: the sum form P_j + P_i when
+// P_i > 0, the difference P_j - P_i otherwise), 1 difference (the difference for every particle not near a free
+// surface; near_surface keeps the sum). Set by the host on a crossing slab with pressure_term difference only.
+layout(constant_id = 166) const uint PRESSURE_TERM = 0u;
+const bool PRESSURE_TERM_SUM_WHEN_COMPRESSED = (PRESSURE_TERM == 0u);
 
 // ============================================================================
 // force.comp - δ-plus WCSPH acceleration + particle shifting (stage 5).
@@ -251,10 +256,11 @@ void process_particle(uint self_particle_id) {
                     // Symmetric (P_i + P_j) form when self is compressive (P_i > 0);
                     // anti-symmetric (P_j - P_i) otherwise to suppress tensile
                     // instability in the interior.
-                    float pressure_combined =
-                        (self_pressure > 0.0 || near_surface)
-                            ? (neighbor_pressure + self_pressure)
-                            : (neighbor_pressure - self_pressure);
+                    // numerics.pressure_term (spec const 166): switch (default) takes the sum for P_i > 0, difference only
+                    // near a free surface; a select, no branch on the data
+                    bool pressure_sum_form = (self_pressure > 0.0 && PRESSURE_TERM_SUM_WHEN_COMPRESSED) || near_surface;
+                    float pressure_combined = mix(neighbor_pressure - self_pressure, neighbor_pressure + self_pressure,
+                                                  pressure_sum_form);
                     a_pressure -= neighbor_volume_dynamic * pressure_combined / self_density
                                 * kernel_gradient_corrected;
 
@@ -381,10 +387,11 @@ void process_particle(uint self_particle_id) {
                             one_sided_pressure_gradient,
                             -position_difference_neighbor_to_self - mirror_displacement,
                             self_density * (gravity_body - wall_acceleration), mirror_displacement);
-                        float pressure_combined =
-                            (self_pressure > 0.0 || near_surface)
-                                ? (neighbor_pressure + self_pressure)
-                                : (neighbor_pressure - self_pressure);
+                        // numerics.pressure_term (spec const 166): switch (default) takes the sum for P_i > 0, difference only
+                        // near a free surface; a select, no branch on the data
+                        bool pressure_sum_form = (self_pressure > 0.0 && PRESSURE_TERM_SUM_WHEN_COMPRESSED) || near_surface;
+                        float pressure_combined = mix(neighbor_pressure - self_pressure, neighbor_pressure + self_pressure,
+                                                      pressure_sum_form);
                         a_pressure -= neighbor_volume * pressure_combined / self_density
                                     * kernel_gradient_corrected;
 
