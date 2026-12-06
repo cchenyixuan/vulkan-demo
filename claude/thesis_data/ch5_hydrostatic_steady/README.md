@@ -24,7 +24,7 @@
 
 ## 第二部分（跑到定常）的文件
 
-每一项一个目录（`n250/`、`n500/`、`n1000/`、`d3/`），由 `th552_hydrostatic.py steady-tables` 和 `steady-markdown` 生成。三组：`crossing`（默认）、`adami`（默认，壁粒子存 ρ0）、`adami_eos`（`V7_ADAMI_WALL_DENSITY=eos`，第一部分的 D1，对照）。运行名 `th552_p2_<项>_<组>_rNN`，运行目录 `logs/wall_crossing/hydrostatic/<name>/`（`summary.json`、`series.csv`，本机）。
+每一项一个目录（`n250/`（各组 24 次：第 1–12 次与后补的第 13–24 次，同一冻结检出）、`n500/`（各 3 次）、`n1000/`（各 1 次）、`d3/`（各 3 次）），由 `th552_hydrostatic.py steady-tables` 和 `steady-markdown` 生成。三组：`crossing`（默认）、`adami`（默认，壁粒子存 ρ0）、`adami_eos`（`V7_ADAMI_WALL_DENSITY=eos`，第一部分的 D1，对照）。运行名 `th552_p2_<项>_<组>_rNN`，运行目录 `logs/wall_crossing/hydrostatic/<name>/`（`summary.json`、`series.csv`，本机）。
 
 判据（在线判，`queue --steady`）：从 t = 30 s 起，在每个 10 s 边界之后的第一个采样处看最近三个 10 s 窗口 (10k, 10(k+1)]：均方根速度（全体流体）的窗口平均之最大 / 最小 ≤ 1.10，去电平压力误差均方根（全体流体）≤ 1.05；对最近 30 s 的采样作最小二乘直线，|斜率 × 30 s ÷ 平均| 对均方根速度 ≤ 10 %、对压力误差 ≤ 5 %。满足就停，T_s = 那个边界；上限 t = 200 s，到上限仍不满足标“未定常”，取最后 30 s。`steady-tables` 从采样序列按同一判据离线重算每次运行的 T_s（`steady_time`；在线的值在 `steady_time_online`，只有 250² 的 crossing r01、adami r01 两次不同，见报告 2.0）。统计窗口 = (T_s − 30 s, T_s]。
 
@@ -34,6 +34,7 @@
 | `summary.csv` | 每组一行：运行数、失败数与时刻、定常 / 未定常数、有粒子在盒外 / 有丢失的运行数、提交、机器、开关；`runs.csv` 每个数值列的 `_median`、`_q1`、`_q3`、`_minimum`、`_maximum`（只用没有失败的运行） |
 | `constants.json` | 每组的算例、常数（Δx、h、Δt、采样间隔、c0、γ、ν、δ、体积约束设置、PST、重力、盒面、H_s、H_g、粒子数）与尺度 √(gH_s)、√(gH_g)、ρ0gH_s、ρ0gH_g；组间中位数之比（`median_ratio`，对第一组）；判据的阈值 |
 | `tables.md` | 常数表与汇总表：每个量的中位数（四分位；最小 … 最大）和按两个尺度的无量纲值，组间中位数之比 |
+| `resolution/resolution.md` | 2-D 三个分辨率（250²、500²、1000²）的分辨率表（`steady-resolution`，读 `n250/`、`n500/`、`n1000/` 的 `runs.csv`）：每组每个分辨率的运行 / 失败 / 定常数、T_s、盒内最大速度、均方根速度、去电平压力误差（窗口值的中位数），以及表观阶 log₂(e_粗 / e_细)；只有 crossing 在三个分辨率都有定常值 |
 
 `runs.csv` 的列：`set`、`group`、`run_id`、`name`、`commit`、`machine`、`device_uuid`、`gpu`、`switches`；`failed`、`failed_time`、`end_time`；`steady`、`steady_time`（离线重算）、`steady_time_online`；`wall_clock_seconds`、`steps_per_second`；`window_start`、`window_end`、`window_samples`；`*_window_mean`（统计窗口内各采样的平均）：`speed_maximum`、`speed_maximum_inside`（m/s；盒内 = φ ≥ 0）、`speed_root_mean_square`、`speed_root_mean_square_inside`、`pressure_error_root_mean_square`、`pressure_error_maximum`、`pressure_error_root_mean_square_inside`、`pressure_error_maximum_inside`（Pa，去电平：减去该时刻对精确静水解的最小二乘电平）、`pressure_error_root_mean_square_layer_{0_1,1_2,2_3,3_5,5_inf}`（离最近盒面 [0,1)、[1,2)、[2,3)、[3,5)、≥5 Δx 的流体）、`near_corner_density_deviation`、`near_{corner,bottom,left}_pressure_deviation_level_free`（近角区 / 底壁区 / 左壁区的 p − p_ref − 电平的平均，区的定义同 `leak/`）；`speed_maximum_window_max`、`speed_maximum_inside_window_max`（窗口内的最大）；`final_ratio_speed`、`final_ratio_pressure`、`final_relative_change_speed`、`final_relative_change_pressure`（判据在 T_s（未定常时：最后一个边界）的四个值）；`speed_maximum_max_8_10`、`speed_maximum_inside_max_8_10`、`speed_root_mean_square_mean_8_10`、`pressure_error_root_mean_square_mean_8_10`（同一运行 8–10 s 的值，th551 的定义）；`wall_distance_minimum_over_spacing`（整次运行的 φ_min/Δx）、`ever_outside`、`outside_final`、`fluid_lost`、`first_loss_time`（第二部分没有开每 20 步的出盒检查，`first_outside_time` 为空、`entries_corner`、`entries_other` 为 0；出盒只在采样时刻数）；`fastest_in_lower_corner_fraction`（窗口内各采样中最快的流体粒子在重力指向之角（离两面下壁都在 h 以内）的比例）、`fastest_regions_window`；`diagnostic_pressure_level_final`（末态的压力电平，Pa）、`diagnostic_density_mean_final`、`diagnostic_volume_deviation_final`（Σ m/ρ 对初值的相对偏差）。
 

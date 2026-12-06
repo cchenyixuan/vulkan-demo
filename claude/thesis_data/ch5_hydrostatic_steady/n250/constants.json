@@ -167,20 +167,20 @@
  },
  "median_ratio": {
   "adami/crossing": {
-   "speed_maximum": 75.78048173706378,
-   "speed_maximum_inside": 41.25566614225945,
-   "speed_root_mean_square": 186.2122776899793,
-   "speed_root_mean_square_inside": 186.00420527945232,
-   "pressure_error_root_mean_square": 26.379893246361856,
-   "pressure_error_root_mean_square_inside": 19.829736778094617
+   "speed_maximum": 72.32157980261096,
+   "speed_maximum_inside": 39.24541161560806,
+   "speed_root_mean_square": 182.186138364123,
+   "speed_root_mean_square_inside": 182.0104611687088,
+   "pressure_error_root_mean_square": 26.259070232828464,
+   "pressure_error_root_mean_square_inside": 19.793406726444367
   },
   "adami_eos/crossing": {
-   "speed_maximum": 0.545902450993106,
-   "speed_maximum_inside": 0.545902450993106,
-   "speed_root_mean_square": 0.4373749299148405,
-   "speed_root_mean_square_inside": 0.4373749299148405,
-   "pressure_error_root_mean_square": 0.2852618500862959,
-   "pressure_error_root_mean_square_inside": 0.2852618500862959
+   "speed_maximum": 0.5561254695313729,
+   "speed_maximum_inside": 0.5561254695313729,
+   "speed_root_mean_square": 0.43567566715239403,
+   "speed_root_mean_square_inside": 0.43567566715239403,
+   "pressure_error_root_mean_square": 0.34032645625055086,
+   "pressure_error_root_mean_square_inside": 0.34032645625055086
   }
  },
  "steady_criterion": {
