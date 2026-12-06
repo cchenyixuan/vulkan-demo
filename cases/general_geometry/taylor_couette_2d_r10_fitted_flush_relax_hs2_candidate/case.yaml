@@ -1,0 +1,76 @@
+schema_version: 2
+# hs2 VARIANT of cases/general_geometry/taylor_couette_2d_r10_fitted_flush_relax (2026-12-07, claude/hs2_report.md): numerics.regularization.xi 0.001 -> 1.0e-6, numerics.pressure_term difference; everything else identical.
+
+# ROUND 8 (claude/general_geometry_report.md, 第八轮): taylor_couette_2d_r10_fitted_flush with lattice_fill.fluid_relax on
+# (the flush fluid relaxed by the solver's particle shifting before the run, walls fixed; then rho0 and the case's velocities).
+# ROUND 7 (claude/general_geometry_report.md, 第七轮): taylor_couette_2d_r10_fitted with lattice_fill.fluid_fill flush
+# (the fluid on every lattice point with sigma >= 0, its mass x |Omega| / (N_f dx^d); it starts at rho0 x that factor; the volume constraint's target sum m / rho0 = |Omega|).
+# ROUND 6 (claude/general_geometry_report.md, 第六轮): taylor_couette_2d_r10 with lattice_fill.wall_layout fitted
+# (the walls in layers (k + 1/2) dx behind every surface; the fluid from the lattice as before).
+# GENERAL GEOMETRY (claude/general_geometry_report.md 4.5): 2-D Taylor-Couette flow, R1 = 0.5,
+# R2 = 1, the inner cylinder at Omega1 = 2 (Omega1 R1 = 1), the outer at rest,
+# Re = Omega1 R1 (R2 - R1) / nu = 20, R1 / h = 10 (h = 0.05 = 5 dx, dx = 0.01), c0 = 20
+# (Mach 0.05), volume constraint on. Analytic: v_theta = Omega1 R1^2 / (R2^2 - R1^2) (R2^2 / r - r), dp/dr = rho v_theta^2 / r.
+
+time:
+  total: null
+  max_steps: null
+  output_cadence: null
+
+physics:
+  dimension: 2
+  h: 0.050000
+  particle_radius: 0.005000
+  lattice: grid
+  calibrate_volume: true
+  speed_of_sound: 20
+  power: 7
+  cfl: 0.15
+  gravity: [0.0, 0.0, 0.0]
+
+numerics:
+  use_density_diffusion: true
+  delta_coefficient: 0.1
+  use_kcg_correction: true
+  regularization:
+    xi: 1.0e-6
+    det_threshold: 1.0e-4
+    frobenius_max: 10.0
+  epsilon_squared_factor: 0.0025
+  use_pst: true
+  pst_main: 0.1
+  pst_anti: 0.0005
+  defrag_enabled: true
+  defrag_cadence: 500
+  wall_boundary: crossing
+  pressure_term: difference      # hs2: the difference form for every particle not near a free surface
+  volume_constraint:
+    enabled: true
+  wall_crossing:
+    geometry:
+      primitives:
+        - {type: circle, name: inner, centre: [0.0, 0.0], radius: 0.5, fluid: outside, body: 1}
+        - {type: circle, name: outer, centre: [0.0, 0.0], radius: 1, fluid: inside}
+      bodies:
+        - {name: fixed, velocity: [0.0, 0.0]}
+        - {name: inner cylinder, velocity: [0.0, 0.0], angular_velocity: [0.0, 0.0, 2], centre: [0.0, 0.0]}
+      lattice_fill:
+        fluid_material: couette_fluid
+        wall_material: couette_wall
+        origin: [0.0050000000000000001, 0.0050000000000000001]
+        rotation_degrees: 0.0
+        extent: {lower: [-1.0700000000000001, -1.0700000000000001], upper: [1.0700000000000001, 1.0700000000000001]}
+        wall_layout: fitted
+        fluid_fill: flush
+        fluid_relax: on
+
+capacities:
+  pool_size: auto
+  max_per_voxel: 96
+  max_incoming: 16
+  workgroup: 128
+
+material_library: ../taylor_couette_2d_r10/materials.yaml
+
+geometry:
+  particles: []
