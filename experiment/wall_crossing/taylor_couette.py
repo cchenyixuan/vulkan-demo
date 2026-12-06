@@ -104,6 +104,7 @@ def run(arguments) -> int:
     # its finished windows)
     window_keys = ("velocity", "pressure", "count", "exact_velocity", "exact_pressure", "radius", "inverse_radius")
     windows = []
+    latest = {}
 
     def write_windows(finished: int) -> None:
         if finished <= 0:
@@ -164,6 +165,7 @@ def run(arguments) -> int:
                     window[key] += np.bincount(index, weights=weights, minlength=bins)
                 window["samples"] += 1
             history.append(row)
+            latest["state"] = state
             if state["alive"] != expected or not np.isfinite(speed).all():
                 raise RuntimeError(f"step {step}: alive {state['alive']} of {expected}, finite "
                                    f"{bool(np.isfinite(speed).all())}")
@@ -236,6 +238,13 @@ def run(arguments) -> int:
                "overflow_max": max(row["overflow"] for row in history),
                "far_migration_max": max(row["far_migration"] for row in history),
                "alive_constant": all(row["alive"] == expected for row in history)}
+    if arguments.save_final and "state" in latest:
+        # hs2 (claude/hs2_report.md): the last sample's fluid state for the arrangement measures (float64 of the float32
+        # values; the density with the storage offset added in float64)
+        final_state = latest["state"]
+        np.savez(out / "final.npz", positions=final_state["positions"], velocities=final_state["velocities"],
+                 densities=final_state["densities"], pressures=final_state["pressures"], masses=final_state["masses"],
+                 time=total_steps * timestep)
     np.savez(out / "profile.npz", centres=centres, velocity=velocity, pressure=pressure, pressure_shifted=pressure_shifted,
              radial=sums["radial"] / count, count=sums["count"], exact_velocity=exact_velocity,
              exact_pressure=exact_pressure, exact_velocity_particles=exact_velocity_particles,
@@ -393,6 +402,8 @@ def main() -> int:
     run_parser.add_argument("--windows", type=float, default=0.0,
                             help="also the bin sums of every window of this length over the whole run (windows.npz)")
     run_parser.add_argument("--name", default=None)
+    run_parser.add_argument("--save-final", action="store_true",
+                            help="hs2: also write the last sample's fluid state to <out>/final.npz")
     run_parser.add_argument("--case", default=None, help="another case file (a variant of the ratio's case)")
     commands.add_parser("table")
     arguments = parser.parse_args()
