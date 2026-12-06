@@ -203,6 +203,31 @@ def pairs(arguments) -> int:
     return 0
 
 
+def pairs_table(arguments) -> int:
+    """The c0 table of the report from pairs records: per pair, the fraction of fluid particles whose stored density
+    is bitwise unchanged (all / >= 5 dx from a wall / nearer), the |delta| histogram in ULP and its quantiles, the rms
+    of the per-step change as a rate, and the rate of half a ULP of rho0 (the dead zone of the default storage)."""
+    lines = ["| 记录 | run id | 开关 | 步对 | t (s) | 流体粒子 | 逐位不变：全体 / 内部 (≥5Δx) / 近壁 | "
+             "\\|Δ\\| (ULP) 0 / 1 / 2 / 3–4 / 5–8 / 9–16 / 17–64 / ≥65 | 中位数 / 90 % / 99 % (ULP) | "
+             "变化率均方根 (kg/m³/s) | 半个 ULP / Δt (kg/m³/s) |", "|---|---|---|---|---|---|---|---|---|---|---|"]
+    for name in arguments.name:
+        summary = json.loads((LOG_ROOT / "th553_pairs" / name / "summary.json").read_text(encoding="utf-8"))
+        switches = ", ".join(f"{key}={value}" for key, value in summary["switches"].items()) or "默认"
+        for pair in summary["pairs"]:
+            whole, interior, near = pair["all"], pair["interior"], pair["near_wall"]
+            histogram = " / ".join(str(value) for value in whole["ulp_histogram"].values())
+            quantiles = " / ".join(f"{value:g}" for value in whole["ulp_quantiles"].values())
+            lines.append(f"| {name} | {summary['run_id']} | {switches} | {pair['step']}/{pair['step'] + 1} | "
+                         f"{pair['time']:.4f} | {pair['fluid_in_both']} | {whole['unchanged_fraction']:.4f} / "
+                         f"{interior['unchanged_fraction']:.4f} / {near['unchanged_fraction']:.4f} | {histogram} | "
+                         f"{quantiles} | {whole['rate_rms']:.3g} | {pair['half_ulp_rate_of_rho0']:.3g} |")
+    text = "\n".join(lines) + "\n"
+    print(text)
+    if arguments.out:
+        pathlib.Path(arguments.out).write_text(text, encoding="utf-8", newline="\n")
+    return 0
+
+
 def rates_compare(arguments) -> int:
     """The density rate (rho_{n+1} - rho_n) / dt of the first common pair of two pairs records, by wall distance."""
     first_dir, second_dir = LOG_ROOT / "th553_pairs" / arguments.first, LOG_ROOT / "th553_pairs" / arguments.second
@@ -373,6 +398,9 @@ def main() -> int:
     command.add_argument("--steps", type=int, nargs="*", default=None)
     command.add_argument("--at-defrag", action="store_true",
                          help="one pair (N - 1, N) at the defrag step N nearest the one --times entry, no per-step drain")
+    command = commands.add_parser("pairs-table")
+    command.add_argument("--name", nargs="+", required=True)
+    command.add_argument("--out", default=None)
     command = commands.add_parser("rates-compare")
     command.add_argument("--first", required=True)
     command.add_argument("--second", required=True)
@@ -382,7 +410,8 @@ def main() -> int:
     command.add_argument("--window", action="append", required=True)
     command.add_argument("--out", required=True)
     arguments = parser.parse_args()
-    return {"pairs": pairs, "rates-compare": rates_compare, "windows": windows}[arguments.command](arguments)
+    return {"pairs": pairs, "pairs-table": pairs_table, "rates-compare": rates_compare,
+            "windows": windows}[arguments.command](arguments)
 
 
 if __name__ == "__main__":
