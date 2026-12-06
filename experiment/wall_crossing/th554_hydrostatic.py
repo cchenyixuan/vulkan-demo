@@ -10,8 +10,9 @@ th552_hydrostatic.run_slab (the production K = 1 chain with the orchestrator's d
     # several runs one after the other on one card (an entry with a summary.json is skipped)
     .venv/Scripts/python.exe -m experiment.wall_crossing.th554_hydrostatic queue --device 0 --uuid ... --entry NAME=CASE ...
     # the thesis data: runs.csv, summary.md, constants.json, series/, final/ (the median run of each group), check.png
+    # (with two --group the second's medians are also given as a ratio to the first's)
     .venv/Scripts/python.exe -m experiment.wall_crossing.th554_hydrostatic tables --group crossing=GLOB \
-        --group adami=GLOB --extra crossing_500=GLOB --out DIR
+        --extra crossing_500=GLOB --out DIR
 
 Per sample (every --sample-time, rounded to the defrag cadence), over the alive fluid particles; "inside" = phi >= 0
 (phi = the distance to the nearest box face, negative outside):
@@ -596,7 +597,7 @@ def tables(arguments) -> int:
         axis.set_title(title)
         axis.axvspan(90, 100, color="#888888", alpha=0.15)
         axis.legend()
-    for axis, label in zip(axes[1], [group[0] for group in main_groups[:2]]):
+    for axis, label in zip(axes[1], [group[0] for group in groups][:2]):
         archive = np.load(out / "final" / f"{label}_{medians[label][0].name}.npz")
         speed = archive["window_mean_speed"]
         positive = np.where(np.isfinite(speed) & (speed > 0), speed, np.nan)
