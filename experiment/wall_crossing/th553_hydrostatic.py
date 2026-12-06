@@ -296,6 +296,51 @@ def rates_compare(arguments) -> int:
     return 0
 
 
+def reference_check(arguments) -> int:
+    """The level-free pressure error of a run's final state (final.npz) against two references: the series' (the
+    exact Tait state of volume sum m / rho0) and the exact Tait state of the final state's own volume sum m / rho.
+    With the volume constraint off the fluid's volume drifts, and two Tait states whose volumes differ by theta differ
+    by more than a level: theta = 6.4e-4 (3-D) leaves 1.85 Pa rms after the level is taken off."""
+    from experiment.wall_crossing.th551_hydrostatic import LAYER_EDGES, LAYER_NAMES, tait_reference
+    lines = ["| 运行 | run id | 末态 t (s) | θ = Σm/ρ ÷ Σm/ρ0 − 1 | 电平 (Pa) | 去电平压力误差均方根：对 Σm/ρ0 的参考（序列的定义） / "
+             "对自身体积的参考 (Pa) | 离壁 [0,1)Δx：两种参考 (Pa) | ≥5Δx：两种参考 (Pa) | 两个参考之差本身的去电平均方根 (Pa) |",
+             "|---|---|---|---|---|---|---|---|---|"]
+    for name in arguments.name:
+        directory = LOG_ROOT / "hydrostatic" / name
+        summary = json.loads((directory / "summary.json").read_text(encoding="utf-8"))
+        final = np.load(directory / "final.npz")
+        unit = np.asarray(summary["gravity_unit"], dtype=np.float64)
+        gravity = float(np.linalg.norm(summary["gravity"]))
+        coordinate = final["positions"].astype(np.float64) @ unit
+        density = final["densities"].astype(np.float64)
+        pressure = final["pressures"].astype(np.float64)
+        masses = np.ones(coordinate.size)        # equal masses: the reference depends on mass ratios only
+        rest = summary["rest_density"]
+        volume_rest = masses.sum() / rest
+        theta = float((masses / density).sum() / volume_rest - 1.0)
+        layer = final["wall_distance"].astype(np.float64) / summary["spacing"]
+        values = []
+        for volume in (volume_rest, volume_rest * (1.0 + theta)):
+            reference, _, _ = tait_reference(coordinate, masses, rest, gravity, summary["speed_of_sound"],
+                                             summary["power"], volume)
+            error = pressure - reference
+            level = float(error.mean())
+            free = error - level
+            values.append((level, float(np.sqrt((free ** 2).mean())),
+                           float(np.sqrt((free[layer < 1.0] ** 2).mean())),
+                           float(np.sqrt((free[layer >= 5.0] ** 2).mean())), reference))
+        difference = values[1][4] - values[0][4]
+        difference -= difference.mean()
+        lines.append(f"| {name} | {summary['run_id']} | {summary['time']:.2f} | {theta:+.2e} | {values[0][0]:+.0f} | "
+                     f"{values[0][1]:.3g} / {values[1][1]:.3g} | {values[0][2]:.3g} / {values[1][2]:.3g} | "
+                     f"{values[0][3]:.3g} / {values[1][3]:.3g} | {np.sqrt((difference ** 2).mean()):.3g} |")
+    text = "\n".join(lines) + "\n"
+    print(text)
+    if arguments.out:
+        pathlib.Path(arguments.out).write_text(text, encoding="utf-8", newline="\n")
+    return 0
+
+
 # ------------------------------------------------------------------------------------------------ windows
 WINDOW_QUANTITIES = (
     ("level", "diagnostic_pressure_level", "电平 (Pa)"),
@@ -433,13 +478,16 @@ def main() -> int:
     command.add_argument("--initial-density", type=float, default=None,
                          help="also the first step 0 -> 1 from this uniform initial density (records with step 1)")
     command.add_argument("--out", default=None)
+    command = commands.add_parser("reference-check")
+    command.add_argument("--name", nargs="+", required=True)
+    command.add_argument("--out", default=None)
     command = commands.add_parser("windows")
     command.add_argument("--group", action="append", required=True)
     command.add_argument("--window", action="append", required=True)
     command.add_argument("--out", required=True)
     arguments = parser.parse_args()
     return {"pairs": pairs, "pairs-table": pairs_table, "rates-compare": rates_compare,
-            "windows": windows}[arguments.command](arguments)
+            "reference-check": reference_check, "windows": windows}[arguments.command](arguments)
 
 
 if __name__ == "__main__":
