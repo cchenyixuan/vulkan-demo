@@ -263,6 +263,32 @@ def rates_compare(arguments) -> int:
             lines.append(f"| [{low}, {high}) | {mask.sum()} | {np.sqrt((rates[0][index_a][mask] ** 2).mean()):.4f} | "
                          f"{np.sqrt((rates[1][index_b][mask] ** 2).mean()):.4f} | {d.mean():+.4f} | "
                          f"{np.sqrt((d ** 2).mean()):.4f} | {d.std() / np.sqrt(d.size):.4f} |")
+    if arguments.initial_density is not None:
+        # the first step from the common initial state (every fluid particle at --initial-density): is the default
+        # record's stored value float32(rho_init + the delta record's increment) for every particle?
+        rho_init = float(arguments.initial_density)
+        default, delta = (0, 1) if summaries[0]["stored_density_offset"] == 0.0 else (1, 0)
+        ids_default, ids_delta = data[default]["ids_1"], data[delta]["ids_1"]
+        common, index_default, index_delta = np.intersect1d(ids_default, ids_delta, return_indices=True)
+        stored_default = data[default]["stored_1"][index_default]
+        increment = (data[delta]["stored_1"][index_delta].astype(np.float64)
+                     + summaries[delta]["stored_density_offset"] - rho_init)
+        predicted = (np.float32(rho_init) + increment.astype(np.float32)).astype(np.float32)
+        dt = summaries[default]["timestep"]
+        difference = ((stored_default.astype(np.float64) - rho_init) - increment) / dt
+        distance = data[default]["wall_distance_1"][index_default] / summaries[default]["spacing"]
+        lines.append("")
+        lines.append(f"step 0 -> 1 from rho = {rho_init:g} for every fluid particle: default stored against "
+                     f"float32({rho_init:g} + the delta record's increment); rate difference (default - delta) in "
+                     f"kg/m^3/s, rounding quantum {float(np.spacing(np.float32(rho_init))) / dt:.3f}")
+        lines.append("| wall distance / dx | particles | equal bit for bit | mean difference | rms difference |")
+        lines.append("|---|---|---|---|---|")
+        for low, high in ((0, 1), (1, 2), (2, 3), (3, 5), (5, np.inf)):
+            mask = (distance >= low) & (distance < high)
+            if mask.any():
+                lines.append(f"| [{low}, {high}) | {mask.sum()} | "
+                             f"{np.mean(predicted[mask].view(np.int32) == stored_default[mask].view(np.int32)):.4f} | "
+                             f"{difference[mask].mean():+.4f} | {np.sqrt((difference[mask] ** 2).mean()):.4f} |")
     text = "\n".join(lines) + "\n"
     print(text)
     if arguments.out:
@@ -404,6 +430,8 @@ def main() -> int:
     command = commands.add_parser("rates-compare")
     command.add_argument("--first", required=True)
     command.add_argument("--second", required=True)
+    command.add_argument("--initial-density", type=float, default=None,
+                         help="also the first step 0 -> 1 from this uniform initial density (records with step 1)")
     command.add_argument("--out", default=None)
     command = commands.add_parser("windows")
     command.add_argument("--group", action="append", required=True)
