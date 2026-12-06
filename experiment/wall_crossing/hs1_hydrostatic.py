@@ -152,6 +152,13 @@ def measure_run(name: str, info: dict, window: tuple | None) -> dict:
            "positive_fraction": float(positive.mean()), "pressure_mean": float(p.mean()),
            "wall_distance_minimum_over_spacing": summary.get("wall_distance_minimum_over_spacing"),
            "ever_outside": summary.get("ever_outside"), "fluid_lost": summary.get("fluid_lost")}
+    if out["wall_distance_minimum_over_spacing"] is None:
+        # th552 / th553's summaries: the series' smallest phi / dx and the list of ids seen outside
+        with open(directory / "series.csv", newline="", encoding="utf-8") as handle:
+            column = [float(row["wall_distance_minimum_over_spacing"]) for row in csv.DictReader(handle)]
+        out["wall_distance_minimum_over_spacing"] = float(min(column))
+    if out["ever_outside"] is None:
+        out["ever_outside"] = len(summary.get("ever_outside_ids", []))
     # the window: th554's runs carry the own-volume window values; th552 / th553's series the initial-volume ones
     if "pressure_error_root_mean_square_window_mean" in summary:
         out["e_rms_window"] = summary["pressure_error_root_mean_square_window_mean"]
@@ -407,6 +414,23 @@ def hexagon(arguments) -> int:
     return 0
 
 
+def window(arguments) -> int:
+    """4.3: the window mean of e's rms (series.csv's pressure_error_root_mean_square: th554's own-volume definition for
+    th554-style runs) over the given windows, per run."""
+    spans = [tuple(float(value) for value in item.split("-")) for item in arguments.window]
+    lines = ["| 运行 | " + " | ".join(f"e 均方根 {low:g}–{high:g} s (Pa)" for low, high in spans) + " |",
+             "|---|" + "---|" * len(spans)]
+    for name in arguments.run:
+        directory = LOG_ROOT / "hydrostatic" / name
+        values = [series_window(directory, low, high, "pressure_error_root_mean_square") for low, high in spans]
+        lines.append(f"| {name} | " + " | ".join(f"{value:.3g}" for value in values) + " |")
+    text = "\n".join(lines) + "\n"
+    print(text)
+    if arguments.out:
+        pathlib.Path(arguments.out).write_text(text, encoding="utf-8", newline="\n")
+    return 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -432,9 +456,13 @@ def main() -> int:
     command = commands.add_parser("hexagon")
     command.add_argument("--run", nargs="+", required=True, help="KEY=NAME, KEY uniform | relative")
     command.add_argument("--out", required=True)
+    command = commands.add_parser("window")
+    command.add_argument("--run", nargs="+", required=True)
+    command.add_argument("--window", action="append", required=True)
+    command.add_argument("--out", default=None)
     arguments = parser.parse_args()
-    return {"measure": measure, "table": table, "b-rest": b_rest, "block": block, "hexagon": hexagon}[
-        arguments.command](arguments)
+    return {"measure": measure, "table": table, "b-rest": b_rest, "block": block, "hexagon": hexagon,
+            "window": window}[arguments.command](arguments)
 
 
 if __name__ == "__main__":
