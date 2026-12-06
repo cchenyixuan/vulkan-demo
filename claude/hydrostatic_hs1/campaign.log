@@ -1,0 +1,35 @@
+2026-12-07 00:14:51 card 1: queue start (tree 8c96c1df): hs1_n250_xi6_switch_r01=cases/wall_crossing/hydrostatic_2d_n250_g30_crossing_off_hs1_xi6/case.yaml@100@90
+2026-12-07 00:17:58 card 0: queue start (tree 8c96c1df): hs1_n250_xi3_difference_r01=cases/wall_crossing/hydrostatic_2d_n250_g30_crossing_off_hs1_difference/case.yaml@100@90
+2026-12-07 00:17:58 card 0: queue start (tree 8c96c1df): hs1_n250_candidate_r01=cases/wall_crossing/hydrostatic_2d_n250_g30_crossing_off_hs1_candidate/case.yaml@100@90
+2026-12-07 00:17:58 card 0: queue start (tree 8c96c1df): hs1_n250_constraint_candidate_r01=cases/wall_crossing/hydrostatic_2d_n250_g30_crossing_hs1_candidate/case.yaml@100@90
+2026-12-07 00:17:58 card 1: queue start (tree 8c96c1df): hs1_d3_off_candidate_r01=cases/wall_crossing/hydrostatic_3d_n48_gtilt_crossing_off_hs1_candidate/case.yaml@60@50
+2026-12-07 00:17:58 card 1: queue start (tree 8c96c1df): hs1_d3_constraint_candidate_r01=cases/wall_crossing/hydrostatic_3d_n48_gtilt_crossing_hs1_candidate/case.yaml@60@50
+2026-12-07 00:20:18 remote: deployed 6ca7e49b to C:/vulkan-demo-wall-crossing/hs1 (SPIR-V 164/164 identical); started hs1_n500_candidate_r01 (t = 100) and hs1_block3d_candidate (t = 2)
+2026-12-07 00:21:38 card 1: hs1_hexagon_relative_candidate start (tree 6ca7e49b)
+2026-12-07 00:27:08 card 1: hs1_hexagon_relative_candidate done (exit 0)
+2026-12-07 00:27:08 card 1: hs1_hexagon_uniform_candidate start (tree 6ca7e49b)
+2026-12-07 00:32:44 card 1: hs1_hexagon_uniform_candidate done (exit 0)
+2026-12-07 01:00:33 card 1: hs1_n250_xi6_switch_r01 done (exit 0; "failed": null)
+2026-12-07 01:00:33 card 1: queue end
+2026-12-07 01:01:14 card 0: hs1_n250_candidate_r01 done (exit 0; "failed": null)
+2026-12-07 01:01:14 card 0: queue end
+2026-12-07 01:01:26 card 0: hs1_n250_constraint_candidate_r01 done (exit 0; "failed": null)
+2026-12-07 01:01:26 card 0: queue end
+2026-12-07 01:01:27 card 0: hs1_n250_xi3_difference_r01 done (exit 0; "failed": null)
+2026-12-07 01:01:27 card 0: queue end
+2026-12-07 01:02:54 card 0: queue start (tree 6ca7e49b): hs1_n250_candidate_r02=cases/wall_crossing/hydrostatic_2d_n250_g30_crossing_off_hs1_candidate/case.yaml@100@90
+2026-12-07 01:02:54 card 0: queue start (tree 6ca7e49b): hs1_n250_candidate_r03=cases/wall_crossing/hydrostatic_2d_n250_g30_crossing_off_hs1_candidate/case.yaml@100@90
+2026-12-07 01:04:41 card 1: hs1_d3_off_candidate_r01 done (exit 0; "failed": null)
+2026-12-07 01:04:41 card 1: queue end
+2026-12-07 01:04:56 card 1: hs1_d3_constraint_candidate_r01 done (exit 0; "failed": null)
+2026-12-07 01:04:56 card 1: queue end
+2026-12-07 01:05:57 decision: 1000^2 candidate started before the 500^2 result (250^2 candidate 0.354 vs 3.37 Pa); it is stopped if the 500^2 candidate is not clearly better
+2026-12-07 01:05:57 card 1: queue start (tree 6ca7e49b): hs1_n1000_candidate_r01=cases/wall_crossing/hydrostatic_2d_n1000_g30_crossing_off_hs1_candidate/case.yaml@20@10
+2026-12-07 01:27:57 remote: hs1_n500_candidate_r01 done (t = 100, 3476 s), pulled
+2026-12-07 01:32:05 card 0: hs1_n250_candidate_r03 done (exit 0; "failed": null)
+2026-12-07 01:32:05 card 0: queue end
+2026-12-07 01:32:26 card 0: hs1_n250_candidate_r02 done (exit 0; "failed": null)
+2026-12-07 01:32:26 card 0: queue end
+2026-12-07 02:19:16 card 1: hs1_n1000_candidate_r01 done (exit 0; "failed": null)
+2026-12-07 02:19:16 card 1: queue end
+2026-12-07 02:20:32 hs1 runs done; tables in claude/hydrostatic_hs1

@@ -1,0 +1,21 @@
+hs1 check 2: one evaluation (frozen_evaluate.py --sort-voxel-lists) of the 250^2 box state at t = 4.98 s (box_run hs1_check2_state_n250b, constraint off), switch against difference
+state: 63001 fluid rows; P > 0: 28650 (0.455); P <= 0: 34351
+
+[the step pipelines (--split: interior + near-wall)]
+  reproducibility: switch twice -> bitwise identical rows 1.000000
+  near_surface (kernel sum < 0.75): 0 rows; kernel sum min 0.9974
+  near-wall (phi < h)          P <= 0 rows   2547: bitwise identical 1.0000; |a_diff - a_switch| / g max 0.00e+00, median 0.00e+00, rms 0.00e+00
+  near-wall (phi < h)          P > 0  rows   2284: bitwise identical 0.0000; |a_diff - a_switch| / g max 5.36e-01, median 1.61e-02, rms 5.89e-02
+  between (h <= phi < 2.1 h)   P <= 0 rows   2772: bitwise identical 1.0000; |a_diff - a_switch| / g max 0.00e+00, median 0.00e+00, rms 0.00e+00
+  between (h <= phi < 2.1 h)   P > 0  rows   2544: bitwise identical 0.0000; |a_diff - a_switch| / g max 4.67e-01, median 7.54e-03, rms 5.13e-02
+  interior (phi >= 2.1 h)      P <= 0 rows  29032: bitwise identical 1.0000; |a_diff - a_switch| / g max 0.00e+00, median 0.00e+00, rms 0.00e+00
+  interior (phi >= 2.1 h)      P > 0  rows  23822: bitwise identical 0.0000; |a_diff - a_switch| / g max 3.55e-01, median 1.40e-03, rms 2.23e-02
+
+[the one-pipeline build (force_all)]
+  near_surface (kernel sum < 0.75): 0 rows; kernel sum min 0.9974
+  near-wall (phi < h)          P <= 0 rows   2547: bitwise identical 1.0000; |a_diff - a_switch| / g max 0.00e+00, median 0.00e+00, rms 0.00e+00
+  near-wall (phi < h)          P > 0  rows   2284: bitwise identical 0.0000; |a_diff - a_switch| / g max 5.36e-01, median 1.61e-02, rms 5.89e-02
+  between (h <= phi < 2.1 h)   P <= 0 rows   2772: bitwise identical 1.0000; |a_diff - a_switch| / g max 0.00e+00, median 0.00e+00, rms 0.00e+00
+  between (h <= phi < 2.1 h)   P > 0  rows   2544: bitwise identical 0.0000; |a_diff - a_switch| / g max 4.67e-01, median 7.54e-03, rms 5.13e-02
+  interior (phi >= 2.1 h)      P <= 0 rows  29032: bitwise identical 1.0000; |a_diff - a_switch| / g max 0.00e+00, median 0.00e+00, rms 0.00e+00
+  interior (phi >= 2.1 h)      P > 0  rows  23822: bitwise identical 0.0000; |a_diff - a_switch| / g max 3.55e-01, median 1.40e-03, rms 2.23e-02
