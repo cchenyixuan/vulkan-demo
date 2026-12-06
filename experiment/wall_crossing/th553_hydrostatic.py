@@ -104,10 +104,9 @@ def pairs(arguments) -> int:
     box = box_setup(case)
     timestep, cadence = box["timestep"], box["cadence"]
     lower, upper, dimension, spacing = box["lower"], box["upper"], box["dimension"], box["spacing"]
-    if arguments.steps:
-        first_steps = sorted(int(step) for step in arguments.steps)
-    else:
-        first_steps = sorted(max(1, int(round(value / timestep))) for value in arguments.times)
+    # the first steps of the pairs: --steps as given and every --times entry rounded to a step (both may be given)
+    first_steps = sorted({int(step) for step in (arguments.steps or [])}
+                         | {max(1, int(round(value / timestep))) for value in (arguments.times or [])})
     wanted = set(first_steps) | {step + 1 for step in first_steps}
     last = max(wanted)
     total_steps = int(np.ceil((last + 1) / cadence)) * cadence
@@ -355,7 +354,7 @@ def main() -> int:
     command.add_argument("--name", required=True)
     command.add_argument("--device", type=int, default=1)
     command.add_argument("--uuid", default=None)
-    command.add_argument("--times", type=float, nargs="*", default=[5.0])
+    command.add_argument("--times", type=float, nargs="*", default=None)
     command.add_argument("--steps", type=int, nargs="*", default=None)
     command = commands.add_parser("rates-compare")
     command.add_argument("--first", required=True)
