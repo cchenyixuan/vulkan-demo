@@ -1,0 +1,25 @@
+first : C:/Users/cchen/PycharmProjects/vulkan-demo-wall-crossing/logs/wall_crossing/th553_canonical/crossing_new_1.npz
+        repo=C:\Users\cchen\PycharmProjects\vulkan-demo-wall-crossing-th553runb head=eb55b54a dirty_v6=False K=1 wall=crossing steps=200 canonical=True alive=63001/63001 crossings={'migration_install_count': [0], 'peak_migration_count': [0], 'peak_departed_count': [0]}
+        simulator C:\Users\cchen\PycharmProjects\vulkan-demo-wall-crossing-th553runb\experiment\v7\utils\simulator_v7.py; code {'experiment/v7/utils': 'aacff90afd583ec2', 'spv': '5f447d750ab107f8', 'cavity_runner': 'fccd60f1cf6bf192', 'harness': 'f8f51e8f65920706'}; initial 1f616364ffb6f678; materials d71a4c6eeea47c5e
+        v7 switches {'V7_DENSITY_COPY_COMPUTE': 1, 'V7_GHOST_SEND_LANES': 32, 'V7_DEEP_WALL_SKIP': 'auto', 'V7_DEEP_WALL_CHECK': 0, 'V7_FUSED_CORRECTION_DENSITY': 1, 'V7_BAND_OVERLAP': 0, 'V7_DEST_GUARD': 'relay', 'V7_DEST_GUARD_PRECHECK': 'counter'}
+        fused correction + density per slab [[True, 'one neighbour traversal for correction + density, band 2']]
+        band overlap per slab [[False, 'V7_BAND_OVERLAP=0']]
+        band overlap chain verdict {'verdict': False, 'reason': 'V7_BAND_OVERLAP=0', 'every_slab_alike': True}
+second: C:/Users/cchen/PycharmProjects/vulkan-demo-wall-crossing/logs/wall_crossing/th553_canonical/crossing_new_2.npz
+        repo=C:\Users\cchen\PycharmProjects\vulkan-demo-wall-crossing-th553runb head=eb55b54a dirty_v6=False K=1 wall=crossing steps=200 canonical=True alive=63001/63001 crossings={'migration_install_count': [0], 'peak_migration_count': [0], 'peak_departed_count': [0]}
+        simulator C:\Users\cchen\PycharmProjects\vulkan-demo-wall-crossing-th553runb\experiment\v7\utils\simulator_v7.py; code {'experiment/v7/utils': 'aacff90afd583ec2', 'spv': '5f447d750ab107f8', 'cavity_runner': 'fccd60f1cf6bf192', 'harness': 'f8f51e8f65920706'}; initial 1f616364ffb6f678; materials d71a4c6eeea47c5e
+        v7 switches {'V7_DENSITY_COPY_COMPUTE': 1, 'V7_GHOST_SEND_LANES': 32, 'V7_DEEP_WALL_SKIP': 'auto', 'V7_DEEP_WALL_CHECK': 0, 'V7_FUSED_CORRECTION_DENSITY': 1, 'V7_BAND_OVERLAP': 0, 'V7_DEST_GUARD': 'relay', 'V7_DEST_GUARD_PRECHECK': 'counter'}
+        fused correction + density per slab [[True, 'one neighbour traversal for correction + density, band 2']]
+        band overlap per slab [[False, 'V7_BAND_OVERLAP=0']]
+        band overlap chain verdict {'verdict': False, 'reason': 'V7_BAND_OVERLAP=0', 'every_slab_alike': True}
+  acceleration                   identical 63001 / 63001   max |diff| 0.000e+00
+  correction_inverse             identical 63001 / 63001   max |diff| 0.000e+00
+  density_gradient_kernel_sum    identical 63001 / 63001   max |diff| 0.000e+00
+  density_pressure               identical 63001 / 63001   max |diff| 0.000e+00
+  density_pressure_scratch       identical 63001 / 63001   max |diff| 0.000e+00
+  extension_fields               identical 63001 / 63001   max |diff| 0.000e+00
+  material                       identical 63001 / 63001   max |diff| 0.000e+00
+  position_voxel_id              identical 63001 / 63001   max |diff| 0.000e+00
+  shift                          identical 63001 / 63001   max |diff| 0.000e+00
+  velocity_mass                  identical 63001 / 63001   max |diff| 0.000e+00
+BIT-IDENTICAL (10 fields)

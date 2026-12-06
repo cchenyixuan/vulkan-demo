@@ -1,0 +1,31 @@
+2026-12-06 16:43:54 card 0: chain start (tree /c/Users/cchen/PycharmProjects/vulkan-demo-wall-crossing-th553run at 583736cf): th553_a_d3_crossing_off_r01=cases/wall_crossing/hydrostatic_3d_n48_gtilt_crossing_constraint_off/case.yaml@60 th553_a_d3_crossing_off_r02=cases/wall_crossing/hydrostatic_3d_n48_gtilt_crossing_constraint_off/case.yaml@60 th553_c1_d3_crossing_delta_r01=cases/wall_crossing/hydrostatic_3d_n48_gtilt_crossing/case.yaml@60@V7_DELTA_DENSITY=1 th553_a_n250_crossing_off_r01=cases/wall_crossing/hydrostatic_2d_n250_g30_crossing_constraint_off/case.yaml@100
+2026-12-06 16:43:54 card 1: chain start (tree /c/Users/cchen/PycharmProjects/vulkan-demo-wall-crossing-th553run at 583736cf): th553_c1_check_n250_crossing_delta=cases/wall_crossing/hydrostatic_2d_n250_g30_crossing/case.yaml@2@V7_DELTA_DENSITY=1
+2026-12-06 16:44:19 card 1: th553_c1_check_n250_crossing_delta done ("failed": null)
+2026-12-06 16:44:19 card 1: chain end
+2026-12-06 16:47:37 card 1: chain start (tree /c/Users/cchen/PycharmProjects/vulkan-demo-wall-crossing-th553run at 583736cf): th553_c1_n1000_crossing_delta_r01=cases/wall_crossing/hydrostatic_2d_n1000_g30_crossing/case.yaml@20@V7_DELTA_DENSITY=1 th553_c1_n500_crossing_delta_r01=cases/wall_crossing/hydrostatic_2d_n500_g30_crossing/case.yaml@40@V7_DELTA_DENSITY=1 th553_c1_n250_crossing_delta_r01=cases/wall_crossing/hydrostatic_2d_n250_g30_crossing/case.yaml@40@V7_DELTA_DENSITY=1 th553_a_n500_crossing_off_r01=cases/wall_crossing/hydrostatic_2d_n500_g30_crossing_constraint_off/case.yaml@60
+2026-12-06 16:55:46 card 0: chain start (tree /c/Users/cchen/PycharmProjects/vulkan-demo-wall-crossing-th553runb at eb55b54a): th553_b_d3_adami_eos_vc_r01=cases/wall_crossing/hydrostatic_3d_n48_gtilt_adami_constraint/case.yaml@60@V7_ADAMI_WALL_DENSITY=eos,V7_ADAMI_VOLUME_CONSTRAINT=1 th553_b_d3_adami_eos_vc_r02=cases/wall_crossing/hydrostatic_3d_n48_gtilt_adami_constraint/case.yaml@60@V7_ADAMI_WALL_DENSITY=eos,V7_ADAMI_VOLUME_CONSTRAINT=1 th553_b_n500_adami_eos_vc_r01=cases/wall_crossing/hydrostatic_2d_n500_g30_adami_constraint/case.yaml@100@V7_ADAMI_WALL_DENSITY=eos,V7_ADAMI_VOLUME_CONSTRAINT=1
+2026-12-06 16:55:58 card 0: c0 th553_c0_n250_crossing_default start (dev tree bbbba166)
+2026-12-06 16:56:02 card 0: c0 th553_c0_n250_crossing_default done
+2026-12-06 16:56:21 card 0: c0 th553_c0_n250_crossing_delta (step 1) + th553_c0_n250_crossing_default_t5 start (dev tree 385b9ac4)
+2026-12-06 16:57:18 card 0: th553_b_d3_adami_eos_vc_r01 done ("failed": "step 20000: alive 192231 of 195112 (fluid 107711 of 110592)")
+2026-12-06 16:58:55 card 0: th553_b_d3_adami_eos_vc_r02 done ("failed": "step 19000: alive 193785 of 195112 (fluid 109265 of 110592)")
+2026-12-06 17:07:18 card 0: th553_a_d3_crossing_off_r01 done ("failed": null)
+2026-12-06 17:08:12 card 1: c0 th553_c0_n250_crossing_default_atdefrag start (dev tree 98085e81)
+2026-12-06 17:09:37 card 1: c0 th553_c0_n250_crossing_default_atdefrag done
+2026-12-06 17:09:50 card 1: c0 th553_c0_n1000_crossing_default_atdefrag start (dev tree 98085e81)
+2026-12-06 17:11:31 card 0: c0 th553_c0_n250_crossing_default_t5 done
+2026-12-06 17:37:21 card 0: th553_a_d3_crossing_off_r02 done ("failed": null)
+2026-12-06 17:39:28 card 1: c0 th553_c0_n1000_crossing_default_atdefrag done
+2026-12-06 18:07:02 card 1: th553_c1_n1000_crossing_delta_r01 done ("failed": null)
+2026-12-06 18:07:26 card 0: th553_c1_d3_crossing_delta_r01 done ("failed": null)
+2026-12-06 18:11:40 card 0: chain start (tree /c/Users/cchen/PycharmProjects/vulkan-demo-wall-crossing-th553run at 583736cf): th553_a_n250_crossing_on_r01=cases/wall_crossing/hydrostatic_2d_n250_g30_crossing/case.yaml@100
+2026-12-06 18:28:50 card 1: th553_c1_n500_crossing_delta_r01 done ("failed": null)
+2026-12-06 18:35:12 card 1: th553_c1_n250_crossing_delta_r01 done ("failed": null)
+2026-12-06 18:47:47 card 0: th553_a_n250_crossing_off_r01 done ("failed": null)
+2026-12-06 18:47:47 card 0: chain end
+2026-12-06 18:52:08 card 0: th553_a_n250_crossing_on_r01 done ("failed": null)
+2026-12-06 18:52:08 card 0: chain end
+2026-12-06 19:07:28 card 1: th553_a_n500_crossing_off_r01 done ("failed": null)
+2026-12-06 19:07:28 card 1: chain end
+2026-12-06 19:09:50 card 0: th553_b_n500_adami_eos_vc_r01 done ("failed": null)
+2026-12-06 19:09:50 card 0: chain end
