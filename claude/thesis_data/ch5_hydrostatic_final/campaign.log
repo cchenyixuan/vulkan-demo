@@ -1,0 +1,34 @@
+2026-12-06 20:36:56 card 1: queue start (tree 8fc99303): th554_n500_crossing_r01=cases/wall_crossing/hydrostatic_2d_n500_g30_crossing_constraint_off/case.yaml
+2026-12-06 20:36:56 card 1: queue start (tree 8fc99303): th554_n250_crossing_r01=cases/wall_crossing/hydrostatic_2d_n250_g30_crossing_constraint_off/case.yaml th554_n250_adami_r02=cases/wall_crossing/hydrostatic_2d_n250_g30_adami/case.yaml th554_n250_crossing_r05=cases/wall_crossing/hydrostatic_2d_n250_g30_crossing_constraint_off/case.yaml
+2026-12-06 20:36:56 card 0: queue start (tree 8fc99303): th554_n250_crossing_r02=cases/wall_crossing/hydrostatic_2d_n250_g30_crossing_constraint_off/case.yaml th554_n250_adami_r03=cases/wall_crossing/hydrostatic_2d_n250_g30_adami/case.yaml th554_n250_crossing_r07=cases/wall_crossing/hydrostatic_2d_n250_g30_crossing_constraint_off/case.yaml
+2026-12-06 20:36:56 card 1: queue start (tree 8fc99303): th554_n250_adami_r01=cases/wall_crossing/hydrostatic_2d_n250_g30_adami/case.yaml th554_n250_crossing_r06=cases/wall_crossing/hydrostatic_2d_n250_g30_crossing_constraint_off/case.yaml th554_n250_adami_r06=cases/wall_crossing/hydrostatic_2d_n250_g30_adami/case.yaml
+2026-12-06 20:36:56 card 0: queue start (tree 8fc99303): th554_n250_crossing_r04=cases/wall_crossing/hydrostatic_2d_n250_g30_crossing_constraint_off/case.yaml th554_n250_adami_r05=cases/wall_crossing/hydrostatic_2d_n250_g30_adami/case.yaml th554_n250_crossing_r08=cases/wall_crossing/hydrostatic_2d_n250_g30_crossing_constraint_off/case.yaml
+2026-12-06 20:36:56 card 0: queue start (tree 8fc99303): th554_n250_adami_r04=cases/wall_crossing/hydrostatic_2d_n250_g30_adami/case.yaml th554_n250_crossing_r03=cases/wall_crossing/hydrostatic_2d_n250_g30_crossing_constraint_off/case.yaml th554_n250_adami_r07=cases/wall_crossing/hydrostatic_2d_n250_g30_adami/case.yaml
+2026-12-06 20:36:56 card 0: queue start (tree 8fc99303): th554_n250_adami_r08=cases/wall_crossing/hydrostatic_2d_n250_g30_adami/case.yaml
+2026-12-06 20:49:33 user correction: crossing only, no adami. Stopped the queue scripts with adami entries and the running adami runs th554_n250_adami_r01 / r04 / r08 (killed at t < 1 min, no summary.json; not used); crossing r01 / r02 / r04 and n500 r01 keep running (their queue scripts are gone, so no 'done' line from them: see the run directories). Crossing extended to 12 runs (r03, r05-r12 in new queues).
+2026-12-06 20:49:33 card 1: queue start (tree 8fc99303): th554_n250_crossing_r05=cases/wall_crossing/hydrostatic_2d_n250_g30_crossing_constraint_off/case.yaml th554_n250_crossing_r09=cases/wall_crossing/hydrostatic_2d_n250_g30_crossing_constraint_off/case.yaml
+2026-12-06 20:49:33 card 0: queue start (tree 8fc99303): th554_n250_crossing_r08=cases/wall_crossing/hydrostatic_2d_n250_g30_crossing_constraint_off/case.yaml th554_n250_crossing_r12=cases/wall_crossing/hydrostatic_2d_n250_g30_crossing_constraint_off/case.yaml
+2026-12-06 20:49:33 card 0: queue start (tree 8fc99303): th554_n250_crossing_r03=cases/wall_crossing/hydrostatic_2d_n250_g30_crossing_constraint_off/case.yaml th554_n250_crossing_r07=cases/wall_crossing/hydrostatic_2d_n250_g30_crossing_constraint_off/case.yaml th554_n250_crossing_r11=cases/wall_crossing/hydrostatic_2d_n250_g30_crossing_constraint_off/case.yaml
+2026-12-06 20:49:33 card 1: queue start (tree 8fc99303): th554_n250_crossing_r06=cases/wall_crossing/hydrostatic_2d_n250_g30_crossing_constraint_off/case.yaml th554_n250_crossing_r10=cases/wall_crossing/hydrostatic_2d_n250_g30_crossing_constraint_off/case.yaml
+2026-12-06 20:49:46 correction to the line above: the stopped adami runs had run about 10 minutes of wall time (from 20:36:56), not under 1 minute; their simulated time is not known (series.csv is written at the end only).
+2026-12-06 21:29:38 rebalance: r01 took 52 min at four runs per card; moved r10 from card 1 (queue with r06; that queue script stopped, r06 keeps running) to a new card 0 queue
+2026-12-06 21:29:39 card 0: queue start (tree 8fc99303): th554_n250_crossing_r10=cases/wall_crossing/hydrostatic_2d_n250_g30_crossing_constraint_off/case.yaml
+2026-12-06 21:41:34 card 1: th554_n250_crossing_r05 done ("failed": null)
+2026-12-06 21:41:47 rebalance: moved r12 from card 0 (queue with r08; that queue script stopped, r08 keeps running) to a new card 1 queue
+2026-12-06 21:41:47 card 1: queue start (tree 8fc99303): th554_n250_crossing_r12=cases/wall_crossing/hydrostatic_2d_n250_g30_crossing_constraint_off/case.yaml
+2026-12-06 21:44:33 card 0: th554_n250_crossing_r03 done ("failed": null)
+2026-12-06 21:44:43 rebalance: card 0 queue r03 -> r07 -> r11 stopped (r03 keeps running); r07 and r11 started now as two card 0 queues
+2026-12-06 21:44:43 card 0: queue start (tree 8fc99303): th554_n250_crossing_r11=cases/wall_crossing/hydrostatic_2d_n250_g30_crossing_constraint_off/case.yaml
+2026-12-06 21:44:43 card 0: queue start (tree 8fc99303): th554_n250_crossing_r07=cases/wall_crossing/hydrostatic_2d_n250_g30_crossing_constraint_off/case.yaml
+2026-12-06 22:23:41 card 1: th554_n250_crossing_r09 done ("failed": null)
+2026-12-06 22:23:41 card 1: queue end
+2026-12-06 22:23:57 card 1: th554_n250_crossing_r12 done ("failed": null)
+2026-12-06 22:23:57 card 1: queue end
+2026-12-06 22:24:43 card 0: th554_n250_crossing_r10 done ("failed": null)
+2026-12-06 22:24:43 card 0: queue end
+2026-12-06 22:36:19 card 0: th554_n250_crossing_r07 done ("failed": null)
+2026-12-06 22:36:19 card 0: queue end
+2026-12-06 22:36:32 card 0: th554_n250_crossing_r11 done ("failed": null)
+2026-12-06 22:36:32 card 0: queue end
+2026-12-06 22:45:32 card 1: th554_n500_crossing_r01 done ("failed": null)
+2026-12-06 22:45:32 card 1: queue end
