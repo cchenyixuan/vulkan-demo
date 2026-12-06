@@ -1,0 +1,67 @@
+schema_version: 2
+# hs1 VARIANT of cases/general_geometry/hydrostatic_3d_box_block_mesh (2026-12-07, claude/hydrostatic_hs1_report.md): numerics.regularization.xi 0.001 -> 1.0e-6, numerics.pressure_term difference, the mesh files referenced from the source case; everything else identical.
+
+# PHASE 2 ROUND 10 (claude/general_geometry_phase2_report.md, 第十轮), 3.1: a cube solid block (side 0.48 = 24 dx = 6 h)
+# at the centre of a cube box (side 1.28 = 64 dx; 20 dx = 5 h between them), both triangle meshes (12 triangles each,
+# the block's with the fluid outside): the block's 12 edges and 8 vertices poke into the fluid (fluid angle 270
+# degrees at an edge). The sizes are whole numbers of dx and lattice_fill.origin is not written; no key of the walls,
+# the fluid or the crossing is written (the defaults). The fluid at rest, gravity -y.
+
+time:
+  total: null
+  max_steps: null
+  output_cadence: null
+
+physics:
+  dimension: 3
+  h: 0.080000
+  particle_radius: 0.010000
+  lattice: grid
+  calibrate_volume: true
+  speed_of_sound: 100
+  power: 7
+  cfl: 0.15
+  gravity: [0.0, -10, 0.0]
+
+numerics:
+  use_density_diffusion: true
+  delta_coefficient: 0.1
+  use_kcg_correction: true
+  regularization:
+    xi: 1.0e-6
+    det_threshold: 1.0e-4
+    frobenius_max: 10.0
+  epsilon_squared_factor: 0.0025
+  use_pst: true
+  pst_main: 0.1
+  pst_anti: 0.0005
+  defrag_enabled: true
+  defrag_cadence: 1000
+  defrag_order: prefix
+  wall_boundary: crossing
+  pressure_term: difference      # hs1: the difference form for every particle not near a free surface
+  volume_constraint:
+    enabled: true
+  wall_crossing:
+    geometry:
+      mesh:
+        files:
+          - {file: ../hydrostatic_3d_box_block_mesh/box.obj}
+          - {file: ../hydrostatic_3d_box_block_mesh/block.obj, fluid: outside}
+      bodies:
+        - {name: fixed, velocity: [0.0, 0.0, 0.0]}
+      lattice_fill:
+        fluid_material: stick_water
+        wall_material: stick_wall
+        extent: {lower: [-0.96, -0.96, -0.96], upper: [0.96, 0.96, 0.96]}
+
+capacities:
+  pool_size: auto
+  max_per_voxel: 128
+  max_incoming: 32
+  workgroup: 128
+
+material_library: ../../../materials/standard.yaml
+
+geometry:
+  particles: []
