@@ -1,0 +1,18 @@
+# Runs of the 2-D lid-driven cavity, Re = 1000, crossing walls. used_for_data = 1: the runs this directory's data come
+# from (rerun 2026-12-07, frozen checkout of the th554 build 8fc99303 of v7-crossing-geometry-p2); 0: the four runs of
+# thesis table 5.4, which no longer hold their window snapshots. window_snapshots: used runs = snapshots of the window
+# reduced into the data (one per sample; the 1000^2 ones deleted after the reduction); old runs = snapshots still on disk.
+# window: the analysis window (t_last - 20, t_last]; samples = samples in it (each used one has its snapshot).
+# t_steady_online: the runner's test (consecutive windows of 10.08 time units (56 samples; 50 x 0.2025 for the old runs),
+# relative change of the mean profile and of the mean kinetic energy < 1e-3); t_steady_sliding: the same test on sliding
+# 10-unit windows (cavity_analysis). phi_min_over_dx: smallest fluid distance from the wall planes over the run (position
+# readbacks); outside_box_count: largest number of fluid particles outside the box at a readback. run_id: the run record
+# (logs/ch5_cavity2d/runs.jsonl for the new runs, logs/wall_crossing/runs.jsonl for the old ones; local, not in git).
+run,run_id,resolution,commit,implementation,volume_constraint,window_start,window_end,samples,window_snapshots,t_steady_online,t_steady_sliding,wall_hours,phi_min_over_dx,outside_box_count,failed,used_for_data
+n250,wc-20261207-123743-97bc,250,8fc99303,final,off,80.1000,100.0800,112,112,70.56,70.38,0.25,0.297,0,0,1
+n500,wc-20261207-125242-117f,500,8fc99303,final,off,80.6400,100.6200,112,112,80.64,71.46,0.86,0.300,0,0,1
+n1000,wc-20261207-123743-be5e,1000,8fc99303,final,off,80.6400,100.6200,112,112,80.64,71.64,5.40,0.295,0,0,1
+n250_reflection_full_volume,wc-20261118-184757-91d3,250,5f27286,first_version,on,80.0100,99.9600,96,0,70.56,70.35,0.29,0.298,0,0,0
+n500_reflection_full_volume,"wc-20261118-184008-2fa4, wc-20261118-184757-0730",500,5f27286,first_version,on,79.9500,99.8400,103,0,79.56,71.37,1.26,0.285,0,0,0
+n1000_complete_volume,wc-20261119-030151-00c6,1000,08e6b83,first_version,on,79.9875,99.8325,99,0,79.38,71.28,8.16,0.290,0,0,0
+r5_n500,remote (wall store round 5; no run record on this machine),500,0b92959,final,on,79.9500,99.8400,103,0,79.56,73.12,0.81,0.298,0,0,0

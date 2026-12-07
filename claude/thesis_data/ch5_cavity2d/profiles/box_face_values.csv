@@ -1,0 +1,6 @@
+# Velocity on the box faces at the ends of the two centre lines (the wall condition; not sampled, not extrapolated): the lid moves with u = U at y/L = 1, every other face is at rest.
+line,position,value
+u_at_x_half,0,0
+u_at_x_half,1,1
+v_at_y_half,0,0
+v_at_y_half,1,0
