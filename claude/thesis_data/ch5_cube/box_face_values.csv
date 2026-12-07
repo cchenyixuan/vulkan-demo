@@ -1,0 +1,6 @@
+# Box-face values of the two centre lines (no-slip; not sampled, not extrapolated). position / L in the mid frame: 0 and 1 are the box faces.
+line,quantity,position,value,face
+vertical,u/U,0.0,0.0,bottom wall y = 0
+vertical,u/U,1.0,1.0,lid y = 1
+horizontal,v/U,0.0,0.0,wall x = 0
+horizontal,v/U,1.0,0.0,wall x = 1
