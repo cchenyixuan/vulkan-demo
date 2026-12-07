@@ -1,0 +1,7 @@
+# spherical Couette r5_re1: every interval of 10 s (2 viscous times); vphi_error = the binned (rho, z) error (Taylor-Couette definition), *_particles = per particle; change = this interval's vphi_error / the previous one - 1; steady from interval 3
+interval,time_first,time_last,samples,vphi_error,vphi_error_particles,vmerid_rms,vmerid_rms_particles,torque_wall,torque_wall_deviation_percent,torque_fit,torque_fit_deviation_percent,kinetic_energy_mean,wall_distance_inner_min_over_dx,wall_distance_outer_min_over_dx,alive_min,gradient_fallbacks,correction_fallbacks,overflow,change,in_window
+0,1.5,9,6,0.0108864,0.015781,0.00117485,0.00124491,35.87,-0.0945034,35.6795,-0.62514,1.6109,0.292756,0.260335,234372,0,0,0,,0
+1,10.5,19.5,7,0.00633848,0.00642063,0.00117286,0.00122532,35.8083,-0.266269,35.7181,-0.517654,1.62293,0.32336,0.268476,234372,0,0,0,-0.4178,0
+2,21,28.5,6,0.00591916,0.00599278,0.00117615,0.00121981,35.8145,-0.249,35.7339,-0.47351,1.62437,0.330105,0.255509,234372,0,0,0,-0.0662,0
+3,30,39,7,0.00543063,0.00549729,0.00118395,0.00122188,35.8047,-0.276205,35.7474,-0.435971,1.62593,0.310811,0.281299,234372,0,0,0,-0.0825,1
+4,40.5,49.5,7,0.00521202,0.00527636,0.00118335,0.00121841,35.8004,-0.288391,35.7533,-0.419562,1.62662,0.322027,0.265492,234372,0,0,0,-0.0403,1

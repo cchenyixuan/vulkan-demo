@@ -1,0 +1,793 @@
+"""
+spherical_couette.py - thesis 5.6: Couette flow between two concentric spheres in 3-D, the region given by two triangle
+meshes only (no analytic primitive): the inner sphere R1 = 0.5 turns about z at Omega, the outer R2 = 2 R1 is at rest.
+The Stokes solution (Re -> 0):
+    v_phi(r, theta) = Omega R1^3 (R2^3 / r^2 - r) sin(theta) / (R2^3 - R1^3),   the other components 0,
+    torque on the inner sphere  T = 8 pi mu Omega R1^3 R2^3 / (R2^3 - R1^3).
+
+    .venv/Scripts/python.exe -m experiment.wall_crossing.spherical_couette cases
+    .venv/Scripts/python.exe -m experiment.wall_crossing.spherical_couette check --run r5_re1       # the loader items
+    V7_WALL_CROSSING_SPLIT_DISPATCH=0 V7_FLUID_RELAX_DEVICE=1 \
+        .venv/Scripts/python.exe -m experiment.wall_crossing.spherical_couette run --run r10_re1 --device 1 --uuid ...
+    .venv/Scripts/python.exe -m experiment.wall_crossing.spherical_couette export --run r10_re1
+    .venv/Scripts/python.exe -m experiment.wall_crossing.spherical_couette finish
+
+cases: the meshes (mesh_shapes.sphere_3d: an icosphere, no edge longer than dx, vertices scaled so that the mesh
+encloses the sphere's volume - phase 2's "equal volume" mesh) and case.yaml of every run under
+cases/general_geometry/spherical_couette_r<R1/h>[_re<Re>]: geometry.mesh.files = outer.obj (fluid inside, body 0) and
+inner.obj (fluid outside: the loader reverses it; body 1 = the turning body, angular velocity (0, 0, Omega) about the
+origin); the loader's mesh defaults (layered walls, poisson + per-layer relaxation, flush fluid + relaxation, crossing
+unified); the numerics of table 5.2, no volume constraint. OBJ files are not tracked: `cases` writes them again.
+
+run: the production chain (chain_runner.run_chain), from rest; at every defrag boundary (a sample) the fluid is read
+back. Per interval of INTERVAL_VISCOUS viscous times ((R2 - R1)^2 / nu), sums of:
+  - the axisymmetric bins (rho, z) of dx x dx: count, sum v_phi, sum of the exact value at each particle, its square,
+    sum v_rho, sum v_z;
+  - per particle: (v_phi - exact)^2, exact^2, v_rho^2 + v_z^2 (instantaneous, particle noise included);
+  - the torque fits' normal equations: (1) phase 2's rotating-sphere measure (rotor_run.py): the fluid in the shell
+    R1 < r < R1 + 2 h, v_phi = a rho + b rho / r^3, T = 8 pi mu b; (2) the profile fit: every particle's angular
+    velocity omega = v_phi / (r sin theta) = A + B / r^3 over the fluid with rho >= 2 h (off the axis), T = 8 pi mu B;
+  - the profiles' bins (Delta x / 2 in r): equator |z| < h, the cone theta = 45 deg (z > 0, distance to the cone < h);
+  - kinetic energy, counters, the smallest distance of the fluid to each sphere.
+The steady test (as the Taylor-Couette long runs, claude/thesis_check_report.md 3.11): e of every interval (the binned
+error below); steady from the start of the earliest interval after which every next interval changes e by less than
+5 %; the run stops at the end of an interval once t >= MIN_VISCOUS viscous times and the last pair passes (at most
+MAX_VISCOUS). The window = the steady intervals. In the window the fluid in |y| < h (the meridional slab) of every
+sample is kept for the field.
+Errors: e (vphi_error) = sqrt(sum_b N_b (<v_phi>_b - <exact>_b)^2 / sum_b N_b <exact^2>_b) over the (rho, z) bins of the
+window (the Taylor-Couette definition: each bin's mean against the exact value averaged over the bin's particles,
+relative to the exact field's rms over the particles); vmerid_rms = sqrt(sum_b N_b (<v_rho>_b^2 + <v_z>_b^2) /
+sum_b N_b) / (Omega R1); the per-particle versions are kept as *_particles.
+
+export: profiles/<run>_{equator,theta45}.csv and field/meridional_<run>.npz (x-z plane, 401^2: linear MLS of every
+window sample's slab, averaged; v_phi and the meridional speed, the exact v_phi, valid = R1 + dx/2 <= r <= R2 - dx/2).
+finish: runs.csv, history_<run>.csv, README tables (logs -> claude/thesis_data/ch5_spherical_couette).
+"""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import json
+import math
+import os
+import pathlib
+import sys
+import time
+
+import numpy as np
+
+REPOSITORY_ROOT = pathlib.Path(__file__).resolve().parents[2]
+if str(REPOSITORY_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPOSITORY_ROOT))
+
+from experiment.wall_crossing.run_log import LoggedRun                                      # noqa: E402
+
+CASE_ROOT = REPOSITORY_ROOT / "cases" / "general_geometry"
+OUT_ROOT = REPOSITORY_ROOT / os.environ.get("SPHERICAL_COUETTE_OUT_ROOT", "logs/spherical_couette")
+DATA = REPOSITORY_ROOT / "claude" / "thesis_data" / "ch5_spherical_couette"
+INNER, OUTER = 0.5, 1.0
+DENSITY = 1000.0
+SPEED_OF_SOUND = 10.0
+CFL = 0.15
+SUPPORT_SPACINGS = 4
+INTERVAL_VISCOUS = 2.0          # an interval = 2 viscous times (the Taylor-Couette long runs: 20 time units = 2 of theirs)
+MIN_VISCOUS = 10.0
+MAX_VISCOUS = 30.0
+STEADY_CHANGE = 0.05
+# run -> (R1 / h, Omega, nu); Re = Omega R1 (R2 - R1) / nu
+RUNS = {
+    "r10_re1": (10, 0.2, 0.05),
+    "r10_re0p25": (10, 0.05, 0.05),          # Re = 0.25 by Omega: dt, nu dt / dx^2 and the viscous time unchanged
+    "r5_re1": (5, 0.2, 0.05),
+}
+MESH_DIRECTORY = {10: "spherical_couette_r10_re1", 5: "spherical_couette_r5_re1"}
+
+
+def case_directory(run: str) -> pathlib.Path:
+    return CASE_ROOT / f"spherical_couette_{run}"
+
+
+def parameters(run: str) -> dict:
+    ratio, omega, nu = RUNS[run]
+    support = INNER / ratio
+    spacing = support / SUPPORT_SPACINGS
+    timestep = CFL * support / SPEED_OF_SOUND
+    viscous_time = (OUTER - INNER) ** 2 / nu
+    mu = DENSITY * nu
+    return {"run": run, "ratio": ratio, "omega": omega, "nu": nu, "mu": mu, "support": support, "spacing": spacing,
+            "timestep": timestep, "viscous_time": viscous_time,
+            "reynolds": omega * INNER * (OUTER - INNER) / nu, "mach": omega * INNER / SPEED_OF_SOUND,
+            "viscous_number": nu * timestep / spacing ** 2,
+            "torque_exact": 8.0 * math.pi * mu * omega * INNER ** 3 * OUTER ** 3 / (OUTER ** 3 - INNER ** 3)}
+
+
+def exact_vphi(radius: np.ndarray, sin_theta: np.ndarray, omega: float) -> np.ndarray:
+    return omega * INNER ** 3 * (OUTER ** 3 / radius ** 2 - radius) * sin_theta / (OUTER ** 3 - INNER ** 3)
+
+
+# ------------------------------------------------------------------------------------------------------------ cases
+
+CASE_TEXT = """schema_version: 2
+
+# {title}
+# GENERATED by experiment/wall_crossing/spherical_couette.py cases (thesis 5.6, 2026-12-08): two concentric spheres,
+# R1 = {inner} (turning about z at Omega = {omega} rad/s, body 1), R2 = {outer} (at rest), the region given by the two
+# triangle meshes only ({mesh_directory}/outer.obj, inner.obj: icospheres, no edge longer than dx, vertices scaled so
+# that each mesh encloses its sphere's volume). R1 / h = {ratio}, h = {support:g} = 4 dx, dx = {spacing:g};
+# nu = {nu:g} m^2/s, Re = Omega R1 (R2 - R1) / nu = {reynolds:g}; c0 = {c0:g} m/s, CFL {cfl:g}: dt = {timestep:g} s,
+# Mach Omega R1 / c0 = {mach:g}, nu dt / dx^2 = {viscous_number:.3f}. Numerics of table 5.2, no volume constraint;
+# the walls, the fluid fill and the crossing are the loader's mesh defaults (keys not written).
+
+time:
+  total: null
+  max_steps: null
+  output_cadence: null
+
+physics:
+  dimension: 3
+  h: {support!r}
+  particle_radius: {radius!r}
+  lattice: grid
+  calibrate_volume: true
+  speed_of_sound: {c0!r}
+  power: 7
+  cfl: {cfl!r}
+  gravity: [0.0, 0.0, 0.0]
+
+numerics:
+  use_density_diffusion: true
+  delta_coefficient: 0.1
+  use_kcg_correction: true
+  regularization:
+    xi: 0.001
+    det_threshold: 1.0e-4
+    frobenius_max: 10.0
+  epsilon_squared_factor: 0.0025
+  use_pst: true
+  pst_main: 0.1
+  pst_anti: 0.0005
+  defrag_enabled: true
+  defrag_cadence: 1000
+  defrag_order: prefix
+  wall_boundary: crossing
+  wall_crossing:
+    geometry:
+      mesh:
+        files:
+          - {{file: {mesh_prefix}outer.obj, fluid: inside, body: 0}}
+          - {{file: {mesh_prefix}inner.obj, fluid: outside, body: 1}}
+        use: region
+      bodies:
+        - {{name: fixed, velocity: [0.0, 0.0, 0.0]}}
+        - {{name: inner_sphere, velocity: [0.0, 0.0, 0.0], angular_velocity: [0.0, 0.0, {omega!r}], centre: [0.0, 0.0, 0.0]}}
+      lattice_fill:
+        fluid_material: couette_fluid
+        wall_material: couette_wall
+        extent: {{lower: [{low!r}, {low!r}, {low!r}], upper: [{high!r}, {high!r}, {high!r}]}}
+
+capacities:
+  pool_size: auto
+  max_per_voxel: 128
+  max_incoming: 32
+  workgroup: 128
+
+material_library: {material_prefix}materials.yaml
+
+geometry:
+  particles: []
+"""
+
+MATERIALS_TEXT = """# spherical Couette (thesis 5.6): kinematic viscosity nu = {nu:g} m^2/s
+couette_fluid:
+  kind: fluid
+  rest_density: 1000.0
+  viscosity: {nu!r}
+
+couette_wall:
+  kind: boundary
+  rest_density: 1000.0
+  viscosity: {nu!r}
+"""
+
+
+def command_cases(arguments) -> int:
+    from experiment.wall_crossing import mesh_shapes
+    for run in RUNS:
+        p = parameters(run)
+        directory = case_directory(run)
+        directory.mkdir(parents=True, exist_ok=True)
+        mesh_directory = MESH_DIRECTORY[p["ratio"]]
+        own_mesh = directory.name == mesh_directory
+        if own_mesh:
+            for name, radius in (("outer.obj", OUTER), ("inner.obj", INNER)):
+                path = directory / name
+                if not path.exists() or arguments.force:
+                    vertices, elements, groups = mesh_shapes.sphere_3d(radius, p["spacing"], equal_volume=True)
+                    mesh_shapes.write_obj(path, vertices, elements, groups, 3)
+                    edges = np.concatenate([np.linalg.norm(vertices[elements[:, k]] - vertices[elements[:, (k + 1) % 3]],
+                                                           axis=1) for k in range(3)])
+                    print(f"[spherical_couette] {path.relative_to(REPOSITORY_ROOT)}: {len(elements):,} triangles, "
+                          f"edges {edges.min() / p['spacing']:.3f}-{edges.max() / p['spacing']:.3f} dx", flush=True)
+            (directory / "materials.yaml").write_text(MATERIALS_TEXT.format(nu=p["nu"]), encoding="utf-8", newline="\n")
+        prefix = "" if own_mesh else f"../{mesh_directory}/"
+        reach = OUTER + 2.0 * p["support"]
+        text = CASE_TEXT.format(
+            title=f"spherical Couette, run {run}", inner=INNER, outer=OUTER, omega=p["omega"], mesh_directory=mesh_directory,
+            ratio=p["ratio"], support=p["support"], spacing=p["spacing"], nu=p["nu"], reynolds=p["reynolds"],
+            c0=SPEED_OF_SOUND, cfl=CFL, timestep=p["timestep"], mach=p["mach"], viscous_number=p["viscous_number"],
+            radius=p["spacing"] / 2.0, mesh_prefix=prefix, material_prefix=prefix, low=-reach, high=reach)
+        (directory / "case.yaml").write_text(text, encoding="utf-8", newline="\n")
+        print(f"[spherical_couette] {directory.relative_to(REPOSITORY_ROOT)}/case.yaml: dt {p['timestep']:g}, "
+              f"nu dt/dx^2 {p['viscous_number']:.3f}, Mach {p['mach']:g}, Re {p['reynolds']:g}, viscous time "
+              f"{p['viscous_time']:g} s, exact torque {p['torque_exact']:.6f}", flush=True)
+    return 0
+
+
+# ------------------------------------------------------------------------------------------------------------ check
+
+def command_check(arguments) -> int:
+    """The loader items of the brief: the inner mesh on a turning body (its walls' body row, v_w = Omega x x and the
+    body table that gives a_w = Omega x (Omega x x) in the shader), and the two meshes as one region (normals out of the
+    fluid on both: no fluid inside the inner sphere or outside the outer, the walls behind each surface)."""
+    from experiment.v7.utils.case_loader_v7 import load_case_v7
+    p = parameters(arguments.run)
+    case = load_case_v7(case_directory(arguments.run) / "case.yaml")
+    source = case.wall_source
+    fluid = case.initial.positions.astype(np.float64)
+    walls = source.positions.astype(np.float64)
+    fluid_r = np.linalg.norm(fluid, axis=1)
+    wall_r = np.linalg.norm(walls, axis=1)
+    inner_walls = wall_r < 0.5 * (INNER + OUTER)
+    omega_vector = np.array([0.0, 0.0, p["omega"]])
+    expected_velocity = np.where(inner_walls[:, None], np.cross(omega_vector, walls), 0.0)
+    bodies = np.asarray(source.bodies, dtype=np.float64)
+    out = {"run": arguments.run, "fluid": int(fluid.shape[0]), "walls": int(walls.shape[0]),
+           "walls_loaded": int(source.loaded_count), "fluid_expected_volume": (4.0 / 3.0) * math.pi
+           * (OUTER ** 3 - INNER ** 3) / p["spacing"] ** 3,
+           "fluid_radius_range": [float(fluid_r.min()), float(fluid_r.max())],
+           "fluid_inside_inner_sphere": int((fluid_r < INNER).sum()), "fluid_outside_outer_sphere": int((fluid_r > OUTER).sum()),
+           "inner_walls": int(inner_walls.sum()), "outer_walls": int((~inner_walls).sum()),
+           "inner_wall_radius_range_over_dx": [float((INNER - wall_r[inner_walls].max()) / p["spacing"]),
+                                               float((INNER - wall_r[inner_walls].min()) / p["spacing"])],
+           "outer_wall_radius_range_over_dx": [float((wall_r[~inner_walls].min() - OUTER) / p["spacing"]),
+                                               float((wall_r[~inner_walls].max() - OUTER) / p["spacing"])],
+           "inner_wall_body_ids": sorted(int(value) for value in np.unique(source.body_ids[inner_walls])),
+           "outer_wall_body_ids": sorted(int(value) for value in np.unique(source.body_ids[~inner_walls])),
+           "wall_velocity_max_error": float(np.abs(source.velocities.astype(np.float64) - expected_velocity).max()),
+           "body_table": bodies.tolist(),
+           "body_table_meaning": "per row: V (xyz, 0), omega (xyz, 0), centre (xyz, 0), A (xyz, 0), alpha (xyz, 0); "
+                                 "shader: a_w = A + alpha x (r - c) + omega x (omega x (r - c))"}
+    print(json.dumps(out, indent=1), flush=True)
+    path = OUT_ROOT / "check"
+    path.mkdir(parents=True, exist_ok=True)
+    (path / f"{arguments.run}.json").write_text(json.dumps(out, indent=1), encoding="utf-8", newline="\n")
+    return 0
+
+
+# -------------------------------------------------------------------------------------------------------------- run
+
+class Finished(Exception):
+    """The steady test passed (or the time limit): the run ends at this sample."""
+
+
+class Accumulator:
+    """The sums of one interval (or of a window: sum of intervals)."""
+
+    FIELDS = ("bin_count", "bin_v", "bin_exact", "bin_exact2", "bin_vrho", "bin_vz",
+              "equator_count", "equator_v", "equator_exact", "theta45_count", "theta45_v", "theta45_exact")
+
+    def __init__(self, bins: int, profile_bins: int):
+        self.arrays = {name: np.zeros(bins if name.startswith("bin_") else profile_bins) for name in self.FIELDS}
+        self.scalars = {"samples": 0, "particles": 0, "sse": 0.0, "exact2": 0.0, "meridional2": 0.0, "energy": 0.0,
+                        "shell_particles": 0, "fit_particles": 0, "wall_distance_inner_min": math.inf,
+                        "wall_distance_outer_min": math.inf, "alive_min": None, "first_time": None, "last_time": None,
+                        "gradient_fallbacks": 0, "correction_fallbacks": 0, "overflow": 0}
+        self.shell_normal, self.shell_moment = np.zeros((2, 2)), np.zeros(2)
+        self.fit_normal, self.fit_moment = np.zeros((2, 2)), np.zeros(2)
+
+    def add(self, other: "Accumulator") -> None:
+        for name in self.FIELDS:
+            self.arrays[name] += other.arrays[name]
+        for name in ("samples", "particles", "sse", "exact2", "meridional2", "energy", "shell_particles", "fit_particles"):
+            self.scalars[name] += other.scalars[name]
+        for name in ("wall_distance_inner_min", "wall_distance_outer_min"):
+            self.scalars[name] = min(self.scalars[name], other.scalars[name])
+        for name in ("gradient_fallbacks", "correction_fallbacks", "overflow"):
+            self.scalars[name] = max(self.scalars[name], other.scalars[name])
+        if other.scalars["alive_min"] is not None:
+            self.scalars["alive_min"] = other.scalars["alive_min"] if self.scalars["alive_min"] is None \
+                else min(self.scalars["alive_min"], other.scalars["alive_min"])
+        if self.scalars["first_time"] is None:
+            self.scalars["first_time"] = other.scalars["first_time"]
+        self.scalars["last_time"] = other.scalars["last_time"]
+        self.shell_normal += other.shell_normal
+        self.shell_moment += other.shell_moment
+        self.fit_normal += other.fit_normal
+        self.fit_moment += other.fit_moment
+
+    def measures(self, p: dict) -> dict:
+        a, s = self.arrays, self.scalars
+        count = a["bin_count"]
+        used = count > 0
+        mean_v = a["bin_v"][used] / count[used]
+        mean_exact = a["bin_exact"][used] / count[used]
+        mean_exact2 = a["bin_exact2"][used] / count[used]
+        error = math.sqrt(float((count[used] * (mean_v - mean_exact) ** 2).sum() / (count[used] * mean_exact2).sum()))
+        meridional = math.sqrt(float((((a["bin_vrho"][used] / count[used]) ** 2 + (a["bin_vz"][used] / count[used]) ** 2)
+                                      * count[used]).sum() / count[used].sum())) / (p["omega"] * INNER)
+        out = {"samples": s["samples"], "time_first": s["first_time"], "time_last": s["last_time"],
+               "vphi_error": error, "vphi_error_particles": math.sqrt(s["sse"] / s["exact2"]),
+               "vmerid_rms": meridional,
+               "vmerid_rms_particles": math.sqrt(s["meridional2"] / max(s["particles"], 1)) / (p["omega"] * INNER),
+               "kinetic_energy_mean": s["energy"] / max(s["samples"], 1),
+               "wall_distance_inner_min_over_dx": s["wall_distance_inner_min"] / p["spacing"],
+               "wall_distance_outer_min_over_dx": s["wall_distance_outer_min"] / p["spacing"],
+               "alive_min": s["alive_min"], "gradient_fallbacks": s["gradient_fallbacks"],
+               "correction_fallbacks": s["correction_fallbacks"], "overflow": s["overflow"]}
+        for label, normal, moment in (("wall", self.shell_normal, self.shell_moment),
+                                      ("fit", self.fit_normal, self.fit_moment)):
+            try:
+                coefficients = np.linalg.solve(normal, moment)
+                torque = 8.0 * math.pi * p["mu"] * float(coefficients[1])
+            except np.linalg.LinAlgError:
+                torque = float("nan")
+            out[f"torque_{label}"] = torque
+            out[f"torque_{label}_deviation_percent"] = 100.0 * (torque / p["torque_exact"] - 1.0)
+        return out
+
+    def save(self, path: pathlib.Path) -> None:
+        np.savez(path, **{f"array_{name}": value for name, value in self.arrays.items()},
+                 shell_normal=self.shell_normal, shell_moment=self.shell_moment, fit_normal=self.fit_normal,
+                 fit_moment=self.fit_moment, scalars=json.dumps(self.scalars))
+
+    @classmethod
+    def load(cls, path: pathlib.Path) -> "Accumulator":
+        with np.load(path) as archive:
+            names = [name for name in archive.files if name.startswith("array_")]
+            bins = archive["array_bin_count"].size
+            profile_bins = archive["array_equator_count"].size
+            accumulator = cls(bins, profile_bins)
+            for name in names:
+                accumulator.arrays[name[len("array_"):]] = archive[name].copy()
+            accumulator.shell_normal = archive["shell_normal"].copy()
+            accumulator.shell_moment = archive["shell_moment"].copy()
+            accumulator.fit_normal = archive["fit_normal"].copy()
+            accumulator.fit_moment = archive["fit_moment"].copy()
+            accumulator.scalars = json.loads(str(archive["scalars"]))
+        return accumulator
+
+
+def steady_start(errors: list) -> int | None:
+    """The earliest interval k such that every following pair of intervals changes e by less than STEADY_CHANGE (at
+    least one pair); None when the last pair does not pass."""
+    if len(errors) < 2 or abs(errors[-1] / errors[-2] - 1.0) >= STEADY_CHANGE:
+        return None
+    start = len(errors) - 2
+    while start > 0 and abs(errors[start] / errors[start - 1] - 1.0) < STEADY_CHANGE:
+        start -= 1
+    return start
+
+
+def run(arguments) -> int:
+    from experiment.v7.utils.case_loader_v7 import load_case_v7
+    from experiment.wall_crossing.chain_runner import run_chain
+    from experiment.wall_crossing.hydrostatic import read_fluid_state_of_chain
+
+    p = parameters(arguments.run)
+    devices = [int(item) for item in str(arguments.device).split(",")]
+    name = arguments.name or (arguments.run if len(devices) == 1 else f"{arguments.run}_k{len(devices)}")
+    out = OUT_ROOT / name
+    (out / "intervals").mkdir(parents=True, exist_ok=True)
+    case_path = case_directory(arguments.run) / "case.yaml"
+    load_began = time.perf_counter()
+    case = load_case_v7(case_path)
+    load_seconds = time.perf_counter() - load_began
+    timestep = float(case.physics.timestep)
+    if abs(timestep / p["timestep"] - 1.0) > 1e-6:
+        raise SystemExit(f"the case's dt {timestep} is not the brief's {p['timestep']}")
+    cadence = int(case.numerics.defrag_cadence)
+    sample_steps = cadence
+    interval = INTERVAL_VISCOUS * p["viscous_time"]
+    maximum_time = arguments.max_time if arguments.max_time else MAX_VISCOUS * p["viscous_time"]
+    minimum_time = arguments.min_time if arguments.min_time is not None else MIN_VISCOUS * p["viscous_time"]
+    interval = arguments.interval if arguments.interval else interval
+    total_steps = int(math.ceil(maximum_time / timestep / cadence)) * cadence
+    spacing, support, omega = p["spacing"], p["support"], p["omega"]
+    fluid_count = int(case.initial.positions.shape[0])
+    wall_count = int(case.wall_source.count)
+    rho_bins = int(math.ceil(OUTER / spacing))
+    z_bins = 2 * rho_bins
+    profile_width = spacing / 2.0
+    profile_bins = int(round((OUTER - INNER) / profile_width))
+    intervals: list = []
+    slabs: list = []
+    history: list = []
+    clock = {"last_end": None, "stepping": 0.0, "stepped_steps": 0, "previous_step": None, "sampling": 0.0}
+
+    def on_sample(step: int, simulators: list, slab_cases: list) -> None:
+        began = time.perf_counter()
+        if clock["last_end"] is not None:
+            clock["stepping"] += began - clock["last_end"]
+            clock["stepped_steps"] += step - clock["previous_step"]
+        clock["previous_step"] = step
+        now = step * timestep
+        index = int(now / interval + 1e-9)
+        # an interval ends at the first sample at or after its end: close the finished intervals first
+        while len(intervals) <= index:
+            intervals.append(Accumulator(rho_bins * z_bins, profile_bins))
+        state = read_fluid_state_of_chain(simulators, slab_cases)
+        statuses = [simulator.readback_global_status() for simulator in simulators]
+        positions = state["positions"].astype(np.float64)
+        velocities = state["velocities"].astype(np.float64)
+        masses = state["masses"]
+        rho = np.hypot(positions[:, 0], positions[:, 1])
+        radius = np.linalg.norm(positions, axis=1)
+        safe_rho = np.maximum(rho, 1e-300)
+        e_phi = np.column_stack([-positions[:, 1] / safe_rho, positions[:, 0] / safe_rho])
+        v_phi = e_phi[:, 0] * velocities[:, 0] + e_phi[:, 1] * velocities[:, 1]
+        v_rho = (positions[:, 0] * velocities[:, 0] + positions[:, 1] * velocities[:, 1]) / safe_rho
+        v_z = velocities[:, 2]
+        sin_theta = rho / radius
+        exact = exact_vphi(radius, sin_theta, omega)
+        accumulator = intervals[index]
+        a, s = accumulator.arrays, accumulator.scalars
+        rho_index = np.clip((rho / spacing).astype(np.int64), 0, rho_bins - 1)
+        z_index = np.clip(((positions[:, 2] + OUTER) / spacing).astype(np.int64), 0, z_bins - 1)
+        flat = rho_index * z_bins + z_index
+        size = rho_bins * z_bins
+        a["bin_count"] += np.bincount(flat, minlength=size)
+        a["bin_v"] += np.bincount(flat, weights=v_phi, minlength=size)
+        a["bin_exact"] += np.bincount(flat, weights=exact, minlength=size)
+        a["bin_exact2"] += np.bincount(flat, weights=exact ** 2, minlength=size)
+        a["bin_vrho"] += np.bincount(flat, weights=v_rho, minlength=size)
+        a["bin_vz"] += np.bincount(flat, weights=v_z, minlength=size)
+        radial = np.clip(((radius - INNER) / profile_width).astype(np.int64), 0, profile_bins - 1)
+        for label, chosen in (("equator", np.abs(positions[:, 2]) < support),
+                              ("theta45", (positions[:, 2] > 0.0) & (np.abs(positions[:, 2] - rho) / math.sqrt(2.0)
+                                                                     < support))):
+            a[f"{label}_count"] += np.bincount(radial[chosen], minlength=profile_bins)
+            a[f"{label}_v"] += np.bincount(radial[chosen], weights=v_phi[chosen], minlength=profile_bins)
+            a[f"{label}_exact"] += np.bincount(radial[chosen], weights=exact[chosen], minlength=profile_bins)
+        s["samples"] += 1
+        s["particles"] += int(positions.shape[0])
+        s["sse"] += float(((v_phi - exact) ** 2).sum())
+        s["exact2"] += float((exact ** 2).sum())
+        s["meridional2"] += float((v_rho ** 2 + v_z ** 2).sum())
+        energy = float(0.5 * (masses * (velocities ** 2).sum(axis=1)).sum())
+        s["energy"] += energy
+        inner_distance = float((radius - INNER).min())
+        outer_distance = float((OUTER - radius).min())
+        s["wall_distance_inner_min"] = min(s["wall_distance_inner_min"], inner_distance)
+        s["wall_distance_outer_min"] = min(s["wall_distance_outer_min"], outer_distance)
+        alive = int(state["alive"])
+        s["alive_min"] = alive if s["alive_min"] is None else min(s["alive_min"], alive)
+        gradient = int(sum(status.get("wall_crossing_gradient_fallback_count", 0) for status in statuses))
+        correction = int(sum(status.get("correction_fallback_count", 0) for status in statuses))
+        overflow = int(sum(value for status in statuses for key, value in status.items() if key.startswith("overflow_")))
+        s["gradient_fallbacks"] = max(s["gradient_fallbacks"], gradient)
+        s["correction_fallbacks"] = max(s["correction_fallbacks"], correction)
+        s["overflow"] = max(s["overflow"], overflow)
+        s["first_time"] = now if s["first_time"] is None else s["first_time"]
+        s["last_time"] = now
+        shell = (radius > INNER) & (radius < INNER + 2.0 * support)
+        regressors = np.column_stack([rho[shell], rho[shell] / radius[shell] ** 3])
+        accumulator.shell_normal += regressors.T @ regressors
+        accumulator.shell_moment += regressors.T @ v_phi[shell]
+        s["shell_particles"] += int(shell.sum())
+        off_axis = rho >= 2.0 * support
+        regressors = np.column_stack([np.ones(int(off_axis.sum())), 1.0 / radius[off_axis] ** 3])
+        accumulator.fit_normal += regressors.T @ regressors
+        accumulator.fit_moment += regressors.T @ (v_phi[off_axis] / rho[off_axis])
+        s["fit_particles"] += int(off_axis.sum())
+        history.append({"step": step, "time": now, "alive": alive, "kinetic_energy": energy,
+                        "speed_maximum": float(np.sqrt((velocities ** 2).sum(axis=1)).max()),
+                        "wall_distance_inner_over_dx": inner_distance / spacing,
+                        "wall_distance_outer_over_dx": outer_distance / spacing,
+                        "gradient_fallbacks": gradient, "correction_fallbacks": correction, "overflow": overflow})
+        if alive != fluid_count or not np.isfinite(velocities).all():
+            raise RuntimeError(f"step {step}: alive {alive} of {fluid_count}, finite {bool(np.isfinite(velocities).all())}")
+        # the meridional slab |y| < h of every other sample from the second interval on (the field)
+        if index >= 1 and (step // sample_steps) % 2 == 0:
+            in_slab = np.abs(positions[:, 1]) < support
+            slabs.append({"time": now, "interval": index,
+                          "positions": positions[in_slab].astype(np.float32),
+                          "volumes": (masses[in_slab] / state["densities"][in_slab]).astype(np.float32),
+                          "velocities": velocities[in_slab].astype(np.float32)})
+        # the steady test at the first sample of a new interval (the intervals before it are complete)
+        complete = index
+        if complete >= 2 and s["samples"] == 1:
+            errors = [intervals[k].measures(p)["vphi_error"] for k in range(complete)]
+            start = steady_start(errors)
+            if start is not None and complete * interval >= minimum_time - 1e-9:
+                intervals.pop()            # this sample opened an interval that will not be completed
+                clock["sampling"] += time.perf_counter() - began
+                raise Finished(f"steady from interval {start} (t = {start * interval:g}); "
+                               f"e = {', '.join(f'{value:.4e}' for value in errors)}")
+            print(f"[spherical_couette] t = {now:.2f}: e per interval {['%.4e' % value for value in errors]}, "
+                  f"steady start {start}", flush=True)
+        clock["sampling"] += time.perf_counter() - began
+        clock["last_end"] = time.perf_counter()
+
+    end_reason = "time limit"
+    started = time.perf_counter()
+    with LoggedRun(kind="spherical_couette", case=str(case_path.relative_to(REPOSITORY_ROOT)).replace("\\", "/"),
+                   gpu_uuids=arguments.uuid or None) as log:
+        log.extra["name"] = name
+        try:
+            run_chain(case, devices, total_steps, sample_steps, on_sample, expected_uuids=arguments.uuid or None,
+                      application_name="spherical_couette")
+        except Finished as finished:
+            end_reason = f"steady: {finished}"
+        log.extra["end_reason"] = end_reason
+    elapsed = time.perf_counter() - started
+    errors = [accumulator.measures(p)["vphi_error"] for accumulator in intervals]
+    start = steady_start(errors)
+    if start is None:
+        start = max(0, len(intervals) - 2)
+        end_reason += "; steady test not passed, window = the last two intervals"
+    window = Accumulator(rho_bins * z_bins, profile_bins)
+    for k, accumulator in enumerate(intervals):
+        accumulator.save(out / "intervals" / f"interval_{k:03d}.npz")
+        if k >= start:
+            window.add(accumulator)
+    window.save(out / "window.npz")
+    window_slabs = [slab for slab in slabs if start <= slab["interval"] < len(intervals)]
+    np.savez_compressed(out / "slabs.npz", **{f"{key}_{index:03d}": value for index, slab in enumerate(window_slabs)
+                                              for key, value in slab.items() if key not in ("time", "interval")},
+                        times=np.array([slab["time"] for slab in window_slabs]))
+    with open(out / "samples.csv", "w", newline="", encoding="utf-8") as handle:
+        writer = csv.DictWriter(handle, fieldnames=list(history[0].keys()))
+        writer.writeheader()
+        writer.writerows(history)
+    summary = {"run": arguments.run, "name": name, "case": str(case_path.relative_to(REPOSITORY_ROOT)).replace("\\", "/"),
+               "devices": devices, "uuids": arguments.uuid, "parameters": p, "fluid_particles": fluid_count,
+               "wall_particles": wall_count, "steps": history[-1]["step"], "t_end": history[-1]["time"],
+               "interval": interval, "intervals": [accumulator.measures(p) for accumulator in intervals],
+               "steady_start_interval": start, "window": [start * interval, history[-1]["time"]],
+               "window_measures": window.measures(p), "end_reason": end_reason, "load_seconds": load_seconds,
+               "elapsed_seconds": elapsed, "stepping_seconds": clock["stepping"], "sampling_seconds": clock["sampling"],
+               "steps_per_second": clock["stepped_steps"] / clock["stepping"] if clock["stepping"] else None,
+               "throughput_fluid": fluid_count * clock["stepped_steps"] / clock["stepping"] if clock["stepping"] else None,
+               "lost": fluid_count - min(row["alive"] for row in history), "window_slab_samples": len(window_slabs),
+               "environment": {key: value for key, value in os.environ.items() if key.startswith("V7_")}}
+    (out / "summary.json").write_text(json.dumps(summary, indent=1), encoding="utf-8", newline="\n")
+    w = summary["window_measures"]
+    print(f"[spherical_couette] {name}: {end_reason}; t_end {summary['t_end']:.2f}, window {summary['window']}; "
+          f"e {w['vphi_error']:.4e}, torque wall {w['torque_wall_deviation_percent']:+.3f} %, fit "
+          f"{w['torque_fit_deviation_percent']:+.3f} %, meridional {w['vmerid_rms']:.2e}, lost {summary['lost']}, "
+          f"{summary['steps_per_second']:.1f} steps/s", flush=True)
+    return 0
+
+
+# ----------------------------------------------------------------------------------------------------------- export
+
+FIELD_NODES = 401
+
+
+def wendland_c4(q: np.ndarray) -> np.ndarray:
+    return np.where(q < 1.0, (1.0 - q) ** 6 * (35.0 * q ** 2 + 18.0 * q + 3.0), 0.0)
+
+
+def linear_mls(positions: np.ndarray, volumes: np.ndarray, values: np.ndarray, points: np.ndarray,
+               support: float) -> np.ndarray:
+    """Linear MLS (basis 1, dx, dy, dz; Wendland C4 weight times the particle volume) of values (M, k) at points (P, 3);
+    NaN where a node has fewer than 6 neighbours or a singular moment matrix (as cavity3d_extrema.moving_least_squares,
+    several value columns at once)."""
+    from scipy.spatial import cKDTree
+    tree = cKDTree(positions)
+    # SPHERICAL_COUETTE_WORKERS: the k-d tree's threads (default all; fewer while a run shares the machine)
+    workers = int(os.environ.get("SPHERICAL_COUETTE_WORKERS", "-1"))
+    lists = tree.query_ball_point(points, r=support, workers=workers, return_sorted=False)
+    lengths = np.fromiter((len(item) for item in lists), dtype=np.int64, count=len(lists))
+    result = np.full((points.shape[0], values.shape[1]), np.nan)
+    if lengths.sum() == 0:
+        return result
+    particle = np.concatenate([np.asarray(item, dtype=np.int64) for item in lists if len(item)])
+    point = np.repeat(np.arange(points.shape[0]), lengths)
+    offset = (positions[particle] - points[point]) / support
+    weight = wendland_c4(np.sqrt((offset ** 2).sum(axis=1))) * volumes[particle]
+    basis = np.column_stack([np.ones(offset.shape[0]), offset])
+    moment = np.zeros((points.shape[0], 4, 4))
+    right = np.zeros((points.shape[0], 4, values.shape[1]))
+    for row in range(4):
+        for column in range(row, 4):
+            entry = np.bincount(point, weights=weight * basis[:, row] * basis[:, column], minlength=points.shape[0])
+            moment[:, row, column] = entry
+            moment[:, column, row] = entry
+        for value in range(values.shape[1]):
+            right[:, row, value] = np.bincount(point, weights=weight * basis[:, row] * values[particle, value],
+                                               minlength=points.shape[0])
+    good = lengths >= 6
+    if good.any():
+        with np.errstate(all="ignore"):
+            condition = np.linalg.cond(moment[good])
+        usable = np.flatnonzero(good)[np.isfinite(condition) & (condition < 1e10)]
+        result[usable] = np.linalg.solve(moment[usable], right[usable])[:, 0, :]
+    return result
+
+
+def command_export(arguments) -> int:
+    name = arguments.name or arguments.run
+    out = OUT_ROOT / name
+    summary = json.loads((out / "summary.json").read_text(encoding="utf-8"))
+    p = summary["parameters"]
+    window = Accumulator.load(out / "window.npz")
+    a = window.arrays
+    spacing, support, omega = p["spacing"], p["support"], p["omega"]
+    (DATA / "profiles").mkdir(parents=True, exist_ok=True)
+    (DATA / "field").mkdir(parents=True, exist_ok=True)
+    width = spacing / 2.0
+    centres = INNER + width * (np.arange(a["equator_count"].size) + 0.5)
+    for label, sin_theta in (("equator", 1.0), ("theta45", math.sqrt(0.5))):
+        count = a[f"{label}_count"]
+        with open(DATA / "profiles" / f"{name}_{label}.csv", "w", newline="", encoding="utf-8") as handle:
+            handle.write(f"# spherical Couette {name}: v_phi (m/s) in radial bins of dx/2 = {width:g} m, time average "
+                         f"over the window t = {summary['window'][0]:g}-{summary['window'][1]:g} s "
+                         f"({window.scalars['samples']} samples), every fluid particle "
+                         + ("with |z| < h (the equator)" if label == "equator" else
+                            "with z > 0 within h of the cone theta = 45 deg")
+                         + f"; exact_particles = the Stokes value at each particle's own (r, theta) averaged as the "
+                         f"particles, exact_centre = the Stokes value at the bin centre and theta = "
+                         + ("90" if label == "equator" else "45") + " deg; Omega R1 = "
+                         f"{omega * INNER:g} m/s\n")
+            writer = csv.writer(handle, lineterminator="\n")
+            writer.writerow(["r", "r_over_R1", "particle_samples", "v_phi", "exact_particles", "exact_centre",
+                             "difference_over_omega_R1"])
+            for index, centre in enumerate(centres):
+                if count[index] == 0:
+                    writer.writerow([f"{centre:.6f}", f"{centre / INNER:.6f}", 0, "", "",
+                                     f"{float(exact_vphi(np.array([centre]), np.array([sin_theta]), omega)[0]):.8e}", ""])
+                    continue
+                mean = a[f"{label}_v"][index] / count[index]
+                exact_mean = a[f"{label}_exact"][index] / count[index]
+                writer.writerow([f"{centre:.6f}", f"{centre / INNER:.6f}", int(count[index]), f"{mean:.8e}",
+                                 f"{exact_mean:.8e}",
+                                 f"{float(exact_vphi(np.array([centre]), np.array([sin_theta]), omega)[0]):.8e}",
+                                 f"{(mean - exact_mean) / (omega * INNER):.6e}"])
+    # the meridional field: x-z plane (y = 0), linear MLS of every kept sample's slab, averaged
+    began = time.time()
+    coordinate = np.linspace(-OUTER, OUTER, FIELD_NODES)
+    grid_x, grid_z = np.meshgrid(coordinate, coordinate)          # index [j, i] = (z_j, x_i)
+    radius = np.hypot(grid_x, grid_z)
+    reach = (radius > INNER - support) & (radius < OUTER + support)
+    nodes = np.column_stack([grid_x[reach], np.zeros(int(reach.sum())), grid_z[reach]])
+    sums = np.zeros((nodes.shape[0], 3))
+    counts = np.zeros(nodes.shape[0])
+    with np.load(out / "slabs.npz") as archive:
+        times = archive["times"]
+        step = max(1, int(math.ceil(len(times) / arguments.field_samples)))
+        used = list(range(0, len(times), step))
+        for index in used:
+            # the Cartesian components (v_x, v_y, v_z), interpolated; on the plane y = 0: v_phi = sign(x) v_y and the
+            # meridional speed = |(v_x, v_z)| (a scalar v_phi or |v_m| per particle would carry each particle's own
+            # e_phi into the interpolation: wrong near the axis, and |v_m| rectifies the particle noise)
+            values = archive[f"velocities_{index:03d}"].astype(np.float64)
+            positions = archive[f"positions_{index:03d}"].astype(np.float64)
+            volumes = archive[f"volumes_{index:03d}"].astype(np.float64)
+            interpolated = np.full((nodes.shape[0], 3), np.nan)
+            for chunk in range(0, nodes.shape[0], 20000):
+                interpolated[chunk:chunk + 20000] = linear_mls(positions, volumes, values, nodes[chunk:chunk + 20000],
+                                                               support)
+            finite = np.isfinite(interpolated).all(axis=1)
+            sums[finite] += interpolated[finite]
+            counts[finite] += 1
+    components = np.full((FIELD_NODES, FIELD_NODES, 3), np.nan)
+    with np.errstate(invalid="ignore"):
+        components[reach] = sums / counts[:, None]
+    field = np.stack([np.sign(grid_x) * components[:, :, 1], np.hypot(components[:, :, 0], components[:, :, 2])], axis=2)
+    valid = (radius >= INNER + spacing / 2.0) & (radius <= OUTER - spacing / 2.0)
+    sin_theta = np.abs(grid_x) / np.maximum(radius, 1e-300)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        exact = np.where(valid, exact_vphi(np.maximum(radius, 1e-300), sin_theta, omega), np.nan)
+    np.savez_compressed(DATA / "field" / f"meridional_{name}.npz",
+                        x=coordinate.astype(np.float32), z=coordinate.astype(np.float32),
+                        v_phi=field[:, :, 0].astype(np.float32), v_meridional=field[:, :, 1].astype(np.float32),
+                        v_phi_exact=exact.astype(np.float32), valid=valid,
+                        description=np.array(
+                            f"spherical Couette {name}: the x-z plane (y = 0), index [j, i] = (z_j, x_i), metres; "
+                            f"v_phi = the azimuthal velocity (positive along Omega x r) = sign(x) v_y, v_meridional = "
+                            f"|(v_x, v_z)| = |(v_r, v_theta)| (m/s), from the interpolated Cartesian components; "
+                            f"linear MLS (Wendland C4, support h = {support:g}, fluid only) of the fluid in "
+                            f"|y| < h of {len(used)} samples in t = {times[used[0]]:.2f}-{times[used[-1]]:.2f} s, "
+                            f"averaged; v_phi_exact = the Stokes solution; valid = R1 + dx/2 <= r <= R2 - dx/2"))
+    vphi_valid = field[:, :, 0][valid]
+    summary_export = {"field_samples": len(used), "field_seconds": time.time() - began,
+                      "field_nan_valid": int((~np.isfinite(vphi_valid)).sum()),
+                      "field_vphi_error_rms_over_exact_rms": float(np.sqrt(np.nanmean((vphi_valid - exact[valid]) ** 2))
+                                                                  / np.sqrt(np.mean(exact[valid] ** 2))),
+                      "field_meridional_max_over_omega_R1": float(np.nanmax(field[:, :, 1][valid]) / (omega * INNER))}
+    (out / "export.json").write_text(json.dumps(summary_export, indent=1), encoding="utf-8", newline="\n")
+    print(f"[spherical_couette] export {name}: {json.dumps(summary_export)}", flush=True)
+    return 0
+
+
+# ----------------------------------------------------------------------------------------------------------- finish
+
+def command_finish(arguments) -> int:
+    DATA.mkdir(parents=True, exist_ok=True)
+    rows = []
+    for directory in sorted(path for path in OUT_ROOT.iterdir() if (path / "summary.json").exists()):
+        summary = json.loads((directory / "summary.json").read_text(encoding="utf-8"))
+        summary["name"] = directory.name          # a run directory renamed afterwards keeps its own label
+        p, w = summary["parameters"], summary["window_measures"]
+        # the smallest wall distances over the whole run (every interval), not only the window
+        inner_min = min(m["wall_distance_inner_min_over_dx"] for m in summary["intervals"])
+        outer_min = min(m["wall_distance_outer_min_over_dx"] for m in summary["intervals"])
+        rows.append([summary["name"], len(summary["devices"]), p["ratio"], f"{p['reynolds']:g}", f"{p['nu']:g}",
+                     f"{p['omega']:g}", f"{SPEED_OF_SOUND:g}", f"{CFL:g}", f"{p['timestep']:g}", summary["steps"],
+                     summary["fluid_particles"], summary["wall_particles"], f"{summary['t_end']:.3f}",
+                     f"{summary['window'][0]:g}-{summary['window'][1]:.3f}", f"{p['torque_exact']:.6f}",
+                     f"{w['torque_wall']:.6f}", f"{w['torque_fit']:.6f}", f"{w['torque_wall_deviation_percent']:.4f}",
+                     f"{w['torque_fit_deviation_percent']:.4f}", f"{w['vphi_error']:.5e}", f"{w['vmerid_rms']:.5e}",
+                     summary["lost"], f"{min(inner_min, outer_min):.4f}",
+                     f"{summary['steps_per_second']:.3f}", f"{summary['throughput_fluid']:.6e}",
+                     f"{w['vphi_error_particles']:.5e}", f"{w['vmerid_rms_particles']:.5e}",
+                     f"{inner_min:.4f}", f"{outer_min:.4f}",
+                     w["gradient_fallbacks"], w["correction_fallbacks"], w["overflow"], summary["end_reason"]])
+        history = DATA / f"history_{summary['name']}.csv"
+        with open(history, "w", newline="", encoding="utf-8") as handle:
+            handle.write(f"# spherical Couette {summary['name']}: every interval of {summary['interval']:g} s "
+                         f"(2 viscous times); vphi_error = the binned (rho, z) error (Taylor-Couette definition), "
+                         f"*_particles = per particle; change = this interval's vphi_error / the previous one - 1; "
+                         f"steady from interval {summary['steady_start_interval']}\n")
+            writer = csv.writer(handle, lineterminator="\n")
+            keys = ["time_first", "time_last", "samples", "vphi_error", "vphi_error_particles", "vmerid_rms",
+                    "vmerid_rms_particles", "torque_wall", "torque_wall_deviation_percent", "torque_fit",
+                    "torque_fit_deviation_percent", "kinetic_energy_mean", "wall_distance_inner_min_over_dx",
+                    "wall_distance_outer_min_over_dx", "alive_min", "gradient_fallbacks", "correction_fallbacks",
+                    "overflow"]
+            writer.writerow(["interval", *keys, "change", "in_window"])
+            previous = None
+            for index, measures in enumerate(summary["intervals"]):
+                change = "" if previous is None else f"{measures['vphi_error'] / previous - 1.0:.4f}"
+                previous = measures["vphi_error"]
+                writer.writerow([index, *[measures[key] if not isinstance(measures[key], float) else f"{measures[key]:.6g}"
+                                          for key in keys], change, int(index >= summary["steady_start_interval"])])
+    header = ["run", "devices", "R1_over_h", "Re", "nu", "Omega", "c0", "C_CFL", "dt", "steps", "fluid_particles",
+              "wall_particles", "t_end", "window", "torque_exact", "torque_wall", "torque_fit",
+              "torque_wall_deviation_percent", "torque_fit_deviation_percent", "vphi_error", "vmerid_rms", "lost",
+              "min_wall_distance", "steps_per_second", "throughput_fluid", "vphi_error_particles",
+              "vmerid_rms_particles", "min_wall_distance_inner", "min_wall_distance_outer", "gradient_fallbacks",
+              "correction_fallbacks", "overflow", "end_reason"]
+    with open(DATA / "runs.csv", "w", newline="", encoding="utf-8") as handle:
+        handle.write("# spherical Couette (thesis 5.6): one row per run; torques in N m (exact = Stokes, 8 pi mu Omega R1^3 "
+                     "R2^3 / (R2^3 - R1^3)); torque_wall = the fit of v_phi = a rho + b rho / r^3 over the fluid within 2h "
+                     "of the inner sphere (phase 2's rotating-sphere measure), torque_fit = the fit of omega = A + B / r^3 "
+                     "over the fluid with rho >= 2h; vphi_error, vmerid_rms: binned (rho, z), the window's time average "
+                     "(see README); min_wall_distance in dx over the whole run (the smaller of the two spheres; exact radii); throughput_fluid "
+                     "in particle-steps per second (the pool holds the fluid only)\n")
+        writer = csv.writer(handle, lineterminator="\n")
+        writer.writerow(header)
+        writer.writerows(rows)
+    print(f"[spherical_couette] finish: {len(rows)} runs -> {DATA.relative_to(REPOSITORY_ROOT)}", flush=True)
+    return 0
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = parser.add_subparsers(dest="command", required=True)
+    cases = sub.add_parser("cases")
+    cases.add_argument("--force", action="store_true")
+    check = sub.add_parser("check")
+    check.add_argument("--run", choices=sorted(RUNS), required=True)
+    runner = sub.add_parser("run")
+    runner.add_argument("--run", choices=sorted(RUNS), required=True)
+    runner.add_argument("--device", default="1")
+    runner.add_argument("--uuid", action="append", default=[])
+    runner.add_argument("--name", default="")
+    runner.add_argument("--max-time", type=float, default=0.0, help="SMOKE TEST only: another time limit (s)")
+    runner.add_argument("--min-time", type=float, default=None, help="SMOKE TEST only: another minimum time (s)")
+    runner.add_argument("--interval", type=float, default=0.0, help="SMOKE TEST only: another interval (s)")
+    export = sub.add_parser("export")
+    export.add_argument("--run", choices=sorted(RUNS), required=True)
+    export.add_argument("--name", default="")
+    export.add_argument("--field-samples", type=int, default=24, help="at most this many slab samples for the field")
+    sub.add_parser("finish")
+    arguments = parser.parse_args()
+    return {"cases": command_cases, "check": command_check, "run": run, "export": command_export,
+            "finish": command_finish}[arguments.command](arguments)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
