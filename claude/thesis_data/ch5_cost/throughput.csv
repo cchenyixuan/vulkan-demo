@@ -1,0 +1,85 @@
+# 5.5.4 A (devices 1) and B (devices 2): one row per timed run; throughput in particle-steps per second (pool = particles in the solver's particle pool, the halo solver's walls included; fluid = fluid particles only)
+# solver: crossing = th554 build 8fc99303 (chain bench, 1 or 2 slabs); halo = chapter 4 (1 card: v7-single-rc4.1 single-device bench, 2 cards: v7-rc4 chain bench); depth 2 (two steps in flight), warmup 1000, no per-kernel timing
+# case check_2d_8m / check_3d_8m_b4: halo only, chapter 4's own cases, the check against its published numbers
+solver,machine,driver,gpu,devices,case,fluid_particles,wall_particles,wall_particles_where,pool_particles,trial,steps,ms_per_step,throughput_pool,throughput_fluid
+crossing,"RTX 5090 x2, Ryzen 9 9950X, Windows 11",576.88,"1 (headless, uuid ae137c66)",1,square_1000,1000000,20080,store,1000000,1,10000,1.23100,8.123477e+08,8.123477e+08
+crossing,"RTX 5090 x2, Ryzen 9 9950X, Windows 11",576.88,"1 (headless, uuid ae137c66)",1,square_1000,1000000,20080,store,1000000,2,10000,1.23500,8.097166e+08,8.097166e+08
+crossing,"RTX 5090 x2, Ryzen 9 9950X, Windows 11",576.88,"1 (headless, uuid ae137c66)",1,square_1000,1000000,20080,store,1000000,3,10000,1.23400,8.103728e+08,8.103728e+08
+halo,"RTX 5090 x2, Ryzen 9 9950X, Windows 11",576.88,"1 (headless, uuid ae137c66)",1,square_1000,1000000,44484,pool,1044484,1,10000,1.34020,7.793506e+08,7.461585e+08
+halo,"RTX 5090 x2, Ryzen 9 9950X, Windows 11",576.88,"1 (headless, uuid ae137c66)",1,square_1000,1000000,44484,pool,1044484,2,10000,1.34447,7.768721e+08,7.437855e+08
+halo,"RTX 5090 x2, Ryzen 9 9950X, Windows 11",576.88,"1 (headless, uuid ae137c66)",1,square_1000,1000000,44484,pool,1044484,3,10000,1.34379,7.772665e+08,7.441631e+08
+crossing,"RTX 5090 x2, Ryzen 9 9950X, Windows 11",576.88,"1 (headless, uuid ae137c66)",1,square_1440,2073600,28880,store,2073600,1,6000,2.49500,8.311022e+08,8.311022e+08
+crossing,"RTX 5090 x2, Ryzen 9 9950X, Windows 11",576.88,"1 (headless, uuid ae137c66)",1,square_1440,2073600,28880,store,2073600,2,6000,2.50000,8.294400e+08,8.294400e+08
+crossing,"RTX 5090 x2, Ryzen 9 9950X, Windows 11",576.88,"1 (headless, uuid ae137c66)",1,square_1440,2073600,28880,store,2073600,3,6000,2.49833,8.299933e+08,8.299933e+08
+halo,"RTX 5090 x2, Ryzen 9 9950X, Windows 11",576.88,"1 (headless, uuid ae137c66)",1,square_1440,2073600,63844,pool,2137444,1,6000,2.66488,8.020803e+08,7.781228e+08
+halo,"RTX 5090 x2, Ryzen 9 9950X, Windows 11",576.88,"1 (headless, uuid ae137c66)",1,square_1440,2073600,63844,pool,2137444,2,6000,2.67084,8.002894e+08,7.763853e+08
+halo,"RTX 5090 x2, Ryzen 9 9950X, Windows 11",576.88,"1 (headless, uuid ae137c66)",1,square_1440,2073600,63844,pool,2137444,3,6000,2.66989,8.005745e+08,7.766619e+08
+crossing,"RTX 5090 x2, Ryzen 9 9950X, Windows 11",576.88,"1 (headless, uuid ae137c66)",1,square_2000,4000000,40080,store,4000000,1,4000,4.80750,8.320333e+08,8.320333e+08
+crossing,"RTX 5090 x2, Ryzen 9 9950X, Windows 11",576.88,"1 (headless, uuid ae137c66)",1,square_2000,4000000,40080,store,4000000,2,4000,4.81250,8.311688e+08,8.311688e+08
+crossing,"RTX 5090 x2, Ryzen 9 9950X, Windows 11",576.88,"1 (headless, uuid ae137c66)",1,square_2000,4000000,40080,store,4000000,3,4000,4.81250,8.311688e+08,8.311688e+08
+halo,"RTX 5090 x2, Ryzen 9 9950X, Windows 11",576.88,"1 (headless, uuid ae137c66)",1,square_2000,4000000,88484,pool,4088484,1,4000,5.15890,7.925113e+08,7.753596e+08
+halo,"RTX 5090 x2, Ryzen 9 9950X, Windows 11",576.88,"1 (headless, uuid ae137c66)",1,square_2000,4000000,88484,pool,4088484,2,4000,5.16588,7.914397e+08,7.743112e+08
+halo,"RTX 5090 x2, Ryzen 9 9950X, Windows 11",576.88,"1 (headless, uuid ae137c66)",1,square_2000,4000000,88484,pool,4088484,3,4000,5.16023,7.923065e+08,7.751592e+08
+crossing,"RTX 5090 x2, Ryzen 9 9950X, Windows 11",576.88,"1 (headless, uuid ae137c66)",1,square_2840,8065600,56880,store,8065600,1,2000,9.59000,8.410428e+08,8.410428e+08
+crossing,"RTX 5090 x2, Ryzen 9 9950X, Windows 11",576.88,"1 (headless, uuid ae137c66)",1,square_2840,8065600,56880,store,8065600,2,2000,9.60000,8.401667e+08,8.401667e+08
+crossing,"RTX 5090 x2, Ryzen 9 9950X, Windows 11",576.88,"1 (headless, uuid ae137c66)",1,square_2840,8065600,56880,store,8065600,3,2000,9.58500,8.414815e+08,8.414815e+08
+halo,"RTX 5090 x2, Ryzen 9 9950X, Windows 11",576.88,"1 (headless, uuid ae137c66)",1,square_2840,8065600,125444,pool,8191044,1,2000,10.25945,7.983901e+08,7.861629e+08
+halo,"RTX 5090 x2, Ryzen 9 9950X, Windows 11",576.88,"1 (headless, uuid ae137c66)",1,square_2840,8065600,125444,pool,8191044,2,2000,10.26213,7.981820e+08,7.859580e+08
+halo,"RTX 5090 x2, Ryzen 9 9950X, Windows 11",576.88,"1 (headless, uuid ae137c66)",1,square_2840,8065600,125444,pool,8191044,3,2000,10.25702,7.985793e+08,7.863492e+08
+crossing,"RTX 5090 x2, Ryzen 9 9950X, Windows 11",576.88,"1 (headless, uuid ae137c66)",1,square_4000,16000000,80080,store,16000000,1,2000,19.10000,8.376963e+08,8.376963e+08
+crossing,"RTX 5090 x2, Ryzen 9 9950X, Windows 11",576.88,"1 (headless, uuid ae137c66)",1,square_4000,16000000,80080,store,16000000,2,2000,19.10500,8.374771e+08,8.374771e+08
+crossing,"RTX 5090 x2, Ryzen 9 9950X, Windows 11",576.88,"1 (headless, uuid ae137c66)",1,square_4000,16000000,80080,store,16000000,3,2000,19.08500,8.383547e+08,8.383547e+08
+halo,"RTX 5090 x2, Ryzen 9 9950X, Windows 11",576.88,"1 (headless, uuid ae137c66)",1,square_4000,16000000,176484,pool,16176484,1,2000,20.46618,7.904008e+08,7.817776e+08
+halo,"RTX 5090 x2, Ryzen 9 9950X, Windows 11",576.88,"1 (headless, uuid ae137c66)",1,square_4000,16000000,176484,pool,16176484,2,2000,20.47204,7.901743e+08,7.815536e+08
+halo,"RTX 5090 x2, Ryzen 9 9950X, Windows 11",576.88,"1 (headless, uuid ae137c66)",1,square_4000,16000000,176484,pool,16176484,3,2000,20.44806,7.911012e+08,7.824704e+08
+halo,"RTX 5090 x2, Ryzen 9 9950X, Windows 11",576.88,"1 (headless, uuid ae137c66)",1,square_5640,31809600,248644,pool,32058244,1,2000,39.84953,8.044824e+08,7.982428e+08
+halo,"RTX 5090 x2, Ryzen 9 9950X, Windows 11",576.88,"1 (headless, uuid ae137c66)",1,square_5640,31809600,248644,pool,32058244,2,2000,39.85890,8.042933e+08,7.980551e+08
+halo,"RTX 5090 x2, Ryzen 9 9950X, Windows 11",576.88,"1 (headless, uuid ae137c66)",1,square_5640,31809600,248644,pool,32058244,3,2000,39.81764,8.051268e+08,7.988822e+08
+crossing,"RTX 5090 x2, Ryzen 9 9950X, Windows 11",576.88,"1 (headless, uuid ae137c66)",1,cube_152,3511808,578488,store,3511808,1,2000,26.64000,1.318246e+08,1.318246e+08
+crossing,"RTX 5090 x2, Ryzen 9 9950X, Windows 11",576.88,"1 (headless, uuid ae137c66)",1,cube_152,3511808,578488,store,3511808,2,2000,26.70000,1.315284e+08,1.315284e+08
+crossing,"RTX 5090 x2, Ryzen 9 9950X, Windows 11",576.88,"1 (headless, uuid ae137c66)",1,cube_152,3511808,578488,store,3511808,3,2000,26.64000,1.318246e+08,1.318246e+08
+halo,"RTX 5090 x2, Ryzen 9 9950X, Windows 11",576.88,"1 (headless, uuid ae137c66)",1,cube_152,3511808,584192,pool,4096000,1,2000,25.80932,1.587024e+08,1.360675e+08
+halo,"RTX 5090 x2, Ryzen 9 9950X, Windows 11",576.88,"1 (headless, uuid ae137c66)",1,cube_152,3511808,584192,pool,4096000,2,2000,25.82051,1.586336e+08,1.360085e+08
+halo,"RTX 5090 x2, Ryzen 9 9950X, Windows 11",576.88,"1 (headless, uuid ae137c66)",1,cube_152,3511808,584192,pool,4096000,3,2000,25.78802,1.588335e+08,1.361798e+08
+crossing,"RTX 5090 x2, Ryzen 9 9950X, Windows 11",576.88,"1 (headless, uuid ae137c66)",1,cube_192,7077888,914968,store,7077888,1,2000,52.43000,1.349969e+08,1.349969e+08
+crossing,"RTX 5090 x2, Ryzen 9 9950X, Windows 11",576.88,"1 (headless, uuid ae137c66)",1,cube_192,7077888,914968,store,7077888,2,2000,52.43000,1.349969e+08,1.349969e+08
+crossing,"RTX 5090 x2, Ryzen 9 9950X, Windows 11",576.88,"1 (headless, uuid ae137c66)",1,cube_192,7077888,914968,store,7077888,3,2000,52.37500,1.351387e+08,1.351387e+08
+halo,"RTX 5090 x2, Ryzen 9 9950X, Windows 11",576.88,"1 (headless, uuid ae137c66)",1,cube_192,7077888,922112,pool,8000000,1,2000,50.41568,1.586808e+08,1.403906e+08
+halo,"RTX 5090 x2, Ryzen 9 9950X, Windows 11",576.88,"1 (headless, uuid ae137c66)",1,cube_192,7077888,922112,pool,8000000,2,2000,50.41593,1.586800e+08,1.403899e+08
+halo,"RTX 5090 x2, Ryzen 9 9950X, Windows 11",576.88,"1 (headless, uuid ae137c66)",1,cube_192,7077888,922112,pool,8000000,3,2000,50.33067,1.589488e+08,1.406277e+08
+crossing,"RTX 5090 x2, Ryzen 9 9950X, Windows 11",576.88,"1 (headless, uuid ae137c66)",1,cube_244,14526784,1467208,store,14526784,1,1000,102.24000,1.420851e+08,1.420851e+08
+crossing,"RTX 5090 x2, Ryzen 9 9950X, Windows 11",576.88,"1 (headless, uuid ae137c66)",1,cube_244,14526784,1467208,store,14526784,2,1000,102.22000,1.421129e+08,1.421129e+08
+crossing,"RTX 5090 x2, Ryzen 9 9950X, Windows 11",576.88,"1 (headless, uuid ae137c66)",1,cube_244,14526784,1467208,store,14526784,3,1000,102.15000,1.422103e+08,1.422103e+08
+halo,"RTX 5090 x2, Ryzen 9 9950X, Windows 11",576.88,"1 (headless, uuid ae137c66)",1,cube_244,14526784,1476224,pool,16003008,1,1000,99.30980,1.611423e+08,1.462775e+08
+halo,"RTX 5090 x2, Ryzen 9 9950X, Windows 11",576.88,"1 (headless, uuid ae137c66)",1,cube_244,14526784,1476224,pool,16003008,2,1000,99.25755,1.612271e+08,1.463544e+08
+halo,"RTX 5090 x2, Ryzen 9 9950X, Windows 11",576.88,"1 (headless, uuid ae137c66)",1,cube_244,14526784,1476224,pool,16003008,3,1000,99.30191,1.611551e+08,1.462891e+08
+halo,"RTX 5090 x2, Ryzen 9 9950X, Windows 11",576.88,"1 (headless, uuid ae137c66)",1,cube_312,30371328,2396672,pool,32768000,1,1000,201.46262,1.626505e+08,1.507542e+08
+halo,"RTX 5090 x2, Ryzen 9 9950X, Windows 11",576.88,"1 (headless, uuid ae137c66)",1,cube_312,30371328,2396672,pool,32768000,2,1000,201.49103,1.626276e+08,1.507329e+08
+halo,"RTX 5090 x2, Ryzen 9 9950X, Windows 11",576.88,"1 (headless, uuid ae137c66)",1,cube_312,30371328,2396672,pool,32768000,3,1000,201.38148,1.627161e+08,1.508149e+08
+halo,"RTX 5090 x2, Ryzen 9 9950X, Windows 11",576.88,"1 (headless, uuid ae137c66)",1,check_2d_8m,8003241,124960,pool,8128201,1,2000,10.07604,8.066857e+08,7.942841e+08
+halo,"RTX 5090 x2, Ryzen 9 9950X, Windows 11",576.88,"1 (headless, uuid ae137c66)",1,check_2d_8m,8003241,124960,pool,8128201,2,2000,10.07505,8.067654e+08,7.943625e+08
+halo,"RTX 5090 x2, Ryzen 9 9950X, Windows 11",576.88,"1 (headless, uuid ae137c66)",1,check_2d_8m,8003241,124960,pool,8128201,3,2000,10.07393,8.068548e+08,7.944505e+08
+halo,"RTX 5090 x2, Ryzen 9 9950X, Windows 11",576.88,"1 (headless, uuid ae137c66)",1,check_3d_8m_b4,8120601,1008728,pool,9129329,1,2000,58.59432,1.558057e+08,1.385902e+08
+halo,"RTX 5090 x2, Ryzen 9 9950X, Windows 11",576.88,"1 (headless, uuid ae137c66)",1,check_3d_8m_b4,8120601,1008728,pool,9129329,2,2000,58.56515,1.558833e+08,1.386593e+08
+halo,"RTX 5090 x2, Ryzen 9 9950X, Windows 11",576.88,"1 (headless, uuid ae137c66)",1,check_3d_8m_b4,8120601,1008728,pool,9129329,3,2000,58.59604,1.558011e+08,1.385862e+08
+crossing,"RTX 5090 x2, Ryzen 9 9950X, Windows 11",576.88,"0+1 (0 = display fb83f0da, 1 = headless ae137c66)",2,square_2840,8065600,56880,store,8065600,1,4000,5.02000,1.606693e+09,1.606693e+09
+crossing,"RTX 5090 x2, Ryzen 9 9950X, Windows 11",576.88,"0+1 (0 = display fb83f0da, 1 = headless ae137c66)",2,square_2840,8065600,56880,store,8065600,2,4000,5.02500,1.605095e+09,1.605095e+09
+crossing,"RTX 5090 x2, Ryzen 9 9950X, Windows 11",576.88,"0+1 (0 = display fb83f0da, 1 = headless ae137c66)",2,square_2840,8065600,56880,store,8065600,3,4000,5.03000,1.603499e+09,1.603499e+09
+halo,"RTX 5090 x2, Ryzen 9 9950X, Windows 11",576.88,"0+1 (0 = display fb83f0da, 1 = headless ae137c66)",2,square_2840,8065600,125444,pool,8191044,1,4000,5.31500,1.541118e+09,1.517516e+09
+halo,"RTX 5090 x2, Ryzen 9 9950X, Windows 11",576.88,"0+1 (0 = display fb83f0da, 1 = headless ae137c66)",2,square_2840,8065600,125444,pool,8191044,2,4000,5.32250,1.538947e+09,1.515378e+09
+halo,"RTX 5090 x2, Ryzen 9 9950X, Windows 11",576.88,"0+1 (0 = display fb83f0da, 1 = headless ae137c66)",2,square_2840,8065600,125444,pool,8191044,3,4000,5.32750,1.537502e+09,1.513956e+09
+crossing,"RTX 5090 x2, Ryzen 9 9950X, Windows 11",576.88,"0+1 (0 = display fb83f0da, 1 = headless ae137c66)",2,square_5640,31809600,112880,store,31809600,1,2000,19.05500,1.669357e+09,1.669357e+09
+crossing,"RTX 5090 x2, Ryzen 9 9950X, Windows 11",576.88,"0+1 (0 = display fb83f0da, 1 = headless ae137c66)",2,square_5640,31809600,112880,store,31809600,2,2000,19.06500,1.668482e+09,1.668482e+09
+crossing,"RTX 5090 x2, Ryzen 9 9950X, Windows 11",576.88,"0+1 (0 = display fb83f0da, 1 = headless ae137c66)",2,square_5640,31809600,112880,store,31809600,3,2000,19.07000,1.668044e+09,1.668044e+09
+halo,"RTX 5090 x2, Ryzen 9 9950X, Windows 11",576.88,"0+1 (0 = display fb83f0da, 1 = headless ae137c66)",2,square_5640,31809600,248644,pool,32058244,1,2000,20.40000,1.571483e+09,1.559294e+09
+halo,"RTX 5090 x2, Ryzen 9 9950X, Windows 11",576.88,"0+1 (0 = display fb83f0da, 1 = headless ae137c66)",2,square_5640,31809600,248644,pool,32058244,2,2000,20.39000,1.572253e+09,1.560059e+09
+halo,"RTX 5090 x2, Ryzen 9 9950X, Windows 11",576.88,"0+1 (0 = display fb83f0da, 1 = headless ae137c66)",2,square_5640,31809600,248644,pool,32058244,3,2000,20.41500,1.570328e+09,1.558148e+09
+crossing,"RTX 5090 x2, Ryzen 9 9950X, Windows 11",576.88,"0+1 (0 = display fb83f0da, 1 = headless ae137c66)",2,cube_244,14526784,1467208,store,14526784,1,1000,51.25000,2.834494e+08,2.834494e+08
+crossing,"RTX 5090 x2, Ryzen 9 9950X, Windows 11",576.88,"0+1 (0 = display fb83f0da, 1 = headless ae137c66)",2,cube_244,14526784,1467208,store,14526784,2,1000,51.15000,2.840036e+08,2.840036e+08
+crossing,"RTX 5090 x2, Ryzen 9 9950X, Windows 11",576.88,"0+1 (0 = display fb83f0da, 1 = headless ae137c66)",2,cube_244,14526784,1467208,store,14526784,3,1000,51.19000,2.837817e+08,2.837817e+08
+halo,"RTX 5090 x2, Ryzen 9 9950X, Windows 11",576.88,"0+1 (0 = display fb83f0da, 1 = headless ae137c66)",2,cube_244,14526784,1476224,pool,16003008,1,1000,49.92000,3.205731e+08,2.910013e+08
+halo,"RTX 5090 x2, Ryzen 9 9950X, Windows 11",576.88,"0+1 (0 = display fb83f0da, 1 = headless ae137c66)",2,cube_244,14526784,1476224,pool,16003008,2,1000,50.08000,3.195489e+08,2.900716e+08
+halo,"RTX 5090 x2, Ryzen 9 9950X, Windows 11",576.88,"0+1 (0 = display fb83f0da, 1 = headless ae137c66)",2,cube_244,14526784,1476224,pool,16003008,3,1000,49.93000,3.205089e+08,2.909430e+08
+halo,"RTX 5090 x2, Ryzen 9 9950X, Windows 11",576.88,"0+1 (0 = display fb83f0da, 1 = headless ae137c66)",2,cube_312,30371328,2396672,pool,32768000,1,1000,102.03000,3.211604e+08,2.976706e+08
+halo,"RTX 5090 x2, Ryzen 9 9950X, Windows 11",576.88,"0+1 (0 = display fb83f0da, 1 = headless ae137c66)",2,cube_312,30371328,2396672,pool,32768000,2,1000,101.99000,3.212864e+08,2.977873e+08
+halo,"RTX 5090 x2, Ryzen 9 9950X, Windows 11",576.88,"0+1 (0 = display fb83f0da, 1 = headless ae137c66)",2,cube_312,30371328,2396672,pool,32768000,3,1000,101.94000,3.214440e+08,2.979334e+08

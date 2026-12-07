@@ -1,0 +1,18 @@
+# 5.5.4 B: the halo packet of each direction (s0_to_s1 = card 0 -> card 1) per step, equal weights
+# bytes_per_step_*: the host copy of the timed runs (live bytes of the packet; mean, min, max over the trials, each the run's own mean over all its steps); bytes_per_step_packet_run and particles_*: one untimed run of packet_run_steps steps with V7_POOL_PEAKS=1 (particles per step = mean live slots of the packet's regions: two ghost layers (inner, outer) and the migrants)
+# the halo solver's layers carry its wall particles (they are in its pool); the crossing solver's carry fluid only; fixed = voxel lists + count and stamp words (copied whole); dma = the whole staging buffer, read back and uploaded every step
+solver,case,devices,direction,bytes_per_step_mean,bytes_per_step_min,bytes_per_step_max,bytes_per_step_packet_run,particles_per_step,particles_inner_layer,particles_outer_layer,particles_migrants,bytes_per_layer_particle,bytes_per_migrant,fixed_bytes_per_step,dma_bytes_per_step,packet_run_steps
+halo,square_2840,2,s0_to_s1,925081.6,925081.6,925081.6,925041.3,28620.03,14310,14310,0.0305,32,44,9200,1222656,2000
+halo,square_2840,2,s1_to_s0,925081.6,925081.6,925081.6,925039.1,28619.97,14309.97,14310,0,32,44,9200,1222656,2000
+crossing,square_2840,2,s0_to_s1,918016,918016,918016,918001.6,28400.04,14200,14200,0.0355,32,44,9200,1212112,2000
+crossing,square_2840,2,s1_to_s0,918016,918016,918016,917999,28399.97,14199.97,14200,0,32,44,9200,1212112,2000
+halo,square_5640,2,s0_to_s1,1829990,1829990,1829990,1830002,56620.05,28310,28310,0.0465,32,44,18160,2415424,2000
+halo,square_5640,2,s1_to_s0,1829990,1829990,1829990,1829999,56619.96,28309.96,28310,0,32,44,18160,2415424,2000
+crossing,square_5640,2,s0_to_s1,1822925,1822925,1822925,1822962,56400.05,28200,28200,0.0495,32,44,18160,2404816,2000
+crossing,square_5640,2,s1_to_s0,1822925,1822925,1822925,1822959,56399.95,28199.95,28200,0,32,44,18160,2404816,2000
+halo,cube_244,2,s0_to_s1,1.632468e+07,1.632461e+07,1.632471e+07,1.632464e+07,508031.7,254014.3,254016.3,1.078,32,44,67616,21818592,2000
+halo,cube_244,2,s1_to_s0,1.632451e+07,1.632451e+07,1.632451e+07,1.632466e+07,508032.5,254014.1,254018.5,0.0135,32,44,67616,21818592,2000
+crossing,cube_244,2,s0_to_s1,1.53088e+07,1.53088e+07,1.53088e+07,1.530874e+07,476284.6,238141.2,238141.8,1.6295,32,44,67616,19857180,2000
+crossing,cube_244,2,s1_to_s0,1.530911e+07,1.530911e+07,1.530911e+07,1.530926e+07,476301.3,238148.1,238153.1,0.042,32,44,67616,19857180,2000
+halo,cube_312,2,s0_to_s1,2.632209e+07,2.632202e+07,2.632223e+07,2.632204e+07,819200.7,409599.6,409599.4,1.7105,32,44,107600,34723856,2000
+halo,cube_312,2,s1_to_s0,2.632185e+07,2.632182e+07,2.632192e+07,2.632199e+07,819199.7,409597.2,409602.5,0.0175,32,44,107600,34723856,2000
