@@ -1,0 +1,104 @@
+{
+ "现状：第八轮 A3 的解析": {
+  "t10": -0.00460337615472628,
+  "t8_10": -0.0047111076038705724,
+  "t5": -0.003384702304207954,
+  "end": [
+   10.08,
+   21.95275477766951,
+   22.047877991864688
+  ],
+  "axis_kinetic_t10": 21.996374995563666,
+  "turned_kinetic_t10": 21.89511740741867,
+  "arrangement_转墙": {
+   "fluid": 132735,
+   "nearest_minimum_over_spacing": 0.8599083217955028,
+   "kernel_sum_mean": 1.0008471305254485,
+   "kernel_sum_cv": 0.0007690718262957189,
+   "kernel_sum_cv_interior": 0.0005818128139454536,
+   "kernel_sum_cv_near": 0.000984968770671848,
+   "kernel_sum_minimum": 0.9922593915745459,
+   "near_surface": 0,
+   "positive_fraction": 0.9944099144912796,
+   "wall_distance_final_minimum_over_spacing": 0.2485974699967925,
+   "finite": true,
+   "wall_distance_minimum_over_spacing": 0.2066091174564921,
+   "count_constant": true,
+   "positive_fraction_series_last": 0.9948016725053679
+  },
+  "arrangement_轴对齐": {
+   "fluid": 132651,
+   "nearest_minimum_over_spacing": 0.8677066113868284,
+   "kernel_sum_mean": 0.9999003861390643,
+   "kernel_sum_cv": 0.0007235345947431091,
+   "kernel_sum_cv_interior": 0.0005595783199565273,
+   "kernel_sum_cv_near": 0.0009097751984811436,
+   "kernel_sum_minimum": 0.9910046690782599,
+   "near_surface": 0,
+   "positive_fraction": 0.4243315165358723,
+   "wall_distance_final_minimum_over_spacing": 0.2891306877136235,
+   "finite": true,
+   "wall_distance_minimum_over_spacing": 0.25431263446807906,
+   "count_constant": true,
+   "positive_fraction_series_last": 0.4525710322575781
+  }
+ },
+ "现状：第七轮 A3 的解析": {
+  "t10": -0.003959029283112092,
+  "t8_10": -0.0036923188382526864,
+  "t5": -0.0038663019431052215,
+  "end": [
+   10.08,
+   21.964193472975822,
+   22.047877991864688
+  ],
+  "axis_kinetic_t10": 21.996374995563666,
+  "turned_kinetic_t10": 21.909290702833914
+ },
+ "候选": {
+  "t10": -0.00461825113254033,
+  "t8_10": -0.00438420252152823,
+  "t5": -0.004140029719300942,
+  "end": [
+   10.08,
+   21.96439250471088,
+   22.071454621817146
+  ],
+  "axis_kinetic_t10": 22.014131524969528,
+  "turned_kinetic_t10": 21.912464737122445,
+  "arrangement_转墙": {
+   "fluid": 132735,
+   "nearest_minimum_over_spacing": 0.8801515366401222,
+   "kernel_sum_mean": 1.0008310703756218,
+   "kernel_sum_cv": 0.0007598442717570225,
+   "kernel_sum_cv_interior": 0.0005718886648291047,
+   "kernel_sum_cv_near": 0.0009746530987875657,
+   "kernel_sum_minimum": 0.9920130428764402,
+   "near_surface": 0,
+   "positive_fraction": 0.9996986476814707,
+   "wall_distance_final_minimum_over_spacing": 0.22442043636800363,
+   "finite": true,
+   "wall_distance_minimum_over_spacing": 0.18741907266767274,
+   "count_constant": true,
+   "positive_fraction_series_last": 0.9996986476814707
+  },
+  "arrangement_轴对齐": {
+   "fluid": 132651,
+   "nearest_minimum_over_spacing": 0.8795741069698064,
+   "kernel_sum_mean": 0.9999007122499431,
+   "kernel_sum_cv": 0.0007262056624105069,
+   "kernel_sum_cv_interior": 0.0005626963234691122,
+   "kernel_sum_cv_near": 0.0009139793783269955,
+   "kernel_sum_minimum": 0.9926812838689886,
+   "near_surface": 0,
+   "positive_fraction": 0.4095182094367928,
+   "wall_distance_final_minimum_over_spacing": 0.27036416530609175,
+   "finite": true,
+   "wall_distance_minimum_over_spacing": 0.24320828914642378,
+   "count_constant": true,
+   "positive_fraction_series_last": 0.4364460124688091
+  },
+  "axis_vs_current_axis_t10": 0.0008072479856087167,
+  "turned_vs_current_turned_t10": 0.0007922921526739568
+ }
+}

@@ -1,0 +1,41 @@
+2026-12-07 08:19:08 card 1 lane hydro250: start (tree 2458d39b)
+2026-12-07 08:19:08 card 1 lane hydro250 item 1: [V7_DELTA_DENSITY=1 ]  experiment.wall_crossing.th554_hydrostatic run --case cases/wall_crossing/hydrostatic_2d_n250_g30_crossing_off_hs1_candidate/case.yaml --name hs2_n250_hydro_delta_r01 --device 1 --uuid ae137c668a40f5acaab90a83f7cda175 --time 40 --window-start 30 --save-acceleration
+2026-12-07 08:19:08 card 0 lane cav250: start (tree 2458d39b)
+2026-12-07 08:19:08 card 1 lane hydro500: start (tree 2458d39b)
+2026-12-07 08:19:08 card 0 lane cav250delta: start (tree 2458d39b)
+2026-12-07 08:19:08 card 0 lane flow: start (tree 2458d39b)
+2026-12-07 08:19:08 card 0 lane cav250 item 1: [ ]  experiment.wall_crossing.cavity_run --case cases/lid_driven_cavity_2d_n250_xi0p001_eps0p0025_crossing_hs2_candidate/case.yaml --name hs2_n250_cavity_candidate_r01 --device 0 --uuid fb83f0dafd9e1d38dc05e7ae643e22a8 --t-end 100 --t-max 120 --average-span 20
+2026-12-07 08:19:08 card 1 lane hydro500 item 1: [V7_DELTA_DENSITY=1 ]  experiment.wall_crossing.th554_hydrostatic run --case cases/wall_crossing/hydrostatic_2d_n500_g30_crossing_off_hs1_candidate/case.yaml --name hs2_n500_hydro_delta_r01 --device 1 --uuid ae137c668a40f5acaab90a83f7cda175 --time 40 --window-start 30 --save-acceleration
+2026-12-07 08:19:08 card 0 lane cav250delta item 1: [ ]  experiment.wall_crossing.cavity_run --case cases/lid_driven_cavity_2d_n250_xi0p001_eps0p0025_crossing_hs2_candidate/case.yaml --name hs2_n250_cavity_candidate_delta_r01 --device 0 --uuid fb83f0dafd9e1d38dc05e7ae643e22a8 --t-end 100 --t-max 120 --average-span 20 --extra-switch V7_DELTA_DENSITY=1
+2026-12-07 08:19:08 card 0 lane flow item 1: [V7_FLUID_RELAX_DEVICE=0 ]  experiment.wall_crossing.taylor_couette run --ratio 10 --case cases/general_geometry/taylor_couette_2d_r10_fitted_flush_relax_hs2_candidate/case.yaml --name hs2_tc_r10_candidate_r01 --device 0 --uuid fb83f0dafd9e1d38dc05e7ae643e22a8 --time 120 --average 5 --windows 5 --save-final
+2026-12-07 08:23:28 card 0 lane flow item 1: exit 0
+2026-12-07 08:23:28 card 0 lane flow item 2: [V7_FLUID_RELAX_DEVICE=0 ]  experiment.wall_crossing.taylor_couette run --ratio 10 --case cases/general_geometry/taylor_couette_2d_r10_fitted_flush_relax/case.yaml --name hs2_tc_r10_current_r01 --device 0 --uuid fb83f0dafd9e1d38dc05e7ae643e22a8 --time 120 --average 5 --windows 5 --save-final
+2026-12-07 08:27:49 card 0 lane flow item 2: exit 0
+2026-12-07 08:27:49 card 0 lane flow item 3: [V7_FLUID_RELAX_DEVICE=0 SPH_NONFINITE_CHECK_STEPS=1000 ]  experiment.wall_crossing.box_run --case cases/general_geometry/cavity3d_n50_rot30_walls_layered_poisson_per_layer_hs2_candidate/case.yaml --name hs2_cube_turned_candidate_r01 --device 0 --uuid fb83f0dafd9e1d38dc05e7ae643e22a8 --time 10 --sample-time 0.1
+2026-12-07 08:30:44 card 1 lane hydro250 item 1: exit 0
+2026-12-07 08:30:44 card 1 lane hydro250: end
+2026-12-07 08:39:24 card 0 lane flow item 3: exit 0
+2026-12-07 08:39:24 card 0 lane flow item 4: [V7_FLUID_RELAX_DEVICE=0 SPH_NONFINITE_CHECK_STEPS=1000 ]  experiment.wall_crossing.box_run --case cases/general_geometry/cavity3d_n50_box_half_spaces_hs2_candidate/case.yaml --name hs2_cube_axis_candidate_r01 --device 0 --uuid fb83f0dafd9e1d38dc05e7ae643e22a8 --time 10 --sample-time 0.1
+2026-12-07 08:49:13 card 0 lane flow item 4: exit 0
+2026-12-07 08:49:13 card 0 lane flow: end
+2026-12-07 08:49:18 card 1 lane hydro500 item 1: exit 0
+2026-12-07 08:49:18 card 1 lane hydro500: end
+2026-12-07 08:49:34 card 1 lane timing: start (tree 2458d39b)
+2026-12-07 08:49:34 card 1 lane timing item 1: [ ]  experiment.wall_crossing.dual_timing --device-map 1 --uuid ae137c668a40f5acaab90a83f7cda175 --out C:/Users/cchen/PycharmProjects/vulkan-demo-wall-crossing/logs/hs2/timing/n1000 --rounds 3 --max-steps 12000 --warmup 3000 --no-anatomy --entry current=cases/lid_driven_cavity_2d_n1000_xi0p001_eps0p0025_crossing/case.yaml --entry candidate=cases/lid_driven_cavity_2d_n1000_xi0p001_eps0p0025_crossing_hs2_candidate/case.yaml --entry candidate_delta=cases/lid_driven_cavity_2d_n1000_xi0p001_eps0p0025_crossing_hs2_candidate/case.yaml;V7_DELTA_DENSITY=1
+2026-12-07 08:52:30 card 1 lane timing item 1: exit 0
+2026-12-07 08:52:30 card 1 lane timing item 2: [ ]  experiment.wall_crossing.dual_timing --device-map 1 --uuid ae137c668a40f5acaab90a83f7cda175 --out C:/Users/cchen/PycharmProjects/vulkan-demo-wall-crossing/logs/hs2/timing/cavity3d_1m --rounds 3 --max-steps 4000 --warmup 1500 --no-anatomy --entry current=cases/cavity3d_1m_crossing/case.yaml --entry candidate=cases/cavity3d_1m_crossing_hs2_candidate/case.yaml --entry candidate_delta=cases/cavity3d_1m_crossing_hs2_candidate/case.yaml;V7_DELTA_DENSITY=1
+2026-12-07 08:58:30 card 1 lane timing item 2: exit 0
+2026-12-07 08:58:30 card 1 lane timing: end
+2026-12-07 08:58:59 card 0 lane cav250 item 1: exit 0
+2026-12-07 08:58:59 card 0 lane cav250: end
+2026-12-07 09:00:02 card 0 lane cav250delta item 1: exit 0
+2026-12-07 09:00:02 card 0 lane cav250delta: end
+2026-12-07 09:09:41 card 1 lane cav250xi6: start (tree 2458d39b)
+2026-12-07 09:09:41 card 0 lane cav250difference: start (tree 2458d39b)
+2026-12-07 09:09:41 card 1 lane cav250xi6 item 1: [ ]  experiment.wall_crossing.cavity_run --case cases/lid_driven_cavity_2d_n250_xi0p001_eps0p0025_crossing_hs2_xi6/case.yaml --name hs2_n250_cavity_xi6_r01 --device 1 --uuid ae137c668a40f5acaab90a83f7cda175 --t-end 100 --t-max 120 --average-span 20
+2026-12-07 09:09:41 card 0 lane cav250difference item 1: [ ]  experiment.wall_crossing.cavity_run --case cases/lid_driven_cavity_2d_n250_xi0p001_eps0p0025_crossing_hs2_difference/case.yaml --name hs2_n250_cavity_difference_r01 --device 0 --uuid fb83f0dafd9e1d38dc05e7ae643e22a8 --t-end 100 --t-max 120 --average-span 20
+2026-12-07 09:24:43 card 0 lane cav250difference item 1: exit 0
+2026-12-07 09:24:43 card 0 lane cav250difference: end
+2026-12-07 09:24:51 card 1 lane cav250xi6 item 1: exit 0
+2026-12-07 09:24:51 card 1 lane cav250xi6: end
+2026-12-07 09:29:17 hs2 runs done; tables in claude/hs2
