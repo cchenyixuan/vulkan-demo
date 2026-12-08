@@ -86,11 +86,16 @@ RUNS = {
     "r10_re1_d1001_cfl0p075": (10, 0.2, 0.05),       # B: C_CFL 0.075, dt halved, nu dt / dx^2 = 0.12
     "r5_re1_d1001_c5": (5, 0.2, 0.05),               # B': R1 / h = 5 with c0 = 5: dt doubled, nu dt / dx^2 = 0.24
     "r10_re1_d1001_walls": (10, 0.2, 0.05),          # C: as A with the wall layers made again (WALL_VARIANT)
+    # (2026-12-08 final brief, thesis 5.6.3) three levels at nu dt / dx^2 = 0.12, Re = 1, the main case otherwise
+    "f20": (20, 0.2, 0.05),                          # dx 6.25e-3 m, dt 9.375e-5 s (C_CFL 0.0375)
+    "f10": (10, 0.2, 0.05),                          # dx 1.25e-2 m, dt 3.75e-4 s (C_CFL 0.075)
+    "f5": (5, 0.2, 0.05),                            # dx 2.5e-2 m, dt 1.5e-3 s (C_CFL 0.15, r5_re1's)
 }
 # run -> (c0, C_CFL) where not (SPEED_OF_SOUND, CFL): c0 / 4 and CFL / 4 keep dt = CFL h / c0 = 7.5e-4 s and bring
 # Omega R1 / c0 back to the main run's 0.01
 SOUND = {"r10_re0p25_c2p5": (2.5, 0.0375), "r10_re1_d1001_cfl0p075": (SPEED_OF_SOUND, 0.075),
-         "r5_re1_d1001_c5": (5.0, CFL)}
+         "r5_re1_d1001_c5": (5.0, CFL), "f20": (SPEED_OF_SOUND, 0.0375), "f10": (SPEED_OF_SOUND, 0.075),
+         "f5": (SPEED_OF_SOUND, CFL)}
 DEFRAG_CADENCE = 1000
 # run -> how its wall layers are made where not the loader's own way (run C of the fast-particle brief): constants of
 # utils/wall_layers_v7's relaxation, set for the time of this run's load only (wall_variant below; the module's
@@ -98,8 +103,10 @@ DEFRAG_CADENCE = 1000
 WALL_VARIANT = {"r10_re1_d1001_walls": {"seeding": "fibonacci", "fibonacci_offset": 0.36, "LAYER_TOLERANCE": 0.0,
                                         "max_iterations": 30}}
 # run -> the defrag cadence where not DEFRAG_CADENCE
-CADENCE = {"r10_re1_d1001": 1001, "r10_re1_d1001_cfl0p075": 1001, "r5_re1_d1001_c5": 1001, "r10_re1_d1001_walls": 1001}
-MESH_DIRECTORY = {10: "spherical_couette_r10_re1", 5: "spherical_couette_r5_re1"}
+# (f5: 500 steps = 0.75 s, the final brief's sample interval; the defrag order changes the round-off only)
+CADENCE = {"r10_re1_d1001": 1001, "r10_re1_d1001_cfl0p075": 1001, "r5_re1_d1001_c5": 1001, "r10_re1_d1001_walls": 1001,
+           "f5": 500}
+MESH_DIRECTORY = {10: "spherical_couette_r10_re1", 5: "spherical_couette_r5_re1", 20: "spherical_couette_f20"}
 
 
 def case_directory(run: str) -> pathlib.Path:
@@ -518,8 +525,42 @@ class wall_variant:
         return False
 
 
-def run(arguments) -> int:
+def mesh_triangles(ratio: int) -> int:
+    """The triangles of the two meshes of a spacing (the OBJ files' face lines)."""
+    total = 0
+    for name in ("inner.obj", "outer.obj"):
+        with open(CASE_ROOT / MESH_DIRECTORY[int(ratio)] / name, "rb") as handle:
+            total += sum(1 for line in handle if line.startswith(b"f "))
+    return total
+
+
+def load_case_cached(run: str, case_path: pathlib.Path, cache: str) -> tuple:
+    """(case, how): the loaded case; with cache (default off: '') a pickle of it, made at the first load and taken
+    instead of loading as long as case.yaml's bytes and the run's wall variant are the ones it was made from."""
+    import hashlib
+    import pickle
     from experiment.v7.utils.case_loader_v7 import load_case_v7
+    key = {"run": run, "case_sha256": hashlib.sha256(case_path.read_bytes()).hexdigest(),
+           "wall_variant": WALL_VARIANT.get(run)}
+    if cache:
+        cache_path = pathlib.Path(cache)
+        key_path = cache_path.with_name(cache_path.name + ".json")
+        if cache_path.exists() and key_path.exists() and json.loads(key_path.read_text(encoding="utf-8")) == key:
+            with open(cache_path, "rb") as handle:
+                return pickle.load(handle), f"cache {cache_path.name}"
+    with wall_variant(WALL_VARIANT.get(run)):
+        case = load_case_v7(case_path)
+    if cache:
+        temporary = cache_path.with_name(cache_path.name + ".partial")
+        with open(temporary, "wb") as handle:
+            pickle.dump(case, handle, protocol=pickle.HIGHEST_PROTOCOL)
+        os.replace(temporary, cache_path)
+        key_path.write_text(json.dumps(key), encoding="utf-8", newline="\n")
+    return case, "loaded"
+
+
+def run(arguments) -> int:
+    import pickle
     from experiment.wall_crossing.chain_runner import run_chain
     from experiment.wall_crossing.hydrostatic import read_fluid_state_of_chain
 
@@ -530,14 +571,20 @@ def run(arguments) -> int:
     (out / "intervals").mkdir(parents=True, exist_ok=True)
     case_path = case_directory(arguments.run) / "case.yaml"
     load_began = time.perf_counter()
-    with wall_variant(WALL_VARIANT.get(arguments.run)):
-        case = load_case_v7(case_path)
+    case, case_source = load_case_cached(arguments.run, case_path, arguments.case_cache)
     load_seconds = time.perf_counter() - load_began
+    print(f"[spherical_couette] case: {case_source} in {load_seconds:.1f} s", flush=True)
     timestep = float(case.physics.timestep)
     if abs(timestep / p["timestep"] - 1.0) > 1e-6:
         raise SystemExit(f"the case's dt {timestep} is not the brief's {p['timestep']}")
     cadence = int(case.numerics.defrag_cadence)
     sample_steps = cadence
+    if arguments.sample_time:
+        # --sample-time (default off: every defrag boundary): a sample every this many seconds, a multiple of the cadence
+        sample_steps = cadence * max(1, int(round(arguments.sample_time / timestep / cadence)))
+        if abs(sample_steps * timestep / arguments.sample_time - 1.0) > 1e-6:
+            raise SystemExit(f"--sample-time {arguments.sample_time} is not a multiple of the defrag cadence "
+                             f"({cadence} steps = {cadence * timestep:g} s)")
     interval = INTERVAL_VISCOUS * p["viscous_time"]
     maximum_time = arguments.max_time if arguments.max_time else MAX_VISCOUS * p["viscous_time"]
     minimum_time = arguments.min_time if arguments.min_time is not None else MIN_VISCOUS * p["viscous_time"]
@@ -547,9 +594,9 @@ def run(arguments) -> int:
     end_time = arguments.end_time if arguments.end_time else None
     if end_time is not None:
         maximum_time = end_time
-        total_steps = int(math.ceil(maximum_time / timestep / cadence - 1e-6)) * cadence
+        total_steps = int(math.ceil(maximum_time / timestep / sample_steps - 1e-6)) * sample_steps
     else:
-        total_steps = int(math.ceil(maximum_time / timestep / cadence)) * cadence
+        total_steps = int(math.ceil(maximum_time / timestep / sample_steps)) * sample_steps
     spacing, support, omega = p["spacing"], p["support"], p["omega"]
     fluid_count = int(case.initial.positions.shape[0])
     wall_count = int(case.wall_source.count)
@@ -578,6 +625,75 @@ def run(arguments) -> int:
     # meridional rms with and without the particles whose meridional speed exceeds --fast-speed, and those particles
     fast_rows: list = []
     fast_samples: list = []
+    # --slab-files (default off): every slab sample to slab_samples/slab_<step>.npz when taken (the list keeps the file)
+    slab_directory = out / "slab_samples"
+    if arguments.slab_files:
+        slab_directory.mkdir(exist_ok=True)
+    # --checkpoint (default off): at the first sample of every interval the restart state of every slab (merged) and
+    # everything the run has summed so far (checkpoint/state_<step>.npz, progress_<step>.pkl, latest.json); --resume
+    # continues from the latest one
+    checkpoint_directory = out / "checkpoint"
+    restart = None
+    resumed_from = []
+    if arguments.resume:
+        latest = json.loads((checkpoint_directory / "latest.json").read_text(encoding="utf-8"))
+        start_step = int(latest["step"])
+        with np.load(checkpoint_directory / f"state_{start_step:09d}.npz") as archive:
+            state = {key: archive[key] for key in archive.files if not key.startswith("_")}
+            stored_offset = float(archive["_stored_density_offset"])
+            volume_constraint = {key: float(archive[key]) for key in archive.files
+                                 if key.startswith("_volume_constraint_")} or None
+            if int(archive["_step"]) != start_step:
+                raise SystemExit(f"checkpoint state of step {int(archive['_step'])}, latest.json says {start_step}")
+        with open(checkpoint_directory / f"progress_{start_step:09d}.pkl", "rb") as handle:
+            progress = pickle.load(handle)
+        if progress["step"] != start_step or state["position_voxel_id"].shape[0] != fluid_count:
+            raise SystemExit("the checkpoint's progress or state does not match")
+        intervals.extend(progress["intervals"])
+        history.extend(progress["history"])
+        slabs.extend(progress["slabs"])
+        fast_rows.extend(progress["fast_rows"])
+        fast_samples.extend(progress["fast_samples"])
+        clock.update(progress["clock"])
+        clock["last_end"] = None
+        clock["previous_step"] = None
+        resumed_from = progress.get("resumed_from", []) + [start_step]
+        restart = {"state": state, "stored_offset": stored_offset, "step": start_step,
+                   "volume_constraint": volume_constraint}
+        print(f"[spherical_couette] resume from step {start_step} (t = {start_step * timestep:g} s), "
+              f"{len(intervals)} intervals, {len(history)} samples so far", flush=True)
+
+    def save_checkpoint(step: int, simulators: list) -> None:
+        from experiment.validation.cavity_runner import read_restart_state
+        began = time.perf_counter()
+        parts = [read_restart_state(simulator) for simulator in simulators]
+        merged = {key: np.concatenate([part[key] for part in parts]) for key in parts[0]}
+        if merged["position_voxel_id"].shape[0] != fluid_count:
+            raise RuntimeError(f"checkpoint at step {step}: {merged['position_voxel_id'].shape[0]} rows of {fluid_count}")
+        checkpoint_directory.mkdir(exist_ok=True)
+        temporary = checkpoint_directory / f"state_{step:09d}.partial.npz"
+        np.savez(temporary, _stored_density_offset=np.float64(simulators[0].stored_density_offset()),
+                 _step=np.int64(step), **simulators[0].volume_constraint_checkpoint_entries(), **merged)
+        os.replace(temporary, checkpoint_directory / f"state_{step:09d}.npz")
+        saved_clock = {key: clock[key] for key in ("stepping", "stepped_steps", "sampling", "checkpoint_seconds")}
+        saved_clock["elapsed_before"] = clock["elapsed_before"] + (time.perf_counter() - clock["segment_start"])
+        progress = {"step": step, "intervals": intervals, "history": history, "slabs": slabs, "fast_rows": fast_rows,
+                    "fast_samples": fast_samples, "resumed_from": resumed_from, "clock": saved_clock}
+        temporary = checkpoint_directory / f"progress_{step:09d}.partial.pkl"
+        with open(temporary, "wb") as handle:
+            pickle.dump(progress, handle, protocol=pickle.HIGHEST_PROTOCOL)
+        os.replace(temporary, checkpoint_directory / f"progress_{step:09d}.pkl")
+        (checkpoint_directory / "latest.json.partial").write_text(json.dumps({"step": step, "time": step * timestep}),
+                                                                   encoding="utf-8", newline="\n")
+        os.replace(checkpoint_directory / "latest.json.partial", checkpoint_directory / "latest.json")
+        for old in checkpoint_directory.glob("*_*.*"):
+            if f"{step:09d}" not in old.name:
+                old.unlink()
+        clock["checkpoint_seconds"] += time.perf_counter() - began
+        print(f"[spherical_couette] checkpoint at step {step} (t = {step * timestep:g} s) in "
+              f"{time.perf_counter() - began:.1f} s", flush=True)
+    clock.setdefault("elapsed_before", 0.0)
+    clock.setdefault("checkpoint_seconds", 0.0)
     # --trace-steps (default off): the step-by-step read-back of spherical_couette_trace.py
     tracer = None
     if arguments.trace_steps:
@@ -709,13 +825,21 @@ def run(arguments) -> int:
             tracer.consider(step, positions, velocities, meridional)
         if alive != fluid_count or not np.isfinite(velocities).all():
             raise RuntimeError(f"step {step}: alive {alive} of {fluid_count}, finite {bool(np.isfinite(velocities).all())}")
-        # the meridional slab |y| < h of every other sample from the second interval on (the field)
-        if index >= 1 and (step // sample_steps) % 2 == 0:
+        # the meridional slab |y| < h of every other sample (--slab-every) from the second interval on (the field)
+        if index >= 1 and (step // sample_steps) % arguments.slab_every == 0:
             in_slab = np.abs(positions[:, 1]) < support
-            slabs.append({"time": now, "interval": index,
-                          "positions": positions[in_slab].astype(np.float32),
-                          "volumes": (masses[in_slab] / state["densities"][in_slab]).astype(np.float32),
-                          "velocities": velocities[in_slab].astype(np.float32)})
+            slab = {"time": now, "interval": index,
+                    "positions": positions[in_slab].astype(np.float32),
+                    "volumes": (masses[in_slab] / state["densities"][in_slab]).astype(np.float32),
+                    "velocities": velocities[in_slab].astype(np.float32)}
+            if arguments.slab_files:
+                file_name = f"slab_{step:09d}.npz"
+                np.savez_compressed(slab_directory / file_name, time=np.array(now), step=np.array(step),
+                                    interval=np.array(index), densities=state["densities"][in_slab].astype(np.float32),
+                                    pressures=state["pressures"][in_slab].astype(np.float32),
+                                    **{key: slab[key] for key in ("positions", "volumes", "velocities")})
+                slab = {"time": now, "interval": index, "file": file_name}
+            slabs.append(slab)
         # the steady test at the first sample of a new interval (the intervals before it are complete)
         complete = index
         if end_time is not None and now >= end_time - 1e-6:
@@ -736,17 +860,20 @@ def run(arguments) -> int:
             print(f"[spherical_couette] t = {now:.2f}: e per interval {['%.4e' % value for value in errors]}, "
                   f"steady start {start}", flush=True)
         clock["sampling"] += time.perf_counter() - began
+        if arguments.checkpoint and index >= 1 and s["samples"] == 1:
+            save_checkpoint(step, simulators)
         clock["last_end"] = time.perf_counter()
 
     end_reason = "time limit"
     started = time.perf_counter()
+    clock["segment_start"] = started
     with LoggedRun(kind="spherical_couette", case=str(case_path.relative_to(REPOSITORY_ROOT)).replace("\\", "/"),
                    gpu_uuids=arguments.uuid or None) as log:
         log.extra["name"] = name
         try:
             run_chain(case, devices, total_steps, sample_steps, on_sample, expected_uuids=arguments.uuid or None,
                       application_name="spherical_couette", check_cadence=1 if tracer is not None else 0,
-                      on_check=tracer.on_check if tracer is not None else None)
+                      on_check=tracer.on_check if tracer is not None else None, restart=restart)
         except Finished as finished:
             end_reason = str(finished) if end_time is not None else f"steady: {finished}"
         log.extra["end_reason"] = end_reason
@@ -759,6 +886,11 @@ def run(arguments) -> int:
         start = int(round(arguments.window_start / interval))
         end_reason += f"; window fixed from interval {start} (steady test: " + \
             ("not passed" if steady_test is None else f"from interval {steady_test}") + ")"
+    elif arguments.window_intervals:
+        # --window-intervals (default off): the window = the last N complete intervals
+        start = max(0, len(intervals) - arguments.window_intervals)
+        end_reason += f"; window = the last {arguments.window_intervals} intervals (steady test: " + \
+            ("not passed" if steady_test is None else f"from interval {steady_test}") + ")"
     elif start is None:
         start = max(0, len(intervals) - 2)
         end_reason += "; steady test not passed, window = the last two intervals"
@@ -769,9 +901,10 @@ def run(arguments) -> int:
             window.add(accumulator)
     window.save(out / "window.npz")
     window_slabs = [slab for slab in slabs if start <= slab["interval"] < len(intervals)]
-    np.savez_compressed(out / "slabs.npz", **{f"{key}_{index:03d}": value for index, slab in enumerate(window_slabs)
-                                              for key, value in slab.items() if key not in ("time", "interval")},
-                        times=np.array([slab["time"] for slab in window_slabs]))
+    if not arguments.slab_files:
+        np.savez_compressed(out / "slabs.npz", **{f"{key}_{index:03d}": value for index, slab in enumerate(window_slabs)
+                                                  for key, value in slab.items() if key not in ("time", "interval")},
+                            times=np.array([slab["time"] for slab in window_slabs]))
     if arguments.pole_cap:
         np.savez_compressed(out / "poles.npz", times=np.array([sample["time"] for sample in pole_samples]),
                             steps=np.array([sample["step"] for sample in pole_samples]),
@@ -792,6 +925,7 @@ def run(arguments) -> int:
         writer = csv.DictWriter(handle, fieldnames=list(history[0].keys()))
         writer.writeheader()
         writer.writerows(history)
+    elapsed_total = elapsed + clock["elapsed_before"]
     summary = {"run": arguments.run, "name": name, "case": str(case_path.relative_to(REPOSITORY_ROOT)).replace("\\", "/"),
                "devices": devices, "uuids": arguments.uuid, "parameters": p, "fluid_particles": fluid_count,
                "wall_particles": wall_count, "steps": history[-1]["step"], "t_end": history[-1]["time"],
@@ -807,6 +941,12 @@ def run(arguments) -> int:
                "environment": {key: value for key, value in os.environ.items() if key.startswith("V7_")},
                "defrag_cadence": cadence, "fast_speed": arguments.fast_speed or None,
                "wall_variant": WALL_VARIANT.get(arguments.run),
+               "sample_steps": sample_steps, "sample_time": sample_steps * timestep, "slab_every": arguments.slab_every,
+               "slab_files": [slab["file"] for slab in slabs] if arguments.slab_files else None,
+               "window_slab_files": [slab["file"] for slab in window_slabs] if arguments.slab_files else None,
+               "window_intervals": arguments.window_intervals or None, "case_source": case_source,
+               "resumed_from": resumed_from, "elapsed_seconds_all_segments": elapsed_total,
+               "checkpoint_seconds": clock["checkpoint_seconds"], "mesh_triangles": mesh_triangles(p["ratio"]),
                "trace": None if tracer is None else {"steps": arguments.trace_steps, "trigger": arguments.trace_speed,
                                                      "events": tracer.summaries, "check_cadence": 1}}
     (out / "summary.json").write_text(json.dumps(summary, indent=1), encoding="utf-8", newline="\n")
@@ -865,6 +1005,63 @@ def linear_mls(positions: np.ndarray, volumes: np.ndarray, values: np.ndarray, p
     return result
 
 
+def export_bins(name: str, summary: dict, window: "Accumulator", data: pathlib.Path) -> None:
+    """The (rho, z) bins the v_phi error is computed on, time-averaged over the window: data/bins_<name>.npz."""
+    p = summary["parameters"]
+    spacing, omega = p["spacing"], p["omega"]
+    rho_bins = int(math.ceil(OUTER / spacing))
+    z_bins = 2 * rho_bins
+    a = window.arrays
+    count = a["bin_count"].reshape(rho_bins, z_bins)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        mean = {key: (a[f"bin_{key}"].reshape(rho_bins, z_bins) / count) for key in ("v", "exact", "exact2", "vrho", "vz")}
+    np.savez_compressed(
+        data / f"bins_{name}.npz", rho_centre=((np.arange(rho_bins) + 0.5) * spacing).astype(np.float64),
+        z_centre=(-OUTER + (np.arange(z_bins) + 0.5) * spacing).astype(np.float64), particle_samples=count.astype(np.int64),
+        samples=np.array(window.scalars["samples"]), v_phi=mean["v"].astype(np.float32),
+        v_phi_exact=mean["exact"].astype(np.float32), v_phi_exact_squared=mean["exact2"].astype(np.float32),
+        v_rho=mean["vrho"].astype(np.float32), v_z=mean["vz"].astype(np.float32),
+        description=np.array(
+            f"spherical Couette {name}: the axisymmetric (rho, z) bins of dx = {spacing:g} m (index [rho, z]) the v_phi "
+            f"error is computed on, time averages over the window t = {summary['window'][0]:g}-{summary['window'][1]:g} s "
+            f"({window.scalars['samples']} samples): particle_samples = fluid particles summed over the samples; v_phi, "
+            f"v_rho, v_z = the bins' mean (m/s); v_phi_exact, v_phi_exact_squared = the mean of the Stokes value and of "
+            f"its square at the particles' own (r, theta); vphi_error = sqrt(sum N (v_phi - v_phi_exact)^2 / "
+            f"sum N v_phi_exact_squared); Omega R1 = {omega * INNER:g} m/s; empty bins NaN"))
+
+
+def export_samples(name: str, out: pathlib.Path, summary: dict, data: pathlib.Path) -> None:
+    """Every sample's largest |v| (and, with --fast-speed, where it is and the fast counts): data/samples_<name>.csv."""
+    with open(out / "samples.csv", newline="", encoding="utf-8") as handle:
+        rows = list(csv.DictReader(handle))
+    fast = {}
+    if (out / "fast_samples.csv").exists():
+        with open(out / "fast_samples.csv", newline="", encoding="utf-8") as handle:
+            fast = {row["step"]: row for row in csv.DictReader(handle)}
+    p = summary["parameters"]
+    header = ["step", "time", "alive", "speed_maximum", "speed_maximum_over_omega_R1", "speed_maximum_x",
+              "speed_maximum_y", "speed_maximum_z", "meridional_maximum", "count_speed_above_0p2",
+              "count_meridional_above_0p05", "count_meridional_above_0p2", "wall_distance_inner_over_dx",
+              "wall_distance_outer_over_dx", "kinetic_energy", "gradient_fallbacks", "correction_fallbacks", "overflow"]
+    with open(data / f"samples_{name}.csv", "w", newline="", encoding="utf-8") as handle:
+        handle.write(f"# spherical Couette {name}: every sample (every {summary.get('sample_time', 0):g} s): the largest |v| "
+                     f"of the whole fluid (m/s) and where it is; meridional_maximum = the largest |(v_rho, v_z)|; the "
+                     f"counts of the particles above 0.2 m/s (|v|) and above 0.05 / 0.2 m/s (meridional speed); the "
+                     f"smallest distance to each sphere (exact radii, dx); Omega R1 = {p['omega'] * INNER:g} m/s\n")
+        writer = csv.writer(handle, lineterminator="\n")
+        writer.writerow(header)
+        for row in rows:
+            extra = fast.get(row["step"], {})
+            writer.writerow([row["step"], row["time"], row["alive"], row["speed_maximum"],
+                             f"{float(row['speed_maximum']) / (p['omega'] * INNER):.6g}",
+                             extra.get("speed_x", ""), extra.get("speed_y", ""), extra.get("speed_z", ""),
+                             extra.get("meridional_maximum", ""), extra.get("count_speed_above_high", ""),
+                             extra.get("count_meridional_above_fast", ""), extra.get("count_meridional_above_high", ""),
+                             row["wall_distance_inner_over_dx"], row["wall_distance_outer_over_dx"],
+                             row["kinetic_energy"], row["gradient_fallbacks"], row["correction_fallbacks"],
+                             row["overflow"]])
+
+
 def command_export(arguments) -> int:
     name = arguments.name or arguments.run
     out = OUT_ROOT / name
@@ -873,13 +1070,15 @@ def command_export(arguments) -> int:
     window = Accumulator.load(out / "window.npz")
     a = window.arrays
     spacing, support, omega = p["spacing"], p["support"], p["omega"]
-    (DATA / "profiles").mkdir(parents=True, exist_ok=True)
-    (DATA / "field").mkdir(parents=True, exist_ok=True)
+    # --data (default off): a subdirectory of DATA for this run's files (the final brief: final/<level>)
+    data = DATA / arguments.data if arguments.data else DATA
+    (data / "profiles").mkdir(parents=True, exist_ok=True)
+    (data / "field").mkdir(parents=True, exist_ok=True)
     width = spacing / 2.0
     centres = INNER + width * (np.arange(a["equator_count"].size) + 0.5)
     for label, sin_theta in (("equator", 1.0), ("theta45", math.sqrt(0.5))):
         count = a[f"{label}_count"]
-        with open(DATA / "profiles" / f"{name}_{label}.csv", "w", newline="", encoding="utf-8") as handle:
+        with open(data / "profiles" / f"{name}_{label}.csv", "w", newline="", encoding="utf-8") as handle:
             handle.write(f"# spherical Couette {name}: v_phi (m/s) in radial bins of dx/2 = {width:g} m, time average "
                          f"over the window t = {summary['window'][0]:g}-{summary['window'][1]:g} s "
                          f"({window.scalars['samples']} samples), every fluid particle "
@@ -903,6 +1102,9 @@ def command_export(arguments) -> int:
                                  f"{exact_mean:.8e}",
                                  f"{float(exact_vphi(np.array([centre]), np.array([sin_theta]), omega)[0]):.8e}",
                                  f"{(mean - exact_mean) / (omega * INNER):.6e}"])
+    if arguments.data:
+        export_bins(name, summary, window, data)
+        export_samples(name, out, summary, data)
     # the meridional field: x-z plane (y = 0), linear MLS of every kept sample's slab, averaged
     began = time.time()
     coordinate = np.linspace(-OUTER, OUTER, FIELD_NODES)
@@ -912,24 +1114,38 @@ def command_export(arguments) -> int:
     nodes = np.column_stack([grid_x[reach], np.zeros(int(reach.sum())), grid_z[reach]])
     sums = np.zeros((nodes.shape[0], 3))
     counts = np.zeros(nodes.shape[0])
-    with np.load(out / "slabs.npz") as archive:
-        times = archive["times"]
-        step = max(1, int(math.ceil(len(times) / arguments.field_samples)))
-        used = list(range(0, len(times), step))
-        for index in used:
-            # the Cartesian components (v_x, v_y, v_z), interpolated; on the plane y = 0: v_phi = sign(x) v_y and the
-            # meridional speed = |(v_x, v_z)| (a scalar v_phi or |v_m| per particle would carry each particle's own
-            # e_phi into the interpolation: wrong near the axis, and |v_m| rectifies the particle noise)
-            values = archive[f"velocities_{index:03d}"].astype(np.float64)
-            positions = archive[f"positions_{index:03d}"].astype(np.float64)
-            volumes = archive[f"volumes_{index:03d}"].astype(np.float64)
-            interpolated = np.full((nodes.shape[0], 3), np.nan)
-            for chunk in range(0, nodes.shape[0], 20000):
-                interpolated[chunk:chunk + 20000] = linear_mls(positions, volumes, values, nodes[chunk:chunk + 20000],
-                                                               support)
-            finite = np.isfinite(interpolated).all(axis=1)
-            sums[finite] += interpolated[finite]
-            counts[finite] += 1
+    files = summary.get("window_slab_files")
+
+    def slab_sample(index: int) -> tuple:
+        """(time, positions, volumes, velocities) of the window's slab sample index (slab_samples/ or slabs.npz)."""
+        if files:
+            with np.load(out / "slab_samples" / files[index]) as archive:
+                return (float(archive["time"]), archive["positions"].astype(np.float64),
+                        archive["volumes"].astype(np.float64), archive["velocities"].astype(np.float64))
+        with np.load(out / "slabs.npz") as archive:
+            return (float(archive["times"][index]), archive[f"positions_{index:03d}"].astype(np.float64),
+                    archive[f"volumes_{index:03d}"].astype(np.float64),
+                    archive[f"velocities_{index:03d}"].astype(np.float64))
+    if files:
+        available = len(files)
+    else:
+        with np.load(out / "slabs.npz") as archive:
+            available = len(archive["times"])
+    step = max(1, int(math.ceil(available / arguments.field_samples)))
+    used = list(range(0, available, step))
+    times = {}
+    for index in used:
+        # the Cartesian components (v_x, v_y, v_z), interpolated; on the plane y = 0: v_phi = sign(x) v_y and the
+        # meridional speed = |(v_x, v_z)| (a scalar v_phi or |v_m| per particle would carry each particle's own
+        # e_phi into the interpolation: wrong near the axis, and |v_m| rectifies the particle noise)
+        times[index], positions, volumes, values = slab_sample(index)
+        interpolated = np.full((nodes.shape[0], 3), np.nan)
+        for chunk in range(0, nodes.shape[0], 20000):
+            interpolated[chunk:chunk + 20000] = linear_mls(positions, volumes, values, nodes[chunk:chunk + 20000],
+                                                           support)
+        finite = np.isfinite(interpolated).all(axis=1)
+        sums[finite] += interpolated[finite]
+        counts[finite] += 1
     components = np.full((FIELD_NODES, FIELD_NODES, 3), np.nan)
     with np.errstate(invalid="ignore"):
         components[reach] = sums / counts[:, None]
@@ -938,7 +1154,7 @@ def command_export(arguments) -> int:
     sin_theta = np.abs(grid_x) / np.maximum(radius, 1e-300)
     with np.errstate(divide="ignore", invalid="ignore"):
         exact = np.where(valid, exact_vphi(np.maximum(radius, 1e-300), sin_theta, omega), np.nan)
-    np.savez_compressed(DATA / "field" / f"meridional_{name}.npz",
+    np.savez_compressed(data / "field" / f"meridional_{name}.npz",
                         x=coordinate.astype(np.float32), z=coordinate.astype(np.float32),
                         v_phi=field[:, :, 0].astype(np.float32), v_meridional=field[:, :, 1].astype(np.float32),
                         v_phi_exact=exact.astype(np.float32), valid=valid,
@@ -1075,9 +1291,13 @@ def command_compare(arguments) -> int:
 # ----------------------------------------------------------------------------------------------------------- finish
 
 def command_finish(arguments) -> int:
-    DATA.mkdir(parents=True, exist_ok=True)
+    # --data / --runs (default off): only these runs, their runs.csv and histories in a subdirectory of DATA
+    data = DATA / arguments.data if arguments.data else DATA
+    data.mkdir(parents=True, exist_ok=True)
+    chosen = set(arguments.runs.split(",")) if arguments.runs else None
     rows = []
-    for directory in sorted(path for path in OUT_ROOT.iterdir() if (path / "summary.json").exists()):
+    for directory in sorted(path for path in OUT_ROOT.iterdir() if (path / "summary.json").exists()
+                            and (chosen is None or path.name in chosen)):
         summary = json.loads((directory / "summary.json").read_text(encoding="utf-8"))
         summary["name"] = directory.name          # a run directory renamed afterwards keeps its own label
         p, w = summary["parameters"], summary["window_measures"]
@@ -1095,8 +1315,9 @@ def command_finish(arguments) -> int:
                      f"{summary['steps_per_second']:.3f}", f"{summary['throughput_fluid']:.6e}",
                      f"{w['vphi_error_particles']:.5e}", f"{w['vmerid_rms_particles']:.5e}",
                      f"{inner_min:.4f}", f"{outer_min:.4f}",
-                     w["gradient_fallbacks"], w["correction_fallbacks"], w["overflow"], summary["end_reason"]])
-        history = DATA / f"history_{summary['name']}.csv"
+                     w["gradient_fallbacks"], w["correction_fallbacks"], w["overflow"], summary["end_reason"]]
+                    + ([summary.get("mesh_triangles") or mesh_triangles(p["ratio"])] if arguments.data else []))
+        history = data / f"history_{summary['name']}.csv"
         with open(history, "w", newline="", encoding="utf-8") as handle:
             handle.write(f"# spherical Couette {summary['name']}: every interval of {summary['interval']:g} s "
                          f"(2 viscous times); vphi_error = the binned (rho, z) error (Taylor-Couette definition), "
@@ -1124,8 +1345,8 @@ def command_finish(arguments) -> int:
               "torque_wall_deviation_percent", "torque_fit_deviation_percent", "vphi_error", "vmerid_rms", "lost",
               "min_wall_distance", "steps_per_second", "throughput_fluid", "vphi_error_particles",
               "vmerid_rms_particles", "min_wall_distance_inner", "min_wall_distance_outer", "gradient_fallbacks",
-              "correction_fallbacks", "overflow", "end_reason"]
-    with open(DATA / "runs.csv", "w", newline="", encoding="utf-8") as handle:
+              "correction_fallbacks", "overflow", "end_reason"] + (["mesh_triangles"] if arguments.data else [])
+    with open(data / "runs.csv", "w", newline="", encoding="utf-8") as handle:
         handle.write("# spherical Couette (thesis 5.6): one row per run; torques in N m (exact = Stokes, 8 pi mu Omega R1^3 "
                      "R2^3 / (R2^3 - R1^3)); torque_wall = the fit of v_phi = a rho + b rho / r^3 over the fluid within 2h "
                      "of the inner sphere (phase 2's rotating-sphere measure), torque_fit = the fit of omega = A + B / r^3 "
@@ -1135,7 +1356,7 @@ def command_finish(arguments) -> int:
         writer = csv.writer(handle, lineterminator="\n")
         writer.writerow(header)
         writer.writerows(rows)
-    print(f"[spherical_couette] finish: {len(rows)} runs -> {DATA.relative_to(REPOSITORY_ROOT)}", flush=True)
+    print(f"[spherical_couette] finish: {len(rows)} runs -> {data}", flush=True)
     return 0
 
 
@@ -1169,15 +1390,31 @@ def main() -> int:
                              "particle and its neighbourhood back after each of the next N steps (trace_event<k>.npz)")
     runner.add_argument("--trace-speed", type=float, default=0.05, help="--trace-steps: the trigger (m/s)")
     runner.add_argument("--trace-events", type=int, default=3, help="--trace-steps: at most this many traces")
+    runner.add_argument("--sample-time", type=float, default=0.0,
+                        help="default off: a sample every this many seconds (a multiple of the defrag cadence)")
+    runner.add_argument("--slab-every", type=int, default=2, help="the slab |y| < h of every N-th sample (default 2)")
+    runner.add_argument("--slab-files", action="store_true",
+                        help="default off: every slab sample to slab_samples/ when taken, not slabs.npz at the end")
+    runner.add_argument("--window-intervals", type=int, default=0,
+                        help="default off: the window = the last N complete intervals")
+    runner.add_argument("--checkpoint", action="store_true",
+                        help="default off: the restart state and the sums at the first sample of every interval")
+    runner.add_argument("--resume", action="store_true", help="continue from the run's latest checkpoint")
+    runner.add_argument("--case-cache", default="",
+                        help="default off: a pickle of the loaded case (made at the first load, taken afterwards)")
     export = sub.add_parser("export")
     export.add_argument("--run", choices=sorted(RUNS), required=True)
     export.add_argument("--name", default="")
     export.add_argument("--field-samples", type=int, default=24, help="at most this many slab samples for the field")
+    export.add_argument("--data", default="", help="default off: write into this subdirectory of the data directory "
+                                                   "(and the bins and samples files)")
     compare = sub.add_parser("compare")
     compare.add_argument("--runs", default=",".join(COMPARE_RUNS))
     compare.add_argument("--start", type=float, default=50.0)
     compare.add_argument("--end", type=float, default=70.0)
-    sub.add_parser("finish")
+    finish = sub.add_parser("finish")
+    finish.add_argument("--data", default="", help="default off: runs.csv and histories in this subdirectory")
+    finish.add_argument("--runs", default="", help="default off (every run): only these run directories, comma list")
     arguments = parser.parse_args()
     return {"cases": command_cases, "check": command_check, "run": run, "export": command_export,
             "compare": command_compare, "finish": command_finish}[arguments.command](arguments)
