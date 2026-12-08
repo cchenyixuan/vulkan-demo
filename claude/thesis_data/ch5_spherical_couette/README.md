@@ -28,9 +28,11 @@
   | `r10_re1` | 10 | 0.05 | 0.0125 | 0.2 | 0.05 | 1 | 10 | 0.15 | 7.5e-4 | 0.01 | 0.24 | 5 s |
   | `r10_re0p25` | 10 | 0.05 | 0.0125 | 0.05 | 0.05 | 0.25 | 10 | 0.15 | 7.5e-4 | 0.0025 | 0.24 | 5 s |
   | `r5_re1` | 5 | 0.1 | 0.025 | 0.2 | 0.05 | 1 | 10 | 0.15 | 1.5e-3 | 0.01 | 0.12 | 5 s |
+  | `r10_re0p25_c2p5`（补测 B） | 10 | 0.05 | 0.0125 | 0.05 | 0.05 | 0.25 | 2.5 | 0.0375 | 7.5e-4 | 0.01 | 0.24 | 5 s |
 
   - ρ₀ = 1000 kg/m³，μ = ρ₀ν = 50 Pa·s。
   - Re = 0.25 的运行改的是 Ω，ν 不变。这样 Δt、νΔt/Δx²、黏性时间和全部粒子都与主算例相同，只差速度的大小。
+  - `r10_re0p25_c2p5`（2026-12-08 补测 B）：与 `r10_re0p25` 只差 c₀ 和 C_CFL，各除以 4，Δt 不变，马赫数回到主算例的 0.01。算例 `cases/general_geometry/spherical_couette_r10_re0p25_c2p5/case.yaml`，网格和材料用 `r10_re1` 的。
 - **精确解**（Stokes）：
   - v_φ = ΩR₁³(R₂³/r² − r) sinθ / (R₂³ − R₁³)，其余分量为零；
   - 内球受到的力矩 T = 8πμΩR₁³R₂³ / (R₂³ − R₁³)：Ω = 0.2 时是 35.903916 N·m，Ω = 0.05 时是 8.975979 N·m。
@@ -49,6 +51,12 @@
 - **平均窗口**是平稳起的那些区间。
 - `r10_re1_first` 是主算例的第一次运行：它存的子午面样本格式不对，所以重跑了一次，即 `r10_re1`；第一次的其余量照样给出，可以看作重复运行。见报告。
 - 可选的双卡运行 `r10_re1_k2`：主算例在 0 号 + 1 号卡上，权重 1:1，同样的环境变量。
+- **2026-12-08 的补测**，两个运行都在 1 号卡上，从静止起跑，用 `run --end-time 70.5 --window-start 50`：
+  - `--end-time 70.5`：不管平稳的判据，跑到 t = 70.5 s 的样本为止。判据照算，结果记在 `summary.json` 和 `history_<run>.csv` 的表头里。
+  - `--window-start 50`：平均窗口固定为 50 s 起的区间，即 50–60、60–70 两个区间，样本 t = 50.25–69.75 s。这与主算例 `r10_re1` 的窗口相同（它按判据从 50 s 起平稳，在 70.5 s 停）。
+  - 运行：
+    - `r10_re0p25_c2p5`（B）：Re = 0.25，c₀ = 2.5；
+    - `r10_re0p25_t70p5`（C）：就是 `r10_re0p25` 的算例（c₀ = 10），跑到 70.5 s。原来的 `r10_re0p25` 没有检查点，所以从静止重跑；原来那次（到 50.25 s，窗口 30–50.25 s）的数据不动。
 
 ## 量的定义
 
@@ -78,6 +86,23 @@
 - `min_wall_distance`（Δx）；
 - `steps_per_second`。
 - 另给：`throughput_fluid`、两个逐粒子的量、内外两个壁面各自的最小距离、梯度和修正回退计数、溢出计数、停止的原因。
+
+- `c0`、`C_CFL` 是各运行自己的值（补测 B 的是 2.5、0.0375）。
+
+**`same_window.csv`**（2026-12-08 补测）：`spherical_couette.py compare`。`r10_re1`、`r10_re0p25_c2p5`、`r10_re0p25_t70p5` 三个运行在同一窗口（50–60、60–70 两个区间，样本 50.25–69.75 s）上的量，直接由各运行的区间累积量相加得到：
+- `vphi_error`、`vphi_error_particles`：v_φ 误差，分箱的和逐粒子的；
+- `torque_wall`、`torque_fit` 及其偏差（%）：两种力矩；
+- `vmerid_rms`：子午面速度，以 ΩR₁ 计；`vmerid_rms_m_per_s` 是同一个量的绝对值（m/s）；
+- `vmerid_near`、`vmerid_far`：子午面速度分开算。
+  - 近壁一组是箱心离较近的球面小于 2Δx 的那些 (ρ, z) 箱，其余的箱算"以外"。
+  - 每个箱取窗口里的时间平均流 (⟨v_ρ⟩, ⟨v_z⟩)，再按粒子数加权取均方根。
+  - 单位 m/s，`*_over_omega_R1` 是除以 ΩR₁ 的值。
+  - `particle_fraction_near` 是近壁那些箱里的粒子样本占全部的份额。
+  - 按箱心分组是近似的：一个箱的半对角线是 0.71Δx。
+- `steady_test_start_interval`：按判据（相邻两个区间的 e 变化都小于 5 %）平稳的起始区间；空的就是到 70 s 还没过。
+- 另有丢粒子和回退的计数。
+
+**`same_window_intervals.csv`**：同样三个运行的逐区间历史，列同上。`in_window` 标出属于共同窗口的区间。
 
 **`history_<run>.csv`**：逐区间（10 s）的上述各量。
 - 另有动能、离壁最小距离、存活粒子数、回退计数；
@@ -116,6 +141,17 @@ V7_WALL_CROSSING_SPLIT_DISPATCH=0 V7_FLUID_RELAX_DEVICE=1 \
     .venv/Scripts/python.exe -m experiment.wall_crossing.spherical_couette run --run r10_re1 --device 1 --uuid ae137c668a40f5acaab90a83f7cda175
 .venv/Scripts/python.exe -m experiment.wall_crossing.spherical_couette export --run r10_re1
 .venv/Scripts/python.exe -m experiment.wall_crossing.spherical_couette finish
+# 2026-12-08 的补测（B、C），然后同一窗口上的比较
+V7_WALL_CROSSING_SPLIT_DISPATCH=0 V7_FLUID_RELAX_DEVICE=1 \
+    .venv/Scripts/python.exe -m experiment.wall_crossing.spherical_couette run --run r10_re0p25_c2p5 --device 1 \
+    --uuid ae137c668a40f5acaab90a83f7cda175 --end-time 70.5 --window-start 50
+V7_WALL_CROSSING_SPLIT_DISPATCH=0 V7_FLUID_RELAX_DEVICE=1 \
+    .venv/Scripts/python.exe -m experiment.wall_crossing.spherical_couette run --run r10_re0p25 --name r10_re0p25_t70p5 \
+    --device 1 --uuid ae137c668a40f5acaab90a83f7cda175 --end-time 70.5 --window-start 50
+.venv/Scripts/python.exe -m experiment.wall_crossing.spherical_couette export --run r10_re0p25_c2p5
+.venv/Scripts/python.exe -m experiment.wall_crossing.spherical_couette export --run r10_re0p25 --name r10_re0p25_t70p5
+.venv/Scripts/python.exe -m experiment.wall_crossing.spherical_couette finish
+.venv/Scripts/python.exe -m experiment.wall_crossing.spherical_couette compare
 ```
 
 运行目录在本机的 `logs/spherical_couette/<run>/`，不入库：`summary.json`、每个区间的累积量 `intervals/`、窗口的累积量 `window.npz`、子午面样本 `slabs.npz`、逐样本的 `samples.csv`。

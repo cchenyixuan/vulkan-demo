@@ -80,7 +80,11 @@ RUNS = {
     "r10_re1": (10, 0.2, 0.05),
     "r10_re0p25": (10, 0.05, 0.05),          # Re = 0.25 by Omega: dt, nu dt / dx^2 and the viscous time unchanged
     "r5_re1": (5, 0.2, 0.05),
+    "r10_re0p25_c2p5": (10, 0.05, 0.05),     # (2026-12-08 follow-up) Re = 0.25 at the main run's Mach number
 }
+# run -> (c0, C_CFL) where not (SPEED_OF_SOUND, CFL): c0 / 4 and CFL / 4 keep dt = CFL h / c0 = 7.5e-4 s and bring
+# Omega R1 / c0 back to the main run's 0.01
+SOUND = {"r10_re0p25_c2p5": (2.5, 0.0375)}
 MESH_DIRECTORY = {10: "spherical_couette_r10_re1", 5: "spherical_couette_r5_re1"}
 
 
@@ -90,14 +94,15 @@ def case_directory(run: str) -> pathlib.Path:
 
 def parameters(run: str) -> dict:
     ratio, omega, nu = RUNS[run]
+    sound, cfl = SOUND.get(run, (SPEED_OF_SOUND, CFL))
     support = INNER / ratio
     spacing = support / SUPPORT_SPACINGS
-    timestep = CFL * support / SPEED_OF_SOUND
+    timestep = cfl * support / sound
     viscous_time = (OUTER - INNER) ** 2 / nu
     mu = DENSITY * nu
     return {"run": run, "ratio": ratio, "omega": omega, "nu": nu, "mu": mu, "support": support, "spacing": spacing,
-            "timestep": timestep, "viscous_time": viscous_time,
-            "reynolds": omega * INNER * (OUTER - INNER) / nu, "mach": omega * INNER / SPEED_OF_SOUND,
+            "c0": sound, "cfl": cfl, "timestep": timestep, "viscous_time": viscous_time,
+            "reynolds": omega * INNER * (OUTER - INNER) / nu, "mach": omega * INNER / sound,
             "viscous_number": nu * timestep / spacing ** 2,
             "torque_exact": 8.0 * math.pi * mu * omega * INNER ** 3 * OUTER ** 3 / (OUTER ** 3 - INNER ** 3)}
 
@@ -215,7 +220,7 @@ def command_cases(arguments) -> int:
         text = CASE_TEXT.format(
             title=f"spherical Couette, run {run}", inner=INNER, outer=OUTER, omega=p["omega"], mesh_directory=mesh_directory,
             ratio=p["ratio"], support=p["support"], spacing=p["spacing"], nu=p["nu"], reynolds=p["reynolds"],
-            c0=SPEED_OF_SOUND, cfl=CFL, timestep=p["timestep"], mach=p["mach"], viscous_number=p["viscous_number"],
+            c0=p["c0"], cfl=p["cfl"], timestep=p["timestep"], mach=p["mach"], viscous_number=p["viscous_number"],
             radius=p["spacing"] / 2.0, mesh_prefix=prefix, material_prefix=prefix, low=-reach, high=reach)
         (directory / "case.yaml").write_text(text, encoding="utf-8", newline="\n")
         print(f"[spherical_couette] {directory.relative_to(REPOSITORY_ROOT)}/case.yaml: dt {p['timestep']:g}, "
@@ -392,7 +397,14 @@ def run(arguments) -> int:
     maximum_time = arguments.max_time if arguments.max_time else MAX_VISCOUS * p["viscous_time"]
     minimum_time = arguments.min_time if arguments.min_time is not None else MIN_VISCOUS * p["viscous_time"]
     interval = arguments.interval if arguments.interval else interval
-    total_steps = int(math.ceil(maximum_time / timestep / cadence)) * cadence
+    # --end-time (default off): run to this time whatever the steady test says (the test is still evaluated and
+    # recorded); the sample at the end time closes the run as the steady stop does
+    end_time = arguments.end_time if arguments.end_time else None
+    if end_time is not None:
+        maximum_time = end_time
+        total_steps = int(math.ceil(maximum_time / timestep / cadence - 1e-6)) * cadence
+    else:
+        total_steps = int(math.ceil(maximum_time / timestep / cadence)) * cadence
     spacing, support, omega = p["spacing"], p["support"], p["omega"]
     fluid_count = int(case.initial.positions.shape[0])
     wall_count = int(case.wall_source.count)
@@ -496,10 +508,17 @@ def run(arguments) -> int:
                           "velocities": velocities[in_slab].astype(np.float32)})
         # the steady test at the first sample of a new interval (the intervals before it are complete)
         complete = index
+        if end_time is not None and now >= end_time - 1e-6:
+            if s["samples"] == 1:
+                intervals.pop()            # this sample opened an interval that will not be completed
+            errors = [intervals[k].measures(p)["vphi_error"] for k in range(len(intervals))]
+            clock["sampling"] += time.perf_counter() - began
+            raise Finished(f"end time {end_time:g} s; steady test start {steady_start(errors)}; "
+                           f"e = {', '.join(f'{value:.4e}' for value in errors)}")
         if complete >= 2 and s["samples"] == 1:
             errors = [intervals[k].measures(p)["vphi_error"] for k in range(complete)]
             start = steady_start(errors)
-            if start is not None and complete * interval >= minimum_time - 1e-9:
+            if start is not None and complete * interval >= minimum_time - 1e-9 and end_time is None:
                 intervals.pop()            # this sample opened an interval that will not be completed
                 clock["sampling"] += time.perf_counter() - began
                 raise Finished(f"steady from interval {start} (t = {start * interval:g}); "
@@ -518,12 +537,18 @@ def run(arguments) -> int:
             run_chain(case, devices, total_steps, sample_steps, on_sample, expected_uuids=arguments.uuid or None,
                       application_name="spherical_couette")
         except Finished as finished:
-            end_reason = f"steady: {finished}"
+            end_reason = str(finished) if end_time is not None else f"steady: {finished}"
         log.extra["end_reason"] = end_reason
     elapsed = time.perf_counter() - started
     errors = [accumulator.measures(p)["vphi_error"] for accumulator in intervals]
-    start = steady_start(errors)
-    if start is None:
+    steady_test = steady_start(errors)
+    start = steady_test
+    if arguments.window_start is not None:
+        # --window-start (default off): a fixed window from this time on, whatever the steady test gives
+        start = int(round(arguments.window_start / interval))
+        end_reason += f"; window fixed from interval {start} (steady test: " + \
+            ("not passed" if steady_test is None else f"from interval {steady_test}") + ")"
+    elif start is None:
         start = max(0, len(intervals) - 2)
         end_reason += "; steady test not passed, window = the last two intervals"
     window = Accumulator(rho_bins * z_bins, profile_bins)
@@ -544,7 +569,9 @@ def run(arguments) -> int:
                "devices": devices, "uuids": arguments.uuid, "parameters": p, "fluid_particles": fluid_count,
                "wall_particles": wall_count, "steps": history[-1]["step"], "t_end": history[-1]["time"],
                "interval": interval, "intervals": [accumulator.measures(p) for accumulator in intervals],
-               "steady_start_interval": start, "window": [start * interval, history[-1]["time"]],
+               "steady_start_interval": start, "steady_test_start_interval": steady_test,
+               "window_fixed": arguments.window_start is not None, "end_time": end_time,
+               "window": [start * interval, history[-1]["time"]],
                "window_measures": window.measures(p), "end_reason": end_reason, "load_seconds": load_seconds,
                "elapsed_seconds": elapsed, "stepping_seconds": clock["stepping"], "sampling_seconds": clock["sampling"],
                "steps_per_second": clock["stepped_steps"] / clock["stepping"] if clock["stepping"] else None,
@@ -702,6 +729,118 @@ def command_export(arguments) -> int:
     return 0
 
 
+# ---------------------------------------------------------------------------------------------------------- compare
+
+COMPARE_RUNS = ("r10_re1", "r10_re0p25_c2p5", "r10_re0p25_t70p5")
+NEAR_WALL_SPACINGS = 2.0
+
+
+def meridional_split(accumulator: Accumulator, p: dict) -> dict:
+    """The binned meridional speed |(<v_rho>_b, <v_z>_b)| (the time-averaged flow of each (rho, z) bin), its rms over
+    the bins weighted by their particle counts, split by the bin centre's distance to the nearer sphere: within
+    NEAR_WALL_SPACINGS dx and beyond. In m/s and over Omega R1."""
+    a = accumulator.arrays
+    spacing = p["spacing"]
+    rho_bins = int(math.ceil(OUTER / spacing))
+    z_bins = a["bin_count"].size // rho_bins
+    rho_centre = (np.arange(rho_bins) + 0.5) * spacing
+    z_centre = -OUTER + (np.arange(z_bins) + 0.5) * spacing
+    radius = np.hypot(rho_centre[:, None], z_centre[None, :]).ravel()
+    distance = np.minimum(radius - INNER, OUTER - radius)
+    count = a["bin_count"]
+    used = count > 0
+    speed2 = np.zeros_like(count)
+    speed2[used] = (a["bin_vrho"][used] / count[used]) ** 2 + (a["bin_vz"][used] / count[used]) ** 2
+    out = {}
+    for label, chosen in (("near", used & (distance < NEAR_WALL_SPACINGS * spacing)),
+                          ("far", used & (distance >= NEAR_WALL_SPACINGS * spacing))):
+        value = math.sqrt(float((count[chosen] * speed2[chosen]).sum() / count[chosen].sum()))
+        out[f"vmerid_{label}"] = value
+        out[f"vmerid_{label}_over_omega_R1"] = value / (p["omega"] * INNER)
+        out[f"particle_fraction_{label}"] = float(count[chosen].sum() / count[used].sum())
+        # how much a few bins carry: the share of the five largest count x speed^2 terms in the rms, and the
+        # count-weighted median of the bins' speed (m/s), which the few bins do not move
+        terms = count[chosen] * speed2[chosen]
+        out[f"vmerid_{label}_top5_share"] = float(np.sort(terms)[::-1][:5].sum() / terms.sum())
+        speeds = np.sqrt(speed2[chosen])
+        order = np.argsort(speeds)
+        cumulative = np.cumsum(count[chosen][order])
+        out[f"vmerid_{label}_median"] = float(speeds[order][np.searchsorted(cumulative, 0.5 * cumulative[-1])])
+    return out
+
+
+def command_compare(arguments) -> int:
+    """B, C and the main run on one window (2026-12-08 follow-up): the intervals [start, end) of each run's own
+    interval files, summed; and every interval on its own (the history)."""
+    rows, interval_rows = [], []
+    keys = ["vphi_error", "vphi_error_particles", "torque_wall", "torque_wall_deviation_percent", "torque_fit",
+            "torque_fit_deviation_percent", "vmerid_rms", "vmerid_rms_particles"]
+    split_keys = ["vmerid_near", "vmerid_near_over_omega_R1", "vmerid_far", "vmerid_far_over_omega_R1",
+                  "particle_fraction_near", "vmerid_near_top5_share", "vmerid_near_median", "vmerid_far_median"]
+    for name in arguments.runs.split(","):
+        directory = OUT_ROOT / name
+        summary = json.loads((directory / "summary.json").read_text(encoding="utf-8"))
+        p = summary["parameters"]
+        interval = summary["interval"]
+        first, last = int(round(arguments.start / interval)), int(round(arguments.end / interval))
+        files = sorted((directory / "intervals").glob("interval_*.npz"))
+        if len(files) < last:
+            raise SystemExit(f"{name}: {len(files)} intervals, the window needs {last}")
+        window = None
+        for index, path in enumerate(files):
+            accumulator = Accumulator.load(path)
+            measures = accumulator.measures(p)
+            split = meridional_split(accumulator, p)
+            interval_rows.append([name, index, f"{measures['time_first']:.2f}", f"{measures['time_last']:.2f}",
+                                  measures["samples"], *[f"{measures[key]:.6g}" for key in keys],
+                                  *[f"{split[key]:.6g}" for key in split_keys], int(first <= index < last)])
+            if first <= index < last:
+                if window is None:
+                    window = Accumulator.load(path)
+                else:
+                    window.add(accumulator)
+        measures = window.measures(p)
+        split = meridional_split(window, p)
+        meridional_scale = p["omega"] * INNER
+        rows.append([name, f"{p['reynolds']:g}", f"{p['omega']:g}", f"{p.get('c0', SPEED_OF_SOUND):g}",
+                     f"{p.get('cfl', CFL):g}", f"{p['mach']:g}", f"{summary['t_end']:.3f}",
+                     f"{measures['time_first']:.2f}-{measures['time_last']:.2f}", measures["samples"],
+                     *[f"{measures[key]:.6g}" for key in keys], f"{measures['vmerid_rms'] * meridional_scale:.6g}",
+                     *[f"{split[key]:.6g}" for key in split_keys],
+                     summary.get("steady_test_start_interval", summary["steady_start_interval"]),
+                     summary["lost"], measures["gradient_fallbacks"], measures["correction_fallbacks"]])
+        print(f"[spherical_couette] compare {name}: e {measures['vphi_error']:.4e} (particles "
+              f"{measures['vphi_error_particles']:.4e}), torque {measures['torque_wall_deviation_percent']:+.3f} / "
+              f"{measures['torque_fit_deviation_percent']:+.3f} %, meridional near {split['vmerid_near']:.3e} m/s "
+              f"({split['vmerid_near_over_omega_R1']:.3e}), far {split['vmerid_far']:.3e} m/s "
+              f"({split['vmerid_far_over_omega_R1']:.3e})", flush=True)
+    header = ["run", "Re", "Omega", "c0", "C_CFL", "Mach", "t_end", "samples_time", "samples", *keys,
+              "vmerid_rms_m_per_s", *split_keys, "steady_test_start_interval", "lost", "gradient_fallbacks",
+              "correction_fallbacks"]
+    comment = (f"# spherical Couette, one window for every run: the intervals of t = {arguments.start:g}-{arguments.end:g} s "
+               f"(the samples in it; each run stops at the sample t = 70.5 s); vphi_error, vmerid_rms as runs.csv "
+               f"(binned (rho, z), over Omega R1); vmerid_near / vmerid_far = the same binned meridional speed (m/s; "
+               f"also over Omega R1) over the bins whose centre is within {NEAR_WALL_SPACINGS:g} dx of the nearer "
+               f"sphere / beyond; particle_fraction_near = the share of the particle samples in those bins; "
+               f"vmerid_near_top5_share = the share of the five largest bins (count x speed^2) in vmerid_near; "
+               f"vmerid_near_median / vmerid_far_median = the particle-count-weighted median of the bins' speed (m/s); "
+               f"steady_test_start_interval = the steady test (adjacent intervals change e by < 5 %) over the run's "
+               f"intervals, empty = not passed\n")
+    with open(DATA / "same_window.csv", "w", newline="", encoding="utf-8") as handle:
+        handle.write(comment)
+        writer = csv.writer(handle, lineterminator="\n")
+        writer.writerow(header)
+        writer.writerows(rows)
+    with open(DATA / "same_window_intervals.csv", "w", newline="", encoding="utf-8") as handle:
+        handle.write(comment.replace("one window for every run", "every interval (10 s) of every run; in_window = in "
+                                     "the common window"))
+        writer = csv.writer(handle, lineterminator="\n")
+        writer.writerow(["run", "interval", "time_first", "time_last", "samples", *keys, *split_keys, "in_window"])
+        writer.writerows(interval_rows)
+    print(f"[spherical_couette] compare: {len(rows)} runs -> same_window.csv, same_window_intervals.csv", flush=True)
+    return 0
+
+
 # ----------------------------------------------------------------------------------------------------------- finish
 
 def command_finish(arguments) -> int:
@@ -715,7 +854,8 @@ def command_finish(arguments) -> int:
         inner_min = min(m["wall_distance_inner_min_over_dx"] for m in summary["intervals"])
         outer_min = min(m["wall_distance_outer_min_over_dx"] for m in summary["intervals"])
         rows.append([summary["name"], len(summary["devices"]), p["ratio"], f"{p['reynolds']:g}", f"{p['nu']:g}",
-                     f"{p['omega']:g}", f"{SPEED_OF_SOUND:g}", f"{CFL:g}", f"{p['timestep']:g}", summary["steps"],
+                     f"{p['omega']:g}", f"{p.get('c0', SPEED_OF_SOUND):g}", f"{p.get('cfl', CFL):g}",
+                     f"{p['timestep']:g}", summary["steps"],
                      summary["fluid_particles"], summary["wall_particles"], f"{summary['t_end']:.3f}",
                      f"{summary['window'][0]:g}-{summary['window'][1]:.3f}", f"{p['torque_exact']:.6f}",
                      f"{w['torque_wall']:.6f}", f"{w['torque_fit']:.6f}", f"{w['torque_wall_deviation_percent']:.4f}",
@@ -730,7 +870,11 @@ def command_finish(arguments) -> int:
             handle.write(f"# spherical Couette {summary['name']}: every interval of {summary['interval']:g} s "
                          f"(2 viscous times); vphi_error = the binned (rho, z) error (Taylor-Couette definition), "
                          f"*_particles = per particle; change = this interval's vphi_error / the previous one - 1; "
-                         f"steady from interval {summary['steady_start_interval']}\n")
+                         + (f"window fixed from interval {summary['steady_start_interval']} (steady test: "
+                            + ("not passed" if summary.get("steady_test_start_interval") is None
+                               else f"from interval {summary['steady_test_start_interval']}") + ")\n"
+                            if summary.get("window_fixed") else
+                            f"steady from interval {summary['steady_start_interval']}\n"))
             writer = csv.writer(handle, lineterminator="\n")
             keys = ["time_first", "time_last", "samples", "vphi_error", "vphi_error_particles", "vmerid_rms",
                     "vmerid_rms_particles", "torque_wall", "torque_wall_deviation_percent", "torque_fit",
@@ -779,14 +923,22 @@ def main() -> int:
     runner.add_argument("--max-time", type=float, default=0.0, help="SMOKE TEST only: another time limit (s)")
     runner.add_argument("--min-time", type=float, default=None, help="SMOKE TEST only: another minimum time (s)")
     runner.add_argument("--interval", type=float, default=0.0, help="SMOKE TEST only: another interval (s)")
+    runner.add_argument("--end-time", type=float, default=0.0,
+                        help="default off: run to this time (s) whatever the steady test says (2026-12-08 follow-up)")
+    runner.add_argument("--window-start", type=float, default=None,
+                        help="default off: the window from this time (s) on instead of the steady start")
     export = sub.add_parser("export")
     export.add_argument("--run", choices=sorted(RUNS), required=True)
     export.add_argument("--name", default="")
     export.add_argument("--field-samples", type=int, default=24, help="at most this many slab samples for the field")
+    compare = sub.add_parser("compare")
+    compare.add_argument("--runs", default=",".join(COMPARE_RUNS))
+    compare.add_argument("--start", type=float, default=50.0)
+    compare.add_argument("--end", type=float, default=70.0)
     sub.add_parser("finish")
     arguments = parser.parse_args()
     return {"cases": command_cases, "check": command_check, "run": run, "export": command_export,
-            "finish": command_finish}[arguments.command](arguments)
+            "compare": command_compare, "finish": command_finish}[arguments.command](arguments)
 
 
 if __name__ == "__main__":
