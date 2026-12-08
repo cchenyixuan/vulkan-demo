@@ -82,6 +82,16 @@
 - halo 求解器在这几个算例上都能跑。
 - 双卡的 5640² 和 312³，链式计时器在计时结束之后的接缝检查要把整块缓冲读回主机，这一步也会内存不足。所以这两个算例的双卡运行，两种求解器都加了 `--no-seam-check`。粒子守恒、溢出、帧戳和远迁移这几项检查照做。
 
+**2026-12-08 补测**：主机内存腾出来以后，补测了这三项。
+- 开始前（13:37）主机的状态：可用物理内存 16.0 GiB（共 31.1），可用提交量 24.7 GiB（上限 44.6 = 内存 + 页面文件），C 盘剩 11.4 GiB。
+- 三项都装载成功，没有 `MemoryError`。
+- 方法与第一次相同：三次交替，halo 与 crossing 轮换先后。halo 在同一批里重测了，作为 crossing 的参照。
+  - 重测的 halo 记作 `halo_remeasured`，单列；
+  - 第一次的 halo 值都不动，`throughput.csv` 仍是第一次的 81 行。
+  - `throughput_summary.csv` 原有的行里只有 crossing 5640² 双卡的效率填上了（原来空着，因为没有单卡值）。
+- 双卡 312³ 仍关接缝检查，与第一次的协议相同。
+- 每次运行都记了主机内存，见 `throughput_supplement.csv`。
+
 ## 文件和各列
 
 （各 CSV 开头以 `#` 起头的几行也写了说明。）
@@ -106,6 +116,22 @@
 - `efficiency_two_cards`：双卡吞吐量 /（2 × 同一求解器 A 中的单卡吞吐量）。这是任务书里的备选定义，不是第 4 章式 (mgpu-eta)：本机找不到第 4 章的原文。
   - 两种计数给出同一个效率，因为两边乘的是同一个粒子数。
   - min、max 是每次双卡运行对单卡平均值的范围。
+- `campaign`：`2026-12-07` 是第一次的 A/B，`2026-12-08` 是补测。
+  - 补测的 crossing 行，`ratio_*` 对的是同一批重测的 halo（`halo_remeasured`），逐次配对。
+  - `ratio_pool_vs_first_campaign_halo`、`ratio_fluid_vs_first_campaign_halo` 对的是第一次的 halo 平均值，平均值之比。
+  - 第一次的 halo 行原样保留；5640² 单卡、312³ 单卡和双卡这几行上 `ratio_*` 仍是空的，因为同一批里没有 crossing。
+  - crossing 5640² 双卡是第一次测的，它的效率用的是补测的单卡值，两批之间隔了约一天。
+
+**`throughput_supplement.csv`**（2026-12-08 补测）：补测的每次运行一行。
+- 前面的列同 `throughput.csv`，`solver` 为 crossing 或 `halo_remeasured`；
+- `campaign`、`status`、`exit_code`、`memory_error`、`wall_seconds`；
+- 主机内存（GiB，Windows 自己的数，`experiment/wall_crossing/host_memory.py` 每 0.5 s 采一次）：
+  - `start_*`：运行前系统的可用物理内存、可用提交量、提交上限、C 盘剩余空间；
+  - `load_private_max_gib`、`load_private_max_at_seconds`：装载阶段求解器进程私有提交量的最大值（采样值）和时刻（从启动算起的秒数）；
+  - `load_end_seconds`：装载结束的时刻。私有提交量在最大值之后第一次落到推进时的平台（`plateau_private_gib`，运行中间一半的中位数）的 1 % 以内，就算装载结束。
+  - `load_commit_available_min_gib`、`load_physical_available_min_gib`：装载阶段系统的最少可用提交量和物理内存；
+  - `private_peak_gib`、`working_set_peak_gib`：Windows 记的整个运行中进程私有提交量和工作集的峰值。单卡的链式计时器在运行结束时还要读回一次，峰值可能在那里，所以它是装载峰值的上界。
+  - `physical_available_min_gib`、`commit_available_min_gib`：整个运行中系统的最少可用量。
 
 **`halo.csv`**：B 中每个方向（s0_to_s1 = 0 号卡发给 1 号卡）每步的 halo 包。
 - `bytes_per_step_mean/min/max`：计时运行里工作线程实际拷贝的字节数，即包里有效的部分。每次运行先取它自己全部步数的平均，再对三次运行取平均和范围。
@@ -146,6 +172,13 @@
 .venv/Scripts/python.exe -m experiment.wall_crossing.ch5_cost packets
 # C：冻结检出里的 box_run（命令见报告第 1 节），然后
 .venv/Scripts/python.exe -m experiment.wall_crossing.ch5_cost steady
+.venv/Scripts/python.exe -m experiment.wall_crossing.ch5_cost finish
+# 2026-12-08 补测：32M 级（新选项都缺省关），然后再 finish
+.venv/Scripts/python.exe -m experiment.wall_crossing.ch5_cost single --only square_5640,cube_312 \
+    --out-name single_supplement --memory-trace --stop-on-memory-error
+.venv/Scripts/python.exe -m experiment.wall_crossing.ch5_cost dual --only cube_312 \
+    --out-name dual_supplement --memory-trace --stop-on-memory-error
+.venv/Scripts/python.exe -m experiment.wall_crossing.ch5_cost packets --only cube_312 --memory-trace
 .venv/Scripts/python.exe -m experiment.wall_crossing.ch5_cost finish
 ```
 

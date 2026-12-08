@@ -248,15 +248,37 @@ def wait_until_free(indices: tuple) -> float:
 # ------------------------------------------------------------------------------------------------------- runs
 
 def run_process(command: list, cwd: pathlib.Path, log_path: pathlib.Path, environment: dict,
-                timeout: float = 5400.0) -> tuple[int, str, float]:
+                timeout: float = 5400.0, memory: dict | None = None) -> tuple[int, str, float]:
+    """memory (default None = off): a dict to fill with the host memory of the run (host_memory.Sampler: the
+    system's available memory and commit before and during the run, the solver process's peaks); the samples go to
+    log_path with the suffix .memory.csv."""
     began = time.time()
+    if memory is None:
+        try:
+            completed = subprocess.run(command, cwd=cwd, env=environment, capture_output=True, text=True,
+                                       encoding="utf-8", errors="replace", timeout=timeout)
+            text, code = completed.stdout + completed.stderr, completed.returncode
+        except subprocess.TimeoutExpired as error:
+            text = f"{error.stdout or ''}{error.stderr or ''}\n[ch5_cost] TIMEOUT after {timeout} s\n"
+            code = -1
+        log_path.write_text(text, encoding="utf-8", newline="\n")
+        return code, text, time.time() - began
+    from experiment.wall_crossing import host_memory
+    memory.update({f"start_{key}": value for key, value in host_memory.system_memory().items()})
+    memory["start_disk_c_free_gib"] = host_memory.disk_free("C:\\")
+    process = subprocess.Popen(command, cwd=cwd, env=environment, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                               text=True, encoding="utf-8", errors="replace")
+    sampler = host_memory.Sampler(process.pid, log_path.with_suffix(".memory.csv"))
+    sampler.start()
     try:
-        completed = subprocess.run(command, cwd=cwd, env=environment, capture_output=True, text=True,
-                                   encoding="utf-8", errors="replace", timeout=timeout)
-        text, code = completed.stdout + completed.stderr, completed.returncode
-    except subprocess.TimeoutExpired as error:
-        text = f"{error.stdout or ''}{error.stderr or ''}\n[ch5_cost] TIMEOUT after {timeout} s\n"
-        code = -1
+        stdout, stderr = process.communicate(timeout=timeout)
+        text, code = stdout + stderr, process.returncode
+    except subprocess.TimeoutExpired:
+        process.kill()
+        stdout, stderr = process.communicate()
+        text, code = f"{stdout or ''}{stderr or ''}\n[ch5_cost] TIMEOUT after {timeout} s\n", -1
+    memory.update(sampler.stop())
+    memory["memory_error"] = "MemoryError" in text
     log_path.write_text(text, encoding="utf-8", newline="\n")
     return code, text, time.time() - began
 
@@ -295,7 +317,8 @@ def parse_single(text: str) -> dict:
     return record or {}
 
 
-def measure_one(solver: str, devices: int, label: str, trial: int, out: pathlib.Path) -> dict:
+def measure_one(solver: str, devices: int, label: str, trial: int, out: pathlib.Path,
+                memory_trace: bool = False) -> dict:
     """One timed run. solver: halo | crossing; devices: 1 (the headless card) or 2 (both cards, weights 1:1)."""
     if label in CHECKS:
         case_path, measure = HALO_SINGLE_TREE / CHECKS[label][0], CHECKS[label][1]
@@ -320,8 +343,10 @@ def measure_one(solver: str, devices: int, label: str, trial: int, out: pathlib.
             command.append("--no-seam-check")
     waited = wait_until_free((1,) if devices == 1 else (0, 1))
     epoch_start = time.time()
-    code, text, seconds = run_process(command, tree, log_path, environment)
+    memory = {} if memory_trace else None
+    code, text, seconds = run_process(command, tree, log_path, environment, memory=memory)
     record = {"solver": solver, "devices": devices, "case": label, "trial": trial, "exit_code": code,
+              **({"host_memory": memory} if memory is not None else {}),
               "wall_seconds": round(seconds, 1), "waited_seconds": round(waited, 1), "epoch_start": epoch_start,
               "epoch_end": time.time(), "build": TAGS["crossing" if solver == "crossing" else
                                                      ("halo_single" if devices == 1 else "halo_chain")],
@@ -371,7 +396,9 @@ def load_records(path: pathlib.Path) -> list:
 
 
 def campaign(arguments, devices: int) -> int:
-    out = LOG_ROOT / ("single" if devices == 1 else "dual")
+    # --out-name (default off): another directory under LOG_ROOT, e.g. the follow-up's, so that nothing of the first
+    # campaign is read as done or overwritten; finish reads it as a campaign of its own (SUPPLEMENT_PHASES)
+    out = LOG_ROOT / (arguments.out_name or ("single" if devices == 1 else "dual"))
     (out / "runs").mkdir(parents=True, exist_ok=True)
     results = out / "results.jsonl"
     done = {(record["case"], record["solver"], record["trial"]) for record in load_records(results)
@@ -397,16 +424,26 @@ def campaign(arguments, devices: int) -> int:
                         continue
                     print(f"[ch5_cost] {time.time() - began:7.0f} s  trial {trial}  {label:14s} {solver:8s} "
                           f"K={devices} ...", end="", flush=True)
-                    record = measure_one(solver, devices, label, trial, out)
+                    record = measure_one(solver, devices, label, trial, out, memory_trace=arguments.memory_trace)
                     record["driver"] = driver_version()
                     with open(results, "a", encoding="utf-8", newline="\n") as handle:
                         handle.write(json.dumps(record) + "\n")
+                    memory = record.get("host_memory")
+                    memory_text = "" if not memory else (
+                        f"  host: peak private {memory.get('private_peak_gib', float('nan')):.2f} GiB, available "
+                        f"{memory['start_physical_available_gib']:.1f} -> min {memory['physical_available_min_gib']:.1f}"
+                        f" GiB, commit available {memory['start_commit_available_gib']:.1f} -> min "
+                        f"{memory['commit_available_min_gib']:.1f} GiB")
                     if record["status"] == "ok":
                         print(f" {record['steps_per_second']:8.2f} steps/s  {record['ms_per_step']:8.3f} ms  "
                               f"{record['throughput_pool'] / 1e6:7.1f} M/s pool  drift {record['drift']}  "
-                              f"({record['wall_seconds']} s)", flush=True)
+                              f"({record['wall_seconds']} s){memory_text}", flush=True)
                     else:
-                        print(f" FAILED exit {record['exit_code']}, see {record['log']}", flush=True)
+                        print(f" FAILED exit {record['exit_code']}, see {record['log']}{memory_text}", flush=True)
+                        # --stop-on-memory-error (default off): the follow-up's rule, a MemoryError ends the campaign
+                        if arguments.stop_on_memory_error and memory and memory.get("memory_error"):
+                            print("[ch5_cost] MemoryError: campaign stopped (--stop-on-memory-error)", flush=True)
+                            return 1
     finally:
         stop_telemetry(telemetry)
     print(f"[ch5_cost] done in {(time.time() - began) / 60:.1f} min", flush=True)
@@ -421,8 +458,9 @@ def command_packets(arguments) -> int:
     ch5_cost_packets.py (the bench unchanged, its workers read after the run)."""
     out = LOG_ROOT / "packets"
     out.mkdir(parents=True, exist_ok=True)
+    only = set(filter(None, arguments.only.split(",")))          # --only (default off): these case labels
     for label, (directory, _, measure_dual) in CASES.items():
-        if measure_dual is None:
+        if measure_dual is None or (only and label not in only):
             continue
         for solver in ("halo", "crossing"):
             result_path = out / f"{label}_{solver}.json"
@@ -438,9 +476,15 @@ def command_packets(arguments) -> int:
             if f"{label}:{solver}" in set(filter(None, arguments.skip.split(","))):
                 continue
             wait_until_free((0, 1))
+            memory = {} if arguments.memory_trace else None      # --memory-trace (default off)
             code, _, seconds = run_process(command, tree, out / f"{label}_{solver}.log",
-                                           solver_environment({"V7_POOL_PEAKS": "1"}))
-            print(f"[ch5_cost] packets {label} {solver}: exit {code} ({seconds:.0f} s)", flush=True)
+                                           solver_environment({"V7_POOL_PEAKS": "1"}), memory=memory)
+            if memory is not None:
+                (out / f"{label}_{solver}.memory.json").write_text(json.dumps(memory, indent=1), encoding="utf-8",
+                                                                   newline="\n")
+            print(f"[ch5_cost] packets {label} {solver}: exit {code} ({seconds:.0f} s)"
+                  + (f", host peak private {memory.get('private_peak_gib', float('nan')):.2f} GiB" if memory else ""),
+                  flush=True)
     return 0
 
 
@@ -667,17 +711,62 @@ def write_markdown(summary: dict, derived: dict, halo_out: dict, published: dict
     (LOG_ROOT / "finish.md").write_text(newline.join(lines) + newline, encoding="utf-8", newline=newline)
 
 
+# the 2026-12-08 follow-up (the 32M crossing runs once the host memory was freed): its own run directories; the
+# halo runs measured again there are kept apart as "halo_remeasured" (the first campaign's halo values stay as they
+# are) and are the crossing runs' reference within the follow-up (the trials interleaved as in the first campaign)
+FIRST_CAMPAIGN, SUPPLEMENT = "2026-12-07", "2026-12-08"
+PHASES = (("single", 1, FIRST_CAMPAIGN), ("dual", 2, FIRST_CAMPAIGN),
+          ("single_supplement", 1, SUPPLEMENT), ("dual_supplement", 2, SUPPLEMENT))
+MEMORY_KEYS = ("start_physical_available_gib", "start_commit_available_gib", "start_commit_limit_gib",
+               "start_disk_c_free_gib", "load_private_max_gib", "load_private_max_at_seconds", "load_end_seconds",
+               "load_commit_available_min_gib", "load_physical_available_min_gib", "plateau_private_gib",
+               "private_peak_gib", "working_set_peak_gib", "private_max_at_seconds",
+               "physical_available_min_gib", "commit_available_min_gib")
+
+
+def memory_phases(path: pathlib.Path) -> dict:
+    """The loading phase of one run from its host-memory samples (every 0.5 s): the solver process's private commit
+    rises while the case is built and uploaded, then drops to a plateau that holds while it steps (a bench may rise
+    again at its end-of-run readback). plateau = the median private commit over the middle half of the run; the
+    loading ends at the first sample after the loading maximum that is within 1 % of the plateau."""
+    if not path.exists():
+        return {}
+    rows = []
+    for line in path.read_text(encoding="utf-8").splitlines()[1:]:
+        parts = line.split(",")
+        if len(parts) == 5 and parts[2]:
+            rows.append([float(value) for value in parts])
+    if len(rows) < 8:
+        return {}
+    middle = sorted(row[2] for row in rows[len(rows) // 4: 3 * len(rows) // 4])
+    plateau = middle[len(middle) // 2]
+    first_half = rows[: len(rows) // 2]
+    peak_index = max(range(len(first_half)), key=lambda index: first_half[index][2])
+    end_index = next((index for index in range(peak_index, len(rows)) if rows[index][2] <= 1.01 * plateau), len(rows) - 1)
+    load = rows[: end_index + 1]
+    return {"load_private_max_gib": rows[peak_index][2], "load_private_max_at_seconds": rows[peak_index][0],
+            "load_end_seconds": rows[end_index][0], "plateau_private_gib": plateau,
+            "load_commit_available_min_gib": min(row[4] for row in load),
+            "load_physical_available_min_gib": min(row[3] for row in load)}
+
+
 def command_finish(arguments) -> int:
     records = []
-    for phase in ("single", "dual"):
+    supplement_records = []
+    for phase, devices, campaign_name in PHASES:
         rows = telemetry_rows(LOG_ROOT / phase / "telemetry.csv")
         for record in load_records(LOG_ROOT / phase / "results.jsonl"):
+            record["campaign"] = campaign_name
+            if campaign_name == SUPPLEMENT:
+                supplement_records.append(record)
+                if record["solver"] == "halo":
+                    record["solver"] = "halo_remeasured"
             if record.get("status") != "ok":
                 continue
             # runs measured before the fix above carry the chain's device indices under "devices"
             if isinstance(record.get("devices"), list):
                 record["device_indices"] = record["devices"]
-            record["devices"] = 1 if phase == "single" else 2
+            record["devices"] = devices
             record["activity"] = card_activity(rows, record["epoch_start"], record["epoch_end"])
             records.append(record)
     checks = {"runs": len(records)}
@@ -688,12 +777,44 @@ def command_finish(arguments) -> int:
     order = {label: index for index, label in enumerate(list(CASES) + list(CHECKS))}
     records.sort(key=lambda r: (r["devices"], order[r["case"]], r["solver"], r["trial"]))
     rows = []
+    def gpu_text(record):
+        return "1 (headless, uuid ae137c66)" if record["devices"] == 1 else "0+1 (0 = display fb83f0da, 1 = headless ae137c66)"
     for record in records:
-        gpu = "1 (headless, uuid ae137c66)" if record["devices"] == 1 else "0+1 (0 = display fb83f0da, 1 = headless ae137c66)"
-        rows.append([record["solver"], MACHINE, record.get("driver", ""), gpu, record["devices"], record["case"],
+        if record["campaign"] != FIRST_CAMPAIGN:
+            continue
+        rows.append([record["solver"], MACHINE, record.get("driver", ""), gpu_text(record), record["devices"], record["case"],
                      record["fluid_particles"], record["wall_particles"], record["wall_particles_where"],
                      record["pool_particles"], record["trial"], record["steps"], f"{record['ms_per_step']:.5f}",
                      f"{record['throughput_pool']:.6e}", f"{record['throughput_fluid']:.6e}"])
+    if supplement_records:
+        supplement_rows = []
+        for record in sorted(supplement_records, key=lambda r: (r["devices"], order[r["case"]], r["trial"], r["solver"])):
+            ok = record.get("status") == "ok"
+            memory = dict(record.get("host_memory") or {})
+            memory.update(memory_phases((REPOSITORY_ROOT / record["log"]).with_suffix(".memory.csv")))
+            supplement_rows.append([
+                record["solver"], MACHINE, record.get("driver", ""), gpu_text(record), record["devices"], record["case"],
+                record["fluid_particles"], record.get("wall_particles") or "", record.get("wall_particles_where", ""),
+                record.get("pool_particles") or "", record["trial"], record.get("steps") or "",
+                f"{record['ms_per_step']:.5f}" if ok else "", f"{record['throughput_pool']:.6e}" if ok else "",
+                f"{record['throughput_fluid']:.6e}" if ok else "", record["campaign"], record.get("status"),
+                record.get("exit_code"), int(bool(memory.get("memory_error"))), record.get("wall_seconds"),
+                *(number_text(memory.get(key), 5) for key in MEMORY_KEYS)])
+        write_csv(DATA / "throughput_supplement.csv", header + ["campaign", "status", "exit_code", "memory_error",
+                                                                "wall_seconds", *MEMORY_KEYS], supplement_rows, [
+            "5.5.4 follow-up (2026-12-08): the 32M runs once the host memory was freed (single: square_5640, cube_312; "
+            "dual: cube_312), every run of that campaign (failed ones too); the columns of throughput.csv, then:",
+            "solver halo_remeasured = the halo solver measured again in this campaign (interleaved with crossing as in "
+            "the first; throughput.csv keeps the first campaign's values unchanged)",
+            "host memory (GiB, Windows' figures, experiment/wall_crossing/host_memory.py): start_* = the system before the "
+            "run (available physical memory, available commit, commit limit = RAM + page file, free space on C:); "
+            "load_* = the loading phase from the samples (every 0.5 s): the solver process's largest private commit, "
+            "when (seconds after the start), when the loading ended (the first sample after that maximum within 1 % of "
+            "plateau_private = the median over the middle half of the run, i.e. stepping), the system's smallest "
+            "available commit / physical memory in it; private_peak / working_set_peak = Windows' peaks of the solver "
+            "process over the whole run (a one-card chain bench rises again at its end-of-run readback); "
+            "private_max_at_seconds = when the sampled private commit was largest; *_min = the system's smallest "
+            "available physical memory / commit during the whole run"])
     write_csv(DATA / "throughput.csv", header, rows, [
         "5.5.4 A (devices 1) and B (devices 2): one row per timed run; throughput in particle-steps per second "
         "(pool = particles in the solver's particle pool, the halo solver's walls included; fluid = fluid particles only)",
@@ -709,8 +830,11 @@ def command_finish(arguments) -> int:
     summary_rows = []
     summary = {}
     for (solver, devices, label), group in sorted(groups.items(), key=lambda item: (item[0][1], order[item[0][2]], item[0][0])):
+        if len({r["campaign"] for r in group}) != 1:
+            raise SystemExit(f"{solver} K={devices} {label}: runs of two campaigns in one group")
         entry = {"trials": len(group), "fluid": group[0]["fluid_particles"], "wall": group[0]["wall_particles"],
                  "where": group[0]["wall_particles_where"], "pool": group[0]["pool_particles"],
+                 "campaign": group[0]["campaign"],
                  "ms": stats([r["ms_per_step"] for r in group]),
                  "pool_rate": stats([r["throughput_pool"] for r in group]),
                  "fluid_rate": stats([r["throughput_fluid"] for r in group]),
@@ -722,13 +846,27 @@ def command_finish(arguments) -> int:
                       "throughput_fluid_mean", "throughput_fluid_min", "throughput_fluid_max",
                       "ratio_pool_crossing_over_halo", "ratio_pool_min", "ratio_pool_max",
                       "ratio_fluid_crossing_over_halo", "ratio_fluid_min", "ratio_fluid_max",
-                      "efficiency_two_cards", "efficiency_min", "efficiency_max"]
+                      "efficiency_two_cards", "efficiency_min", "efficiency_max", "campaign",
+                      "ratio_pool_vs_first_campaign_halo", "ratio_fluid_vs_first_campaign_halo"]
     derived = {}
     for (solver, devices, label), entry in summary.items():
         ratio = [None] * 6
         efficiency = [None] * 3
-        halo = summary.get(("halo", devices, label))
-        crossing = summary.get(("crossing", devices, label))
+        first_halo_ratio = [None] * 2
+        # the pair of one campaign: a crossing group against the halo of its own campaign (the follow-up's crossing
+        # against halo_remeasured), a halo group against the crossing of its own campaign
+        if solver == "crossing":
+            crossing = entry
+            halo = summary.get(("halo_remeasured" if entry["campaign"] == SUPPLEMENT else "halo", devices, label))
+            first = summary.get(("halo", devices, label))
+            if entry["campaign"] == SUPPLEMENT and first:
+                first_halo_ratio = [entry["pool_rate"][0] / first["pool_rate"][0],
+                                    entry["fluid_rate"][0] / first["fluid_rate"][0]]
+        else:
+            halo = entry
+            crossing = summary.get(("crossing", devices, label))
+            if crossing and crossing["campaign"] != entry["campaign"]:
+                crossing = None
         if halo and crossing:
             trials = sorted(set(halo["by_trial"]) & set(crossing["by_trial"]))
             pool_ratios = [crossing["by_trial"][t]["throughput_pool"] / halo["by_trial"][t]["throughput_pool"] for t in trials]
@@ -739,12 +877,14 @@ def command_finish(arguments) -> int:
             single = summary[(solver, 1, label)]
             values = [r["throughput_pool"] / (2.0 * single["pool_rate"][0]) for r in entry["by_trial"].values()]
             efficiency = [entry["pool_rate"][0] / (2.0 * single["pool_rate"][0]), min(values), max(values)]
-        derived[(solver, devices, label)] = {"ratio": ratio, "efficiency": efficiency}
+        derived[(solver, devices, label)] = {"ratio": ratio, "efficiency": efficiency,
+                                             "first_halo_ratio": first_halo_ratio}
         summary_rows.append([solver, devices, label, 3 if label.startswith(("cube", "check_3d")) else 2, entry["fluid"],
                              entry["wall"], entry["where"], entry["pool"], entry["trials"],
                              *(f"{value:.5f}" for value in entry["ms"]), *(f"{value:.6e}" for value in entry["pool_rate"]),
                              *(f"{value:.6e}" for value in entry["fluid_rate"]),
-                             *(number_text(value, 5) for value in ratio), *(number_text(value, 5) for value in efficiency)])
+                             *(number_text(value, 5) for value in ratio), *(number_text(value, 5) for value in efficiency),
+                             entry["campaign"], *(number_text(value, 5) for value in first_halo_ratio)])
     write_csv(DATA / "throughput_summary.csv", summary_header, summary_rows, [
         "5.5.4 A/B: per (solver, devices, case) the mean and range (min, max) over the trials; throughput in "
         "particle-steps per second",
@@ -752,7 +892,12 @@ def command_finish(arguments) -> int:
         "of one solver against trial k of the other); on both solvers' rows",
         "efficiency_two_cards = two-card throughput / (2 x the same solver's one-card throughput of A), mean / mean; min, "
         "max = each two-card trial against the one-card mean (the fallback definition of the brief, not eq. mgpu-eta); "
-        "pool and fluid counts give the same value"])
+        "pool and fluid counts give the same value",
+        "campaign: 2026-12-07 = A/B as first measured; 2026-12-08 = the follow-up with the 32M crossing runs (host memory "
+        "freed): its crossing rows' ratio_* are against halo_remeasured (the halo solver measured again, interleaved, in "
+        "the same campaign; the first campaign's halo rows are unchanged), ratio_*_vs_first_campaign_halo against the "
+        "first campaign's halo means; crossing square_5640 on two cards (2026-12-07) gets its efficiency from the "
+        "follow-up's one-card run"])
     # halo.csv
     halo_rows = []
     halo_out = {}
@@ -864,9 +1009,16 @@ def main() -> int:
         command.add_argument("--trials", type=int, default=3)
         command.add_argument("--only", default="", help="comma-separated case labels")
         command.add_argument("--skip", default="", help="comma-separated LABEL:SOLVER pairs not to run")
+        command.add_argument("--out-name", default="", help="default off: the run directory under logs/ch5_cost "
+                             "(default single / dual); the 2026-12-08 follow-up uses single_supplement / dual_supplement")
+        command.add_argument("--memory-trace", action="store_true", help="default off: record the host memory")
+        command.add_argument("--stop-on-memory-error", action="store_true",
+                             help="default off: end the campaign at the first run that fails with MemoryError")
     packets = sub.add_parser("packets")
     packets.add_argument("--steps", type=int, default=2000)
     packets.add_argument("--skip", default="", help="comma-separated LABEL:SOLVER pairs not to run")
+    packets.add_argument("--only", default="", help="default off: comma-separated case labels")
+    packets.add_argument("--memory-trace", action="store_true", help="default off: record the host memory")
     sub.add_parser("steady")
     sub.add_parser("finish")
     arguments = parser.parse_args()
