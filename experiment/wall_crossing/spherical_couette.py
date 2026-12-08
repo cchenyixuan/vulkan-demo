@@ -639,7 +639,10 @@ def run(arguments) -> int:
         latest = json.loads((checkpoint_directory / "latest.json").read_text(encoding="utf-8"))
         start_step = int(latest["step"])
         with np.load(checkpoint_directory / f"state_{start_step:09d}.npz") as archive:
-            state = {key: archive[key] for key in archive.files if not key.startswith("_")}
+            # the slabs' parts (slab<k>_<field>) merged in slab order
+            fields = sorted({key.split("_", 1)[1] for key in archive.files if key.startswith("slab")})
+            parts = sorted({int(key.split("_", 1)[0][4:]) for key in archive.files if key.startswith("slab")})
+            state = {field: np.concatenate([archive[f"slab{part}_{field}"] for part in parts]) for field in fields}
             stored_offset = float(archive["_stored_density_offset"])
             volume_constraint = {key: float(archive[key]) for key in archive.files
                                  if key.startswith("_volume_constraint_")} or None
@@ -666,14 +669,23 @@ def run(arguments) -> int:
     def save_checkpoint(step: int, simulators: list) -> None:
         from experiment.validation.cavity_runner import read_restart_state
         began = time.perf_counter()
-        parts = [read_restart_state(simulator) for simulator in simulators]
-        merged = {key: np.concatenate([part[key] for part in parts]) for key in parts[0]}
-        if merged["position_voxel_id"].shape[0] != fluid_count:
-            raise RuntimeError(f"checkpoint at step {step}: {merged['position_voxel_id'].shape[0]} rows of {fluid_count}")
+        # every slab's part as it is (no merged copy: half the host memory); the previous checkpoint is removed
+        # first (half the disk); a failure while writing leaves no checkpoint, the run itself goes on
+        parts = {}
+        for number, simulator in enumerate(simulators):
+            for key, value in read_restart_state(simulator).items():
+                parts[f"slab{number}_{key}"] = value
+        rows = sum(value.shape[0] for key, value in parts.items() if key.endswith("_position_voxel_id"))
+        if rows != fluid_count:
+            raise RuntimeError(f"checkpoint at step {step}: {rows} rows of {fluid_count}")
         checkpoint_directory.mkdir(exist_ok=True)
+        (checkpoint_directory / "latest.json").unlink(missing_ok=True)
+        for old in checkpoint_directory.glob("*_*.*"):
+            old.unlink()
         temporary = checkpoint_directory / f"state_{step:09d}.partial.npz"
         np.savez(temporary, _stored_density_offset=np.float64(simulators[0].stored_density_offset()),
-                 _step=np.int64(step), **simulators[0].volume_constraint_checkpoint_entries(), **merged)
+                 _step=np.int64(step), **simulators[0].volume_constraint_checkpoint_entries(), **parts)
+        del parts
         os.replace(temporary, checkpoint_directory / f"state_{step:09d}.npz")
         saved_clock = {key: clock[key] for key in ("stepping", "stepped_steps", "sampling", "checkpoint_seconds")}
         saved_clock["elapsed_before"] = clock["elapsed_before"] + (time.perf_counter() - clock["segment_start"])
@@ -686,9 +698,6 @@ def run(arguments) -> int:
         (checkpoint_directory / "latest.json.partial").write_text(json.dumps({"step": step, "time": step * timestep}),
                                                                    encoding="utf-8", newline="\n")
         os.replace(checkpoint_directory / "latest.json.partial", checkpoint_directory / "latest.json")
-        for old in checkpoint_directory.glob("*_*.*"):
-            if f"{step:09d}" not in old.name:
-                old.unlink()
         clock["checkpoint_seconds"] += time.perf_counter() - began
         print(f"[spherical_couette] checkpoint at step {step} (t = {step * timestep:g} s) in "
               f"{time.perf_counter() - began:.1f} s", flush=True)
