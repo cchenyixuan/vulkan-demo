@@ -1,0 +1,2 @@
+# spherical Couette r10_re1_d1001_cfl0p075: the sites of the fast first-layer particles (distance < 0.6 dx, |v_away| > 0.05 m/s; a site = the foot points within 2 dx of its fastest member); adjacent_pairs = pairs of consecutive samples (1001 steps apart) in which the site is active, sign_changes = those in which v_away changed sign; signs_of_v_away = one sign per active sample (+ away from the wall)
+run,site,sphere,theta_deg,phi_deg,support_percent,samples_active,time_first,time_last,v_away_maximum,distance_minimum_over_dx,adjacent_pairs,sign_changes,signs_of_v_away

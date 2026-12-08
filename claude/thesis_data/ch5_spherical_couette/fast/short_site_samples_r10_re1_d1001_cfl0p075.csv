@@ -1,0 +1,2 @@
+# spherical Couette r10_re1_d1001_cfl0p075: per site and active sample, its fastest first-layer particle
+run,site,step,time,v_away,distance_over_dx,density,pressure,pressure_minus_background

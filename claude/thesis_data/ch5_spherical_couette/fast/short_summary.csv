@@ -1,0 +1,6 @@
+# spherical Couette, the short runs: fast = meridional speed > 0.05 m/s; sites, adjacent_pairs, sign_changes as short_sites_<run>.csv (summed); away_low_or_toward_high = site samples with v_away > 0 and pressure below the background or v_away < 0 and above; steps_per_second includes the per-step drain of --trace-steps
+run,R1_over_h,c0,C_CFL,dt,nu_dt_over_dx2,defrag_cadence,samples,t_end,speed_maximum_max,speed_maximum_median,samples_with_fast,samples_with_above_0p2,fast_count_max,fast_count_median,above_0p2_count_max,sites,adjacent_pairs,sign_changes,away_low_or_toward_high,away_high_or_toward_low,meridional_rms_median_over_omega_R1,meridional_rms_without_fast_median_over_omega_R1,lost,steps_per_second
+r10_re1_d1001,10,10,0.15,0.00075,0.24,1001,40,30.03,1.1537,0.617372,40,40,530,30,349,709,1546,1543,2478,0,0.012672,0.00212416,0,19.3951
+r10_re1_d1001_cfl0p075,10,10,0.075,0.000375,0.12,1001,80,30.03,0.0979404,0.0976324,0,0,0,0,0,0,0,0,0,0,0.00118181,0.00118181,0,48.3528
+r5_re1_d1001_c5,5,5,0.15,0.003,0.24,1001,10,30.03,0.405977,0.299011,10,10,99,17.5,33,133,78,78,232,0,0.0146539,0.00291471,0,53.7853
+r10_re1_d1001_walls,10,10,0.15,0.00075,0.24,1001,40,30.03,0.690978,0.0973831,10,9,22,0,17,33,5,5,38,0,0.00117923,0.00117923,0,21.2244

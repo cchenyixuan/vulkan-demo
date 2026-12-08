@@ -82,13 +82,13 @@ def tait_pressure(density: np.ndarray, sound: float) -> np.ndarray:
     return DENSITY * sound ** 2 / 7.0 * ((density / DENSITY) ** 7 - 1.0)
 
 
-def write_table(path: pathlib.Path, header: list, rows: list, comment: str) -> pathlib.Path:
-    """CSV with a comment line; gzipped (path + .gz) when it would exceed LARGE_TABLE_BYTES."""
+def write_table(path: pathlib.Path, header: list, rows: list, comment: str, compress: bool = False) -> pathlib.Path:
+    """CSV with a comment line; gzipped (path + .gz) when it would exceed LARGE_TABLE_BYTES, or with compress."""
     lines = [f"# {comment}\n", ",".join(header) + "\n"]
     lines += [",".join(_text(value) for value in row) + "\n" for row in rows]
     text = "".join(lines)
     path.parent.mkdir(parents=True, exist_ok=True)
-    if len(text.encode("utf-8")) > LARGE_TABLE_BYTES:
+    if compress or len(text.encode("utf-8")) > LARGE_TABLE_BYTES:
         target = path.with_name(path.name + ".gz")
         with gzip.open(target, "wt", encoding="utf-8", newline="") as handle:
             handle.write(text)

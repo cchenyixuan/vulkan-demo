@@ -81,10 +81,24 @@ RUNS = {
     "r10_re0p25": (10, 0.05, 0.05),          # Re = 0.25 by Omega: dt, nu dt / dx^2 and the viscous time unchanged
     "r5_re1": (5, 0.2, 0.05),
     "r10_re0p25_c2p5": (10, 0.05, 0.05),     # (2026-12-08 follow-up) Re = 0.25 at the main run's Mach number
+    # (2026-12-08 fast-particle brief) short runs with the defrag cadence 1001 (odd: a sample every 1001 steps):
+    "r10_re1_d1001": (10, 0.2, 0.05),                # A: the main case otherwise
+    "r10_re1_d1001_cfl0p075": (10, 0.2, 0.05),       # B: C_CFL 0.075, dt halved, nu dt / dx^2 = 0.12
+    "r5_re1_d1001_c5": (5, 0.2, 0.05),               # B': R1 / h = 5 with c0 = 5: dt doubled, nu dt / dx^2 = 0.24
+    "r10_re1_d1001_walls": (10, 0.2, 0.05),          # C: as A with the wall layers made again (WALL_VARIANT)
 }
 # run -> (c0, C_CFL) where not (SPEED_OF_SOUND, CFL): c0 / 4 and CFL / 4 keep dt = CFL h / c0 = 7.5e-4 s and bring
 # Omega R1 / c0 back to the main run's 0.01
-SOUND = {"r10_re0p25_c2p5": (2.5, 0.0375)}
+SOUND = {"r10_re0p25_c2p5": (2.5, 0.0375), "r10_re1_d1001_cfl0p075": (SPEED_OF_SOUND, 0.075),
+         "r5_re1_d1001_c5": (5.0, CFL)}
+DEFRAG_CADENCE = 1000
+# run -> how its wall layers are made where not the loader's own way (run C of the fast-particle brief): constants of
+# utils/wall_layers_v7's relaxation, set for the time of this run's load only (wall_variant below; the module's
+# values, the loader's defaults, are put back afterwards). max_iterations = layered_walls' argument.
+WALL_VARIANT = {"r10_re1_d1001_walls": {"seeding": "fibonacci", "fibonacci_offset": 0.36, "LAYER_TOLERANCE": 0.0,
+                                        "max_iterations": 30}}
+# run -> the defrag cadence where not DEFRAG_CADENCE
+CADENCE = {"r10_re1_d1001": 1001, "r10_re1_d1001_cfl0p075": 1001, "r5_re1_d1001_c5": 1001, "r10_re1_d1001_walls": 1001}
 MESH_DIRECTORY = {10: "spherical_couette_r10_re1", 5: "spherical_couette_r5_re1"}
 
 
@@ -153,7 +167,7 @@ numerics:
   pst_main: 0.1
   pst_anti: 0.0005
   defrag_enabled: true
-  defrag_cadence: 1000
+  defrag_cadence: {cadence}
   defrag_order: prefix
   wall_boundary: crossing
   wall_crossing:
@@ -221,7 +235,8 @@ def command_cases(arguments) -> int:
             title=f"spherical Couette, run {run}", inner=INNER, outer=OUTER, omega=p["omega"], mesh_directory=mesh_directory,
             ratio=p["ratio"], support=p["support"], spacing=p["spacing"], nu=p["nu"], reynolds=p["reynolds"],
             c0=p["c0"], cfl=p["cfl"], timestep=p["timestep"], mach=p["mach"], viscous_number=p["viscous_number"],
-            radius=p["spacing"] / 2.0, mesh_prefix=prefix, material_prefix=prefix, low=-reach, high=reach)
+            radius=p["spacing"] / 2.0, mesh_prefix=prefix, material_prefix=prefix, low=-reach, high=reach,
+            cadence=CADENCE.get(run, DEFRAG_CADENCE))
         (directory / "case.yaml").write_text(text, encoding="utf-8", newline="\n")
         print(f"[spherical_couette] {directory.relative_to(REPOSITORY_ROOT)}/case.yaml: dt {p['timestep']:g}, "
               f"nu dt/dx^2 {p['viscous_number']:.3f}, Mach {p['mach']:g}, Re {p['reynolds']:g}, viscous time "
@@ -406,6 +421,103 @@ def dump_pole_walls(case, p: dict, cap_degrees: float, path: pathlib.Path) -> No
     print(f"[spherical_couette] --pole-cap: {source.count:,} walls -> {path}", flush=True)
 
 
+FAST_HIGH = 0.2                 # m/s: the second count of --fast-speed
+FAST_KEEP = 20000               # --fast-speed: at most this many fast particles kept per sample (the fastest)
+
+
+def dump_signed_distance(case, path: pathlib.Path) -> None:
+    """The signed-distance texture the pair pass samples for sigma_i (the loader's grid), for the trace's analysis."""
+    grid = getattr(case.wall_source, "sdf", None)
+    if grid is None:
+        return
+    np.savez_compressed(path, values=np.asarray(grid.values, dtype=np.float32), origin=np.asarray(grid.origin),
+                        spacing=np.array(grid.spacing), layer_spacing=np.array(grid.layer_spacing),
+                        refine=np.array(grid.refine), crossing=np.array(str(grid.crossing)))
+    print(f"[spherical_couette] signed-distance texture {np.asarray(grid.values).shape} -> {path}", flush=True)
+
+
+FIBONACCI_OFFSET = 0.5          # fibonacci_seeds: z_i = 1 - 2 (i + offset) / (N - 1 + 2 offset); 0.5 = equal areas
+
+
+def fibonacci_seeds(region, lattice, sigma, rotation, corner, minimum_distance=None, seed=None, jitter=None,
+                    return_candidates: bool = False) -> tuple:
+    """In place of wall_layers_v7.poisson_seeds for the two concentric spheres (run C): layer k of each sphere =
+    round(4 pi R_k^2 / dx^2) points of a Fibonacci set on the sphere of radius R_k = R1 - d_k (R2 + d_k), each layer's
+    set turned by its own fixed rotation (the sets' two ends do not line up across the layers), projected onto the
+    mesh's layer. The same returns as poisson_seeds (the area samples = the points themselves)."""
+    from experiment.v7.utils.wall_layers_v7 import layer_depths
+    spacing = region.spacing
+    depths = layer_depths(spacing, region.support)
+    positions, layers = [], []
+    for k, depth in enumerate(depths):
+        for sphere, radius in enumerate((INNER - depth, OUTER + depth)):
+            count = int(round(4.0 * math.pi * radius ** 2 / spacing ** 2))
+            index = np.arange(count)
+            z = 1.0 - 2.0 * (index + FIBONACCI_OFFSET) / (count - 1.0 + 2.0 * FIBONACCI_OFFSET)
+            azimuth = math.pi * (1.0 + math.sqrt(5.0)) * index
+            ring = np.sqrt(np.maximum(1.0 - z * z, 0.0))
+            unit = np.column_stack([ring * np.cos(azimuth), ring * np.sin(azimuth), z])
+            first, second = math.radians(37.0 * k + 11.0 * sphere), math.radians(23.0 * k + 53.0 * sphere + 17.0)
+            about_x = np.array([[1.0, 0.0, 0.0], [0.0, math.cos(first), -math.sin(first)],
+                                [0.0, math.sin(first), math.cos(first)]])
+            about_y = np.array([[math.cos(second), 0.0, math.sin(second)], [0.0, 1.0, 0.0],
+                                [-math.sin(second), 0.0, math.cos(second)]])
+            positions.append(radius * unit @ (about_y @ about_x).T)
+            layers.append(np.full(count, k, dtype=np.int64))
+    positions, layers = np.concatenate(positions), np.concatenate(layers)
+    projected = region.project_to_layer(positions, depths[layers], corner)
+    if return_candidates:
+        return projected, layers, int(projected.shape[0]), projected, layers, np.asarray(lattice)[:1]
+    return projected, layers, int(projected.shape[0])
+
+
+class wall_variant:
+    """With-block: utils/wall_layers_v7's relaxation constants (LAYER_TOLERANCE, LAYER_CUTOFF, LAYER_GAIN, ...),
+    layered_walls' max_iterations and the seeding ("seeding": "fibonacci" = fibonacci_seeds above in place of
+    poisson_seeds) as `settings` gives them, for the loads inside the block; restored on exit. An empty `settings`
+    changes nothing."""
+
+    def __init__(self, settings: dict | None):
+        self.settings = dict(settings or {})
+        self.saved: dict = {}
+
+    def __enter__(self):
+        from experiment.v7.utils import wall_layers_v7
+        for key, value in self.settings.items():
+            if key == "max_iterations":
+                original = wall_layers_v7.layered_walls
+                self.saved["layered_walls"] = original
+
+                def layered_walls(*positional, _original=original, _limit=int(value), **named):
+                    named.setdefault("max_iterations", _limit)
+                    return _original(*positional, **named)
+                wall_layers_v7.layered_walls = layered_walls
+            elif key == "seeding":
+                if value != "fibonacci":
+                    raise KeyError(f"wall variant seeding {value!r}")
+                self.saved["poisson_seeds"] = wall_layers_v7.poisson_seeds
+                wall_layers_v7.poisson_seeds = fibonacci_seeds
+            elif key == "fibonacci_offset":
+                self.offset = globals()["FIBONACCI_OFFSET"]
+                globals()["FIBONACCI_OFFSET"] = float(value)
+            else:
+                if not hasattr(wall_layers_v7, key):
+                    raise KeyError(f"wall_layers_v7 has no constant {key}")
+                self.saved[key] = getattr(wall_layers_v7, key)
+                setattr(wall_layers_v7, key, value)
+        if self.settings:
+            print(f"[spherical_couette] wall variant: {self.settings}", flush=True)
+        return self
+
+    def __exit__(self, *_):
+        from experiment.v7.utils import wall_layers_v7
+        for key, value in self.saved.items():
+            setattr(wall_layers_v7, key, value)
+        if hasattr(self, "offset"):
+            globals()["FIBONACCI_OFFSET"] = self.offset
+        return False
+
+
 def run(arguments) -> int:
     from experiment.v7.utils.case_loader_v7 import load_case_v7
     from experiment.wall_crossing.chain_runner import run_chain
@@ -418,7 +530,8 @@ def run(arguments) -> int:
     (out / "intervals").mkdir(parents=True, exist_ok=True)
     case_path = case_directory(arguments.run) / "case.yaml"
     load_began = time.perf_counter()
-    case = load_case_v7(case_path)
+    with wall_variant(WALL_VARIANT.get(arguments.run)):
+        case = load_case_v7(case_path)
     load_seconds = time.perf_counter() - load_began
     timestep = float(case.physics.timestep)
     if abs(timestep / p["timestep"] - 1.0) > 1e-6:
@@ -460,6 +573,22 @@ def run(arguments) -> int:
                              "densities": np.full(int(chosen.sum()), np.nan, np.float32),
                              "pressures": np.full(int(chosen.sum()), np.nan, np.float32),
                              "masses": np.full(int(chosen.sum()), np.nan, np.float32)})
+    # --fast-speed (default off; 2026-12-08 fast-particle brief): at every sample the particle of the largest |v| and
+    # of the largest meridional speed |(v_rho, v_z)|, the counts above --fast-speed and FAST_HIGH, the per-particle
+    # meridional rms with and without the particles whose meridional speed exceeds --fast-speed, and those particles
+    fast_rows: list = []
+    fast_samples: list = []
+    # --trace-steps (default off): the step-by-step read-back of spherical_couette_trace.py
+    tracer = None
+    if arguments.trace_steps:
+        from experiment.wall_crossing.spherical_couette_trace import Tracer
+        if len(devices) != 1:
+            raise SystemExit("--trace-steps: one device")
+        tracer = Tracer(out, timestep, spacing, support, arguments.trace_steps, arguments.trace_speed,
+                        arguments.trace_events, cadence)
+        if not arguments.pole_cap:
+            dump_pole_walls(case, p, 0.0, out / "pole_walls.npz")
+        dump_signed_distance(case, out / "signed_distance.npz")
 
     def on_sample(step: int, simulators: list, slab_cases: list) -> None:
         began = time.perf_counter()
@@ -548,6 +677,36 @@ def run(arguments) -> int:
                                  "densities": state["densities"][chosen].astype(np.float32),
                                  "pressures": state["pressures"][chosen].astype(np.float32),
                                  "masses": masses[chosen].astype(np.float32)})
+        if arguments.fast_speed or tracer is not None:
+            meridional = np.hypot(v_rho, v_z)
+        if arguments.fast_speed:
+            speed = np.sqrt((velocities ** 2).sum(axis=1))
+            fast = meridional > arguments.fast_speed
+            row = {"step": step, "time": now, "particles": int(positions.shape[0]),
+                   "count_speed_above_fast": int((speed > arguments.fast_speed).sum()),
+                   "count_speed_above_high": int((speed > FAST_HIGH).sum()),
+                   "count_meridional_above_fast": int(fast.sum()),
+                   "count_meridional_above_high": int((meridional > FAST_HIGH).sum()),
+                   "meridional_rms": float(np.sqrt(np.mean(meridional ** 2))),
+                   "meridional_rms_without_fast": float(np.sqrt(np.mean(meridional[~fast] ** 2)))}
+            for label, chosen_row in (("speed", int(np.argmax(speed))), ("meridional", int(np.argmax(meridional)))):
+                row[f"{label}_maximum"] = float((speed if label == "speed" else meridional)[chosen_row])
+                for axis, axis_name in enumerate("xyz"):
+                    row[f"{label}_{axis_name}"] = float(positions[chosen_row, axis])
+                for axis, axis_name in enumerate("xyz"):
+                    row[f"{label}_v{axis_name}"] = float(velocities[chosen_row, axis])
+                row[f"{label}_density"] = float(state["densities"][chosen_row])
+                row[f"{label}_pressure"] = float(state["pressures"][chosen_row])
+            fast_rows.append(row)
+            keep = np.flatnonzero(fast)
+            if keep.size > FAST_KEEP:
+                keep = keep[np.argsort(meridional[keep])[-FAST_KEEP:]]
+            fast_samples.append({"time": now, "step": step, "positions": positions[keep].astype(np.float32),
+                                 "velocities": velocities[keep].astype(np.float32),
+                                 "densities": state["densities"][keep].astype(np.float32),
+                                 "pressures": state["pressures"][keep].astype(np.float32)})
+        if tracer is not None:
+            tracer.consider(step, positions, velocities, meridional)
         if alive != fluid_count or not np.isfinite(velocities).all():
             raise RuntimeError(f"step {step}: alive {alive} of {fluid_count}, finite {bool(np.isfinite(velocities).all())}")
         # the meridional slab |y| < h of every other sample from the second interval on (the field)
@@ -586,7 +745,8 @@ def run(arguments) -> int:
         log.extra["name"] = name
         try:
             run_chain(case, devices, total_steps, sample_steps, on_sample, expected_uuids=arguments.uuid or None,
-                      application_name="spherical_couette")
+                      application_name="spherical_couette", check_cadence=1 if tracer is not None else 0,
+                      on_check=tracer.on_check if tracer is not None else None)
         except Finished as finished:
             end_reason = str(finished) if end_time is not None else f"steady: {finished}"
         log.extra["end_reason"] = end_reason
@@ -618,6 +778,16 @@ def run(arguments) -> int:
                             pole_cap_degrees=np.array(arguments.pole_cap), pole_depth_spacings=np.array(POLE_DEPTH),
                             **{f"{key}_{index:03d}": value for index, sample in enumerate(pole_samples)
                                for key, value in sample.items() if key not in ("time", "step")})
+    if arguments.fast_speed:
+        np.savez_compressed(out / "fast.npz", times=np.array([sample["time"] for sample in fast_samples]),
+                            steps=np.array([sample["step"] for sample in fast_samples]),
+                            fast_speed=np.array(arguments.fast_speed), fast_high=np.array(FAST_HIGH),
+                            **{f"{key}_{index:03d}": value for index, sample in enumerate(fast_samples)
+                               for key, value in sample.items() if key not in ("time", "step")})
+        with open(out / "fast_samples.csv", "w", newline="", encoding="utf-8") as handle:
+            writer = csv.DictWriter(handle, fieldnames=list(fast_rows[0].keys()))
+            writer.writeheader()
+            writer.writerows(fast_rows)
     with open(out / "samples.csv", "w", newline="", encoding="utf-8") as handle:
         writer = csv.DictWriter(handle, fieldnames=list(history[0].keys()))
         writer.writeheader()
@@ -634,7 +804,11 @@ def run(arguments) -> int:
                "steps_per_second": clock["stepped_steps"] / clock["stepping"] if clock["stepping"] else None,
                "throughput_fluid": fluid_count * clock["stepped_steps"] / clock["stepping"] if clock["stepping"] else None,
                "lost": fluid_count - min(row["alive"] for row in history), "window_slab_samples": len(window_slabs),
-               "environment": {key: value for key, value in os.environ.items() if key.startswith("V7_")}}
+               "environment": {key: value for key, value in os.environ.items() if key.startswith("V7_")},
+               "defrag_cadence": cadence, "fast_speed": arguments.fast_speed or None,
+               "wall_variant": WALL_VARIANT.get(arguments.run),
+               "trace": None if tracer is None else {"steps": arguments.trace_steps, "trigger": arguments.trace_speed,
+                                                     "events": tracer.summaries, "check_cadence": 1}}
     (out / "summary.json").write_text(json.dumps(summary, indent=1), encoding="utf-8", newline="\n")
     w = summary["window_measures"]
     print(f"[spherical_couette] {name}: {end_reason}; t_end {summary['t_end']:.2f}, window {summary['window']}; "
@@ -987,6 +1161,14 @@ def main() -> int:
     runner.add_argument("--pole-cap", type=float, default=0.0,
                         help="default off: keep the fluid within this angle (degrees) of the z axis and POLE_DEPTH dx "
                              "of the inner sphere at t = 0 and every sample (poles.npz), and every wall (pole_walls.npz)")
+    runner.add_argument("--fast-speed", type=float, default=0.0,
+                        help="default off: at every sample the fastest particle, the counts and the particles whose "
+                             "meridional speed exceeds this (m/s) -> fast_samples.csv, fast.npz")
+    runner.add_argument("--trace-steps", type=int, default=0,
+                        help="default off: when a sample's largest meridional speed exceeds --trace-speed, read that "
+                             "particle and its neighbourhood back after each of the next N steps (trace_event<k>.npz)")
+    runner.add_argument("--trace-speed", type=float, default=0.05, help="--trace-steps: the trigger (m/s)")
+    runner.add_argument("--trace-events", type=int, default=3, help="--trace-steps: at most this many traces")
     export = sub.add_parser("export")
     export.add_argument("--run", choices=sorted(RUNS), required=True)
     export.add_argument("--name", default="")

@@ -169,6 +169,50 @@
 - 取值的点在离球面 0.35Δx 的流体一侧，球半径用网格顶点的半径。
 - 壁面就是 `r10_re1` 加载出的那一套：壁面用固定种子生成，加载结果是确定的；重跑时把加载出的全部壁面导出到了 `logs/spherical_couette/r10_re1_pole_t20/pole_walls.npz`。
 
+### `fast/`：近壁快粒子的机理（2026-12-08）
+
+报告在 `claude/spherical_couette_fast_report.md`。
+
+**用词**：
+- **球**：离粒子较近的那个球（`inner` = R₁，转动；`outer` = R₂）。
+- **距离**：到那个球的网格的有向距离，单位 Δx。追踪表里用的是着色器自己取的 σ_i（纹理线性采样减去二阶项）。
+- **v_away**：速度沿壁面法向、指向流体一侧的分量（内球 +v_r，外球 −v_r），m/s。
+- **子午面速度**：|(v_ρ, v_z)|。流动本身的子午面速度只有约 1e-4 m/s。
+- **快粒子**：子午面速度 > 0.05 m/s。另一个门槛是 0.2 m/s。
+  - 任务书要的 |v| 计数也给了。但 Re = 1 时 ΩR₁ = 0.1 m/s，内球旁的正常流动就超过 0.05 m/s，所以区分快粒子用的是子午面速度。
+- **壁面支撑**：定义同 `pole/`，`percent` 是相对该球中位数的偏差。
+- **粘性步数 KΔt**：邻居不动时，粒子的粘性加速度是 a_v = −K (v_i − v_ref)，K = K_流体 + K_壁面（3 × 3）。
+  - 一步的踢 v += Δt·a_v 把速度差乘上 (1 − KΔt)，所以 KΔt > 2 时速度差逐步变号并且放大。
+  - S = KΔx²/ν 与 Δt 无关，KΔt = S × νΔt/Δx²。表里的 S 和 KΔt 取 K 的最大特征值，另给法向–法向分量。
+
+**文件**：
+
+| 文件 | 内容 |
+|---|---|
+| `existing_samples.csv` | 原有七个运行的每个样本：全场最大 \|v\|（当时只存了数值，没存位置）、到两个球的最小距离 |
+| `existing_intervals.csv` | 同上，每个 10 s 区间：区间内各样本最大 \|v\| 的最大 / 中位 / 最小，超过 0.2 m/s 的样本数，全场逐粒子子午面均方根 |
+| `existing_slab_samples.csv` | 原有运行存下的薄片样本（\|y\| < h，约占流体的 6 %）：薄片里最快的粒子及其位置（哪个球、θ、φ、距离、脚下的壁面支撑）、它是不是全场最快的那个、薄片内的各项计数、去掉快粒子前后的逐粒子子午面均方根 |
+| `existing_fast_particles.csv` | 薄片里每个快粒子：位置、速度、v_away、密度、压力及其与薄片中位压力之差 |
+| `existing_fast_signs.csv` | 薄片里 \|v_away\| > 0.05 m/s 的粒子样本，按"向外 / 向内"和"低压 / 高压"分成四类的个数 |
+| `support_distribution.csv` | 两种间距、两个球面上壁面支撑的分布：中位数、各分位、最小、最大、标准差、偏差超过各门槛的面积份额；另有 C 重做的壁面两行 |
+| `support_weakest.csv` | 每个球面最弱的 20 个点（彼此至少隔 2Δx） |
+| `support_summary.json` | 各球面的中位数和极值，以及所用的壁面文件 |
+| `short_summary.csv` | 四个短运行各一行：样本数、全场最大 \|v\|、有快粒子的样本数、快粒子数、位点数、相邻样本对数与其中 v_away 变号的对数、方向与压力的两类计数、去掉快粒子前后的逐粒子子午面均方根 |
+| `short_samples_<run>.csv` | 短运行的每个样本（全场）：\|v\| 最大的粒子和子午面速度最大的粒子（位置、距离、支撑、v_away、密度、压力）、各项计数、均方根 |
+| `short_sites_<run>.csv` | 快粒子的位点（第一层里 \|v_away\| > 0.05 m/s 的粒子，按脚下位置 2Δx 以内归为一处）：位置、支撑、活动的样本数、相邻样本对数、变号的对数、逐样本的符号串 |
+| `short_site_samples_<run>.csv` | 每个位点、每个活动样本里最快的第一层粒子：v_away、距离、密度、压力 |
+| `trace_summary.csv` | 每次逐步追踪一行：步数、距离范围、\|v_away\|、变号的步数、粘性项所占份额、−aΔt/v、粘性步数、主机复算与 GPU 的偏差、单粒子一步映射的特征值 |
+| `trace_<run>_event<k>.csv` | 一次追踪的逐步表（200 步）：被追踪粒子的距离、v_away、密度、压力；GPU 读回的法向加速度与主机复算的四项（流体 / 壁面的压力项和粘性项）；密度变化的 GPU 值与主机的四项（连续方程的流体 / 壁面部分、扩散的流体 / 壁面部分）；位移、粒子位移修正（shift）；壁面各对 1/t_ij 的最小 / 加权平均 / 最大；修正矩阵和 A_f 的行列式与条件数；粘性步数；−aΔt/v；两步的增长率 |
+| `trace_<run>_event<k>_neighbours.csv.gz` | 同一次追踪里，被追踪粒子 h 以内每个流体粒子每一步的位置、距离、速度、密度、压力。只有 A 的三次和 B′、C 各第一次有这张表（每张未压缩约 4 MB） |
+| `trace_<run>_event<k>_neighbour_summary.csv` | 每个邻居相邻两步速度变化的平均和最大值，从大到小排 |
+| `trace_<run>_event<k>_jacobian.csv` | 邻居不动时，被追踪粒子一步映射 (x, v, ρ) → (x′, v′, ρ′) 的特征值：两个相位、它们的平均、Δt 减半、Δt × 0.75、沿法向挪动 −0.3…+0.3Δx；同一位置的 S、粘性步数和 1/t_ij 的最大值 |
+| `stability_first_layer.csv` | 短运行极冠里每个第一层流体粒子（离内球 < 0.6Δx）的 S、KΔt、距离、脚下的支撑、速度 |
+| `stability_by_distance.csv` | 上表按距离每 0.02Δx 分档：S 的中位 / 最小 / 最大，KΔt，超过 2 的份额，快粒子数 |
+| `stability_by_layer.csv` | 追踪第一步时，被追踪粒子 h 以内每个流体粒子的 S，连同它到壁面的距离和壁面对数。离壁超过 h 的就是内部的值 |
+| `figures/*.png` | R₁/h = 10 的局部图（`spherical_couette_views.py`）：壳层与流体的截面（初始状态、运行中）、截面与正视的对照及同层最近邻距离的直方图、外球壳最弱点的正视图、内球北极的正视图 |
+
+**追踪表的时刻**：第 n 步之后读回的是 x_(n+1)、v_(n+1/2)、ρ_(n+1)、P_(n+1)，以及力这一遍在这个状态上算出的 a_(n+1)（下一步的踢用它）。密度的变化用的是这一步的 x、v 和上一步的 ρ。
+
 ## 复现
 
 ```bash
@@ -195,6 +239,18 @@ V7_WALL_CROSSING_SPLIT_DISPATCH=0 V7_FLUID_RELAX_DEVICE=1 \
 for command in intervals walls early window support field; do
     .venv/Scripts/python.exe -m experiment.wall_crossing.spherical_couette_pole $command
 done
+# 2026-12-08 快粒子：四个短运行（整理间隔 1001，到 30 s；三个选项都缺省关闭），然后分析
+for run in r5_re1_d1001_c5 r10_re1_d1001 r10_re1_d1001_cfl0p075 r10_re1_d1001_walls; do
+    V7_WALL_CROSSING_SPLIT_DISPATCH=0 V7_FLUID_RELAX_DEVICE=1 \
+        .venv/Scripts/python.exe -m experiment.wall_crossing.spherical_couette run --run $run --device 1 \
+        --uuid ae137c668a40f5acaab90a83f7cda175 --end-time 30 --pole-cap 15 --fast-speed 0.05 \
+        --trace-steps 200 --trace-speed 0.05 --trace-events 3
+done
+.venv/Scripts/python.exe -m experiment.wall_crossing.spherical_couette_fast support --walls-run r10_re1_d1001_walls
+for command in existing short trace stability; do
+    .venv/Scripts/python.exe -m experiment.wall_crossing.spherical_couette_fast $command
+done
+.venv/Scripts/python.exe -m experiment.wall_crossing.spherical_couette_views    # figures/；初始状态那张要先把加载结果存成 r10_re1_initial_state.npz
 ```
 
 运行目录在本机的 `logs/spherical_couette/<run>/`，不入库：`summary.json`、每个区间的累积量 `intervals/`、窗口的累积量 `window.npz`、子午面样本 `slabs.npz`、逐样本的 `samples.csv`。

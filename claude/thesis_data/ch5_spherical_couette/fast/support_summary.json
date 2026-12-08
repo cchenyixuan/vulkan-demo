@@ -1,0 +1,38 @@
+{
+ "R1/h=10 inner": {
+  "median": 0.36364755258255876,
+  "minimum_percent": -6.142707224333355,
+  "maximum_percent": 6.003128010719494,
+  "walls_file": "logs\\spherical_couette\\r10_re1_d1001\\pole_walls.npz"
+ },
+ "R1/h=10 outer": {
+  "median": 0.3787689863004041,
+  "minimum_percent": -6.678390686413371,
+  "maximum_percent": 6.81512142952847,
+  "walls_file": "logs\\spherical_couette\\r10_re1_d1001\\pole_walls.npz"
+ },
+ "R1/h=5 inner": {
+  "median": 0.3530008977848677,
+  "minimum_percent": -4.953571690628344,
+  "maximum_percent": 4.532162841620657,
+  "walls_file": "logs\\spherical_couette\\r5_re1_d1001_c5\\pole_walls.npz"
+ },
+ "R1/h=5 outer": {
+  "median": 0.38442782454801405,
+  "minimum_percent": -6.038867156019013,
+  "maximum_percent": 4.960122989559768,
+  "walls_file": "logs\\spherical_couette\\r5_re1_d1001_c5\\pole_walls.npz"
+ },
+ "R1/h=10 (r10_re1_d1001_walls) inner": {
+  "median": 0.3640156328847245,
+  "minimum_percent": -1.1384287428415907,
+  "maximum_percent": 1.0537372382220855,
+  "walls_file": "logs\\spherical_couette\\r10_re1_d1001_walls\\pole_walls.npz"
+ },
+ "R1/h=10 (r10_re1_d1001_walls) outer": {
+  "median": 0.37959085400288345,
+  "minimum_percent": -1.148617246365935,
+  "maximum_percent": 0.9396555470554402,
+  "walls_file": "logs\\spherical_couette\\r10_re1_d1001_walls\\pole_walls.npz"
+ }
+}

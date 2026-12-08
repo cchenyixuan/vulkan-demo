@@ -1,0 +1,17 @@
+# spherical Couette r5_re1_d1001_c5, trace event 0: the eigenvalues of one step of the traced particle with its neighbours held, (x, v, rho) -> (x', v', rho') (the host's terms, central differences): a modulus above 1 grows; a real part below -1 changes sign every step; S and the viscous step number K dt at the same place (phi's floor is 0.25 dx: nearer than that 1 / t_ij no longer grows)
+run,event,state,dt,distance_over_dx,largest_modulus,its_real_part,its_imaginary_part,most_negative_real_part,S_largest_eigenvalue,viscous_step_number,inverse_t_maximum
+r5_re1_d1001_c5,0,step 0 state,0.003,0.311132,1.17934,-1.17934,0,-1.17934,8.41999,2.0208,12.2413
+r5_re1_d1001_c5,0,step 1 state,0.003,0.35801,1.06411,1.06411,0,-0.794548,7.5804,1.8193,10.7692
+r5_re1_d1001_c5,0,mean of steps 0 and 1,0.003,0.334571,1.0053,1.0053,0,-0.956735,7.96733,1.91216,11.4537
+r5_re1_d1001_c5,0,mean, dt / 2,0.0015,0.334571,1.00299,1.00299,0,0.0449932,7.96733,0.95608,11.4537
+r5_re1_d1001_c5,0,mean, dt x 0.75,0.00225,0.334571,1.00423,1.00423,0,-0.449999,7.96733,1.43412,11.4537
+r5_re1_d1001_c5,0,mean moved -0.05 dx along the normal,0.003,0.284624,1.21786,-1.21786,0,-1.21786,9.02118,2.16508,13.2882
+r5_re1_d1001_c5,0,mean moved +0.05 dx along the normal,0.003,0.384519,1.00455,1.00455,0,-0.7615,7.18552,1.72452,10.0958
+r5_re1_d1001_c5,0,mean moved +0.10 dx along the normal,0.003,0.434469,1.00387,1.00387,0,-0.609697,6.58155,1.57957,9.05001
+r5_re1_d1001_c5,0,mean moved +0.15 dx along the normal,0.003,0.484421,1.00321,1.00321,0,-0.4881,6.10015,1.46404,6.15953
+r5_re1_d1001_c5,0,mean moved +0.20 dx along the normal,0.003,0.534375,1.00254,1.00254,0,-0.388387,5.70666,1.3696,5.67716
+r5_re1_d1001_c5,0,mean moved -0.10 dx along the normal,0.003,0.234678,1.50209,-1.50209,0,-1.50209,10.1494,2.43585,14.9994
+r5_re1_d1001_c5,0,mean moved -0.15 dx along the normal,0.003,0.184731,1.57088,-1.57088,0,-1.57088,10.4654,2.51168,14.9995
+r5_re1_d1001_c5,0,mean moved -0.20 dx along the normal,0.003,0.134784,1.63653,-1.63653,0,-1.63653,10.7773,2.58656,14.9996
+r5_re1_d1001_c5,0,mean moved -0.30 dx along the normal,0.003,0.0348863,1.75781,-1.75781,0,-1.75781,11.3872,2.73292,14.9999
+r5_re1_d1001_c5,0,mean moved +0.30 dx along the normal,0.003,0.634292,1.00088,1.00088,-0.000180737,-0.234267,5.09927,1.22382,4.93991

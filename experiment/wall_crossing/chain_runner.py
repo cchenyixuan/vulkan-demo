@@ -38,13 +38,16 @@ if str(REPOSITORY_ROOT) not in sys.path:
 def run_chain(case, device_map: list, total_steps: int, sample_steps: int, on_sample: Callable,
               expected_uuids: Optional[list] = None, pool_safety: float = 1.2,
               application_name: str = "wall_crossing", depth: int = 2, on_ready: Optional[Callable] = None,
-              restart: Optional[dict] = None) -> dict:
+              restart: Optional[dict] = None, check_cadence: int = 0, on_check: Optional[Callable] = None) -> dict:
     """Run ``case`` for total_steps steps on the devices of device_map (one v7 device index per slab).
 
     total_steps and sample_steps must be multiples of the case's defrag cadence. Returns
     {"device_uuids", "steps_per_second", "elapsed_seconds", "cuts"}. expected_uuids (hex, no dashes), when
     given, must equal the devices' UUIDs. on_ready(simulators, slab_cases), when given, is called after the
-    bootstrap and before the first step."""
+    bootstrap and before the first step. check_cadence > 0 with on_check (default off; the orchestrator's own
+    check hook, as nonfinite_check.py uses it): every check_cadence steps the frames in flight are drained and
+    on_check(step, simulators, slab_cases) runs, before on_sample at a step that is both; nothing else of the loop
+    changes."""
     from experiment.v7.utils.orchestrator_v7 import ChainOrchestratorV7
     from experiment.v7.utils.partition_v7 import compute_chain_partition
     from experiment.v7.utils.simulator_v7 import SphSimulatorV7
@@ -100,7 +103,12 @@ def run_chain(case, device_map: list, total_steps: int, sample_steps: int, on_sa
                 on_sample(step, simulators, chain.slabs)
 
         started = time.perf_counter()
-        orchestrator.run_pipelined(total_steps - start_step, depth=depth, on_defrag=on_defrag)
+        if check_cadence > 0 and on_check is not None:
+            orchestrator.run_pipelined(total_steps - start_step, depth=depth, on_defrag=on_defrag,
+                                       check_cadence=int(check_cadence),
+                                       on_check=lambda frame: on_check(start_step + frame, simulators, chain.slabs))
+        else:
+            orchestrator.run_pipelined(total_steps - start_step, depth=depth, on_defrag=on_defrag)
         elapsed = time.perf_counter() - started
         return {"device_uuids": uuids, "steps_per_second": (total_steps - start_step) / elapsed,
                 "elapsed_seconds": elapsed, "start_step": start_step,
