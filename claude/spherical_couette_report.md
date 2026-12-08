@@ -361,4 +361,7 @@ v_φ 的分箱误差：
   - `same_window.csv`、`same_window_intervals.csv`；
   - README 加了两个运行、两个选项和两张新表的说明。
 - **本机，不入库**：`logs/spherical_couette/r10_re0p25_c2p5/`、`logs/spherical_couette/r10_re0p25_t70p5/`，以及 `logs/spherical_couette_<run>.out`。
-- **提交和推送**：与 5.5.4 的补测一起推，提交范围见 `claude/cost_thesis_data_report.md` 的最后一节。推送前的检查同前四项；第 1 项"按具体字符串查"由你在本地做。
+- **提交和推送**：与 5.5.4 的补测一起推，只推 v7-crossing-geometry-p2，不合并，不打标签，推送前先拉取。
+  - 提交范围是 `dda7766e..` 到推送时的分支头：2a2cf07b（5.5.4 的补测）、433dbae7（本节的补测）和填写检查结果的那个提交。
+  - 四项检查的结果写在 `claude/cost_thesis_data_report.md` 的第 6.4 节。第 1 项"按具体字符串查"由你在本地做。
+  - 第 4 项命中的 2 个 `.npz` 就是这里的两个子午面场，各 1.0 MB 压缩、2.1 MB 未压缩。
