@@ -1,0 +1,70 @@
+{
+ "mirror_test": {
+  "walls N -> S": {
+   "walls": 553,
+   "mirror_distance_median_over_dx": 0.39755854755139974,
+   "mirror_distance_max_over_dx": 0.8736563235001624,
+   "within_1e-6_dx": 0
+  }
+ },
+ "mesh": {
+  "N": {
+   "vertices": 307,
+   "triangles": 620,
+   "valence_counts": {
+    "6": 307
+   },
+   "edge_min_over_dx": 0.691990515265325,
+   "edge_median_over_dx": 0.7855059846925552,
+   "edge_max_over_dx": 0.8258709492066005,
+   "vertex_radius_over_R1": [
+    1.0000450820447566,
+    1.000045082044757
+   ],
+   "vertex_nearest_to_axis": [
+    0.0,
+    0.0,
+    0.5000225410223784
+   ]
+  },
+  "S": {
+   "vertices": 307,
+   "triangles": 620,
+   "valence_counts": {
+    "6": 307
+   },
+   "edge_min_over_dx": 0.691990515265325,
+   "edge_median_over_dx": 0.7855059846925552,
+   "edge_max_over_dx": 0.8258709492066005,
+   "vertex_radius_over_R1": [
+    1.0000450820447566,
+    1.000045082044757
+   ],
+   "vertex_nearest_to_axis": [
+    0.0,
+    0.0,
+    -0.5000225410223784
+   ]
+  },
+  "all": {
+   "vertices": 40962,
+   "triangles": 81920,
+   "valence_counts": {
+    "5": 12,
+    "6": 40950
+   },
+   "edge_min_over_dx": 0.6919905152653197,
+   "edge_median_over_dx": 0.7550774627221665,
+   "edge_max_over_dx": 0.826959044927769,
+   "vertex_radius_over_R1": [
+    1.0000450820447566,
+    1.000045082044757
+   ],
+   "vertex_nearest_to_axis": null
+  },
+  "mirror_z_vertex_distance_max_over_dx": 0.0
+ },
+ "elements_total": 81920,
+ "walls_total": 409966,
+ "inner_walls_total": 72504
+}

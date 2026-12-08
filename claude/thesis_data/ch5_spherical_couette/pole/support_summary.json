@@ -1,0 +1,36 @@
+{
+ "height_over_dx": 0.35,
+ "inner": {
+  "points": 321728,
+  "median": 0.36364755258255876,
+  "percentile_1": 0.35108762110731817,
+  "minimum": 0.3413097480989585,
+  "maximum": 0.3854777806719382
+ },
+ "outer": {
+  "points": 1286912,
+  "median": 0.37999868344434706,
+  "percentile_1": 0.3681720035224715,
+  "minimum": 0.35464511717899816,
+  "maximum": 0.4058854814576379
+ },
+ "cap_N": {
+  "median": 0.3634296980220604,
+  "minimum": 0.3473880204457194,
+  "minimum_angle_to_axis_deg": 2.579661016949152,
+  "minimum_phi_deg": 124.0,
+  "minimum_percent_of_sphere_median": -4.471233759547422
+ },
+ "cap_S": {
+  "median": 0.3718789126429329,
+  "minimum": 0.3590487454509404,
+  "minimum_angle_to_axis_deg": 5.952542372881355,
+  "minimum_phi_deg": -119.99999999999999,
+  "minimum_percent_of_sphere_median": -1.264633048939412
+ },
+ "first_layer": {
+  "particle_samples": 9728,
+  "spearman": 0.638453007064688,
+  "p_value": 0.0
+ }
+}

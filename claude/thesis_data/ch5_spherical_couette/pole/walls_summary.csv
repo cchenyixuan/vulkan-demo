@@ -1,0 +1,6 @@
+# spherical Couette r10_re1: the inner sphere's walls within 10 deg of each pole (N, S) and in the band 40-50 deg of each hemisphere (band_N, band_S) for comparison
+group,walls,walls_per_dx2_of_sphere,walls_per_layer,nearest_wall_min_over_dx,nearest_wall_median_over_dx,nearest_wall_max_over_dx,same_layer_nearest_min_over_dx,same_layer_nearest_median_over_dx,planes_acting_counts,kappa_h_min,kappa_h_median,kappa_h_max,on_edge,fallback,reflex,depth_min_over_dx,depth_max_over_dx,volume_min_over_dx3,volume_max_over_dx3,volume_sum_over_dx3
+N,553,3.62079,{"0": 151; "1": 143; "2": 132; "3": 127},0.898457,0.998489,1.09333,0.898457,0.998489,{"1": 553},0.097704,0.099658,0.103566,0,0,0,0.499999,3.5,1.08299,1.08299,598.893
+S,560,3.66662,{"0": 153; "1": 144; "2": 135; "3": 128},0.888031,0.988118,1.07023,0.888031,0.988118,{"1": 560},0.097704,0.099658,0.103566,0,0,0,0.499999,3.5,1.08299,1.08299,606.474
+band_N,4439,3.5824,{"0": 1203; "1": 1143; "2": 1078; "3": 1015},0.885818,0.997912,1.13874,0.885818,0.997912,{"1": 4439},0.098681,0.099658,0.103566,0,0,0,0.499998,3.5,1.08299,1.08299,4807.39
+band_S,4473,3.60984,{"0": 1208; "1": 1145; "2": 1088; "3": 1032},0.873148,0.995428,1.1172,0.873148,0.995428,{"1": 4473},0.098681,0.099658,0.103566,0,0,0,0.499998,3.5,1.08299,1.08299,4844.21

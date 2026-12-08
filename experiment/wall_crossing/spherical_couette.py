@@ -374,6 +374,38 @@ def steady_start(errors: list) -> int | None:
     return start
 
 
+POLE_DEPTH = 8.0                # --pole-cap: the fluid kept within this many dx of the inner sphere
+
+
+def pole_cap_rows(positions: np.ndarray, p: dict, cap_degrees: float) -> np.ndarray:
+    """The rows within cap_degrees of the z axis (either pole) and r < R1 + POLE_DEPTH dx."""
+    radius = np.linalg.norm(positions, axis=1)
+    angle = np.degrees(np.arctan2(np.hypot(positions[:, 0], positions[:, 1]), np.abs(positions[:, 2])))
+    return (angle < cap_degrees) & (radius < INNER + POLE_DEPTH * p["spacing"])
+
+
+def dump_pole_walls(case, p: dict, cap_degrees: float, path: pathlib.Path) -> None:
+    """Every wall of the case as loaded (the record's fields and the decoded planes, the shader's view) to path."""
+    from experiment.v7.utils import wall_planes_v7
+    source = case.wall_source
+    out = {"positions": np.asarray(source.positions, dtype=np.float32),
+           "volumes": np.asarray(source.volumes, dtype=np.float32),
+           "plane_ids": np.asarray(source.plane_ids, dtype=np.uint32),
+           "body_ids": np.asarray(source.body_ids, dtype=np.uint32),
+           "velocities": np.asarray(source.velocities, dtype=np.float32)}
+    for name in ("mirror", "nearest_points", "fallback", "plane_words"):
+        value = getattr(source, name, None)
+        if value is not None:
+            out[name] = np.asarray(value)
+    if "plane_words" in out:
+        decoded = wall_planes_v7.unpack_planes(out["plane_words"], out["plane_ids"], p["support"], 3)
+        for key, value in decoded.items():
+            out[f"decoded_{key}"] = np.asarray(value)
+    np.savez_compressed(path, pole_cap_degrees=np.array(cap_degrees), support=np.array(p["support"]),
+                        spacing=np.array(p["spacing"]), **out)
+    print(f"[spherical_couette] --pole-cap: {source.count:,} walls -> {path}", flush=True)
+
+
 def run(arguments) -> int:
     from experiment.v7.utils.case_loader_v7 import load_case_v7
     from experiment.wall_crossing.chain_runner import run_chain
@@ -416,6 +448,18 @@ def run(arguments) -> int:
     slabs: list = []
     history: list = []
     clock = {"last_end": None, "stepping": 0.0, "stepped_steps": 0, "previous_step": None, "sampling": 0.0}
+    # --pole-cap (default off; 2026-12-08 pole brief): the walls as loaded (every wall: the record's fields) and the fluid
+    # of the two polar caps (angle to the z axis < pole_cap degrees, r < R1 + POLE_DEPTH dx) at t = 0 and at every sample
+    pole_samples: list = []
+    if arguments.pole_cap:
+        dump_pole_walls(case, p, arguments.pole_cap, out / "pole_walls.npz")
+        initial = case.initial.positions.astype(np.float64)
+        chosen = pole_cap_rows(initial, p, arguments.pole_cap)
+        pole_samples.append({"time": 0.0, "step": 0, "positions": initial[chosen].astype(np.float32),
+                             "velocities": case.initial.velocities[chosen].astype(np.float32),
+                             "densities": np.full(int(chosen.sum()), np.nan, np.float32),
+                             "pressures": np.full(int(chosen.sum()), np.nan, np.float32),
+                             "masses": np.full(int(chosen.sum()), np.nan, np.float32)})
 
     def on_sample(step: int, simulators: list, slab_cases: list) -> None:
         began = time.perf_counter()
@@ -497,6 +541,13 @@ def run(arguments) -> int:
                         "wall_distance_inner_over_dx": inner_distance / spacing,
                         "wall_distance_outer_over_dx": outer_distance / spacing,
                         "gradient_fallbacks": gradient, "correction_fallbacks": correction, "overflow": overflow})
+        if arguments.pole_cap:
+            chosen = pole_cap_rows(positions, p, arguments.pole_cap)
+            pole_samples.append({"time": now, "step": step, "positions": positions[chosen].astype(np.float32),
+                                 "velocities": velocities[chosen].astype(np.float32),
+                                 "densities": state["densities"][chosen].astype(np.float32),
+                                 "pressures": state["pressures"][chosen].astype(np.float32),
+                                 "masses": masses[chosen].astype(np.float32)})
         if alive != fluid_count or not np.isfinite(velocities).all():
             raise RuntimeError(f"step {step}: alive {alive} of {fluid_count}, finite {bool(np.isfinite(velocities).all())}")
         # the meridional slab |y| < h of every other sample from the second interval on (the field)
@@ -561,6 +612,12 @@ def run(arguments) -> int:
     np.savez_compressed(out / "slabs.npz", **{f"{key}_{index:03d}": value for index, slab in enumerate(window_slabs)
                                               for key, value in slab.items() if key not in ("time", "interval")},
                         times=np.array([slab["time"] for slab in window_slabs]))
+    if arguments.pole_cap:
+        np.savez_compressed(out / "poles.npz", times=np.array([sample["time"] for sample in pole_samples]),
+                            steps=np.array([sample["step"] for sample in pole_samples]),
+                            pole_cap_degrees=np.array(arguments.pole_cap), pole_depth_spacings=np.array(POLE_DEPTH),
+                            **{f"{key}_{index:03d}": value for index, sample in enumerate(pole_samples)
+                               for key, value in sample.items() if key not in ("time", "step")})
     with open(out / "samples.csv", "w", newline="", encoding="utf-8") as handle:
         writer = csv.DictWriter(handle, fieldnames=list(history[0].keys()))
         writer.writeheader()
@@ -927,6 +984,9 @@ def main() -> int:
                         help="default off: run to this time (s) whatever the steady test says (2026-12-08 follow-up)")
     runner.add_argument("--window-start", type=float, default=None,
                         help="default off: the window from this time (s) on instead of the steady start")
+    runner.add_argument("--pole-cap", type=float, default=0.0,
+                        help="default off: keep the fluid within this angle (degrees) of the z axis and POLE_DEPTH dx "
+                             "of the inner sphere at t = 0 and every sample (poles.npz), and every wall (pole_walls.npz)")
     export = sub.add_parser("export")
     export.add_argument("--run", choices=sorted(RUNS), required=True)
     export.add_argument("--name", default="")

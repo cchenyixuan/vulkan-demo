@@ -1,0 +1,8 @@
+# r10_re1_pole_t20: the fluid within 12 deg of the axis and 0.6 dx of the inner mesh (the first layer), samples t >= 3 s, in bands of the wall support under it (percentiles 0, 1, 5, 25, 50, 75, 100); Spearman rank correlation 0.638
+support_low,support_high,particle_samples,distance_median_over_dx,distance_5th_percentile_over_dx
+0.347942,0.353613,98,0.375771,0.339926
+0.353613,0.356947,389,0.420571,0.376158
+0.356947,0.362842,1945,0.440102,0.397409
+0.362842,0.367152,2432,0.459637,0.418108
+0.367152,0.371293,2432,0.473632,0.434896
+0.371293,0.38547,2432,0.492321,0.453238

@@ -131,7 +131,43 @@
 - 插值：窗口里每隔一个样本，取 |y| < h 的流体粒子，做线性移动最小二乘（Wendland C4，支撑半径 h，只用流体粒子），插的是速度的三个笛卡尔分量，各样本的结果再平均。
   - 平面上 v_phi = sign(x)·v_y，v_meridional = |(v_x, v_z)|。
 - `valid` = R₁ + Δx/2 ≤ r ≤ R₂ − Δx/2，即只到最外层流体粒子为止，不外推。
-- 离壁 1–2Δx 以内只有一侧有粒子：主算例的 91,856 个有效节点里，有 13 个的 v_meridional 超过 0.01ΩR₁，都在内球的极点旁、离壁不到 1Δx。离壁 2Δx 以外，v_φ 与精确解之差的均方根是 6.0e-4 ΩR₁（R₁/h = 10，Re = 1）。
+- 主算例的 91,856 个有效节点里，有 13 个的 v_meridional 超过 0.01ΩR₁，都在内球北极旁（θ < 6°，离内球 0.5–2.9Δx）。离壁 2Δx 以外，v_φ 与精确解之差的均方根是 6.0e-4 ΩR₁（R₁/h = 10，Re = 1）。
+  - （2026-12-08 更正）这 13 个节点原先归因于"离壁 1–2Δx 以内只有一侧有粒子"，这个解释不成立：南极同样是单侧插值，那里不到 1e-3 ΩR₁。
+  - 实际原因：北极 θ ≈ 2.6°、φ ≈ 125° 处壁面粒子的支撑偏弱，经过那里的流体粒子离壁只有约 0.33Δx，间或带上沿法向的大速度（窗口里最大 4ΩR₁）。去掉这些粒子后，北极的最大值降到 2.3e-3 ΩR₁。见 `pole/` 和 `claude/spherical_couette_pole_report.md`。
+
+### `pole/`：内球两极的局部流动（2026-12-08）
+
+报告在 `claude/spherical_couette_pole_report.md`。
+
+**极冠**：
+- 指到 z 轴的夹角（北极取 θ，南极取 180° − θ）小于 10°，并且到内球网格的有向距离（求解器自己的 `MeshSurface.signed_distance`，流体一侧为正）小于 4Δx 的区域。
+- 速度分量：θ 从 +z 量，给出 v_r、v_θ、v_φ。另给 `v_toward_axis`：北极取 −v_θ，南极取 +v_θ，正值指向转轴，两极可以直接比较。
+- 长度用 m，速度用 m/s，密度用 kg/m³，压力用 Pa；列名带 `_over_...` 的是无量纲量。
+
+**文件**：
+
+| 文件 | 内容 |
+|---|---|
+| `intervals_polar_bins.csv` | 每个运行、每个 10 s 区间：极冠里的 (ρ, z) 箱中，时间平均子午面速度的最大值、所在的箱及该箱的 v_z，各极冠的均方根 |
+| `window_particles_<run>.csv` | `r10_re1`、`r10_re1_k2` 窗口里存下的 13 个薄片样本（\|y\| < h，51–69 s，每 1.5 s 一个）中极冠的每个流体粒子：位置、距离、速度分量、密度、压力 |
+| `window_summary_<run>.csv` | 同上，每个样本、每极一行：粒子数，子午面速度的最大值、均方根，超过 0.01ΩR₁ 的个数，最快和离壁最近的粒子，密度与压力的范围 |
+| `early_particles_r10_re1_pole_t20.csv.gz`、`early_summary_r10_re1_pole_t20.csv` | 重跑（从静止到 20.25 s）每 0.75 s 一个样本、完整三维极冠的同样两张表；t = 0 是加载后的状态，没有密度 |
+| `early_rerun_vs_r10_re1.json` | 重跑前两个区间的累积量与原运行的比较：不是逐位相同 |
+| `walls_caps.csv` | 极冠里内球的每个壁面粒子：位置、在网格后的深度、层号、最近邻间距（全部壁面中 / 同层中）、起作用的平面数（c_k < 0 的个数）、c₁ 与 c₂、κ_j·h 与 κ_j·R₁（以记录里存的值为准）、棱 / 回退 / 凹角三个标记、镜像位移的长度、体积 |
+| `walls_summary.csv` | 按北极、南极以及 40–50° 的参照带分组的统计 |
+| `walls_mesh_summary.json`、`mesh_cap_vertices.csv` | 两极的网格：顶点、三角形、价、棱长；南北两组壁面粒子的镜像检验 |
+| `support_low_spots.csv` | 壁面支撑最弱的点：内、外球各取前 40 个（彼此至少隔 2Δx） |
+| `support_caps_map.csv` | 内球两个极冠上壁面支撑的 (角度, φ) 图 |
+| `support_under_fast_particles.csv` | 各运行薄片里每个快粒子（\|v\| > 0.15 m/s）脚下的壁面支撑 |
+| `first_layer_vs_support.csv` | 重跑的极冠里，第一层流体到壁面的距离按脚下壁面支撑分档；附 Spearman 秩相关 |
+| `support_summary.json` | 上面四项的汇总 |
+| `meridional_components_<run>.npz` | 子午面场重新导出，多存了时间平均的 v_x、v_y、v_z，以及 v_r、v_θ。用的是窗口里存下的全部 13 个薄片样本；运行只存了窗口 27 个样本中隔一个的那些。v_phi 与 v_meridional 与 `field/` 中的文件逐值相同 |
+| `field_caps_<run>.csv` | 场在极冠节点上的 v_r、v_θ、子午面速度；同一组节点再算一次，算时去掉子午面速度超过 0.05ΩR₁ 的粒子 |
+
+**壁面支撑**：
+- 定义为 Σ_j V_j W(\|x − x_j\|, h)，只对壁面粒子求和。W 是求解器的三维 Wendland C4（支撑半径 h），已归一化：在实心壁深处为 1，在平直的满壁面上约为 0.5。
+- 取值的点在离球面 0.35Δx 的流体一侧，球半径用网格顶点的半径。
+- 壁面就是 `r10_re1` 加载出的那一套：壁面用固定种子生成，加载结果是确定的；重跑时把加载出的全部壁面导出到了 `logs/spherical_couette/r10_re1_pole_t20/pole_walls.npz`。
 
 ## 复现
 
@@ -152,6 +188,13 @@ V7_WALL_CROSSING_SPLIT_DISPATCH=0 V7_FLUID_RELAX_DEVICE=1 \
 .venv/Scripts/python.exe -m experiment.wall_crossing.spherical_couette export --run r10_re0p25 --name r10_re0p25_t70p5
 .venv/Scripts/python.exe -m experiment.wall_crossing.spherical_couette finish
 .venv/Scripts/python.exe -m experiment.wall_crossing.spherical_couette compare
+# 2026-12-08 两极：r10_re1 重跑到 20 s，导出极冠与壁面（--pole-cap 缺省关闭），然后分析
+V7_WALL_CROSSING_SPLIT_DISPATCH=0 V7_FLUID_RELAX_DEVICE=1 \
+    .venv/Scripts/python.exe -m experiment.wall_crossing.spherical_couette run --run r10_re1 --name r10_re1_pole_t20 \
+    --device 1 --uuid ae137c668a40f5acaab90a83f7cda175 --end-time 20 --pole-cap 15
+for command in intervals walls early window support field; do
+    .venv/Scripts/python.exe -m experiment.wall_crossing.spherical_couette_pole $command
+done
 ```
 
 运行目录在本机的 `logs/spherical_couette/<run>/`，不入库：`summary.json`、每个区间的累积量 `intervals/`、窗口的累积量 `window.npz`、子午面样本 `slabs.npz`、逐样本的 `samples.csv`。
