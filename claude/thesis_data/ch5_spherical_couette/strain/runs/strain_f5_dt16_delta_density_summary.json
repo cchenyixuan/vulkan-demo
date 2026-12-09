@@ -1,0 +1,24 @@
+{
+ "name": "strain_f5_dt16_delta_density",
+ "run": "f5_dt16",
+ "devices": [
+  0
+ ],
+ "uuids": [
+  "fb83f0dafd9e1d38dc05e7ae643e22a8"
+ ],
+ "restart_run": "",
+ "start_step": 0,
+ "steps": 214000,
+ "timestep": 9.375e-05,
+ "sample_steps": 2000,
+ "position_compensation": false,
+ "transport_extension": false,
+ "consecutive": false,
+ "case_source": "loaded",
+ "fluid_particles": 234372,
+ "steps_per_second": 292.93169569642293,
+ "elapsed_seconds": 730.5457318001427,
+ "sampling_seconds": 26.532969501568004,
+ "samples": 107
+}

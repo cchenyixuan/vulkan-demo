@@ -1,0 +1,26 @@
+{
+ "name": "strain_f20_consecutive",
+ "run": "f20",
+ "devices": [
+  0,
+  1
+ ],
+ "uuids": [
+  "fb83f0dafd9e1d38dc05e7ae643e22a8",
+  "ae137c668a40f5acaab90a83f7cda175"
+ ],
+ "restart_run": "f20",
+ "start_step": 640000,
+ "steps": 641000,
+ "timestep": 9.375e-05,
+ "sample_steps": 1000,
+ "position_compensation": false,
+ "transport_extension": false,
+ "consecutive": true,
+ "case_source": "cache f20_case.pkl",
+ "fluid_particles": 15011684,
+ "steps_per_second": 7.395941391809674,
+ "elapsed_seconds": 135.20929210004397,
+ "sampling_seconds": 25.585996099980548,
+ "samples": 1
+}

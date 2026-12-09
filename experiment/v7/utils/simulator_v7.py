@@ -223,6 +223,11 @@ _WALL_VOLUME_SUFFIX = "_wall_volume"
 SIGNED_DISTANCE_BINDING = 15            # set 1: the signed-distance texture (wall_boundary.glsl)
 SIGNED_DISTANCE_REFINE_NAMES = ("none (level 2 only)", "flagged walls", "every pair (DIAGNOSTIC)")
 _SHIFT_CORRECTION_PRESCRIBED = os.environ.get("V7_SHIFT_CORRECTION_PRESCRIBED", "0") == "1"
+# EXPERIMENT (claude/spherical_couette_strain_report.md; default off): V7_POSITION_COMPENSATION=1 runs predict's
+# POSITION_COMPENSATION build (compile_shaders_v7: predict_position_compensation) - the displacement the float32 position
+# cannot hold is carried in extension_fields.xyz. On a chain also set V7_TRANSPORT_EXTENSION=1, or a migrant's carried
+# displacement is dropped at the cut. Not together with numerics.shift_correction or the seam audit's global ids.
+_POSITION_COMPENSATION = os.environ.get("V7_POSITION_COMPENSATION", "0") == "1"
 _WALL_CROSSING_NEAR_WALL_LANES_SETTING = os.environ.get("V7_WALL_CROSSING_NEAR_WALL_LANES", "auto")
 if _WALL_CROSSING_NEAR_WALL_LANES_SETTING == "auto":
     _WALL_CROSSING_NEAR_WALL_LANES_EXPLICIT = None
@@ -2613,6 +2618,11 @@ class SphSimulatorV7:
             # round 3 (numerics.shift_correction): predict's SHIFT_CORRECTION build under the name "predict" (the step's
             # predict and, with spec const 152 = 1, the defrag command's apply)
             lean_files["predict"] = "predict" + _SHIFT_CORRECTION_SUFFIX
+        if _POSITION_COMPENSATION:
+            # EXPERIMENT (default off): the carried displacement of the float32 position (see _POSITION_COMPENSATION)
+            if self._shift_correction_mode:
+                raise ValueError("V7_POSITION_COMPENSATION: no build together with numerics.shift_correction")
+            lean_files["predict"] = "predict_position_compensation"
         # DIAGNOSTIC th552 (off by default): the adami builds of the wall pass (D1) and of the fused pass (D2)
         lean_files.update(self._adami_diagnostic_files())
         modules: dict[str, object] = {}

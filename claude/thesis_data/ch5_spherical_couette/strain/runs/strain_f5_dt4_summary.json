@@ -1,0 +1,24 @@
+{
+ "name": "strain_f5_dt4",
+ "run": "f5_dt4",
+ "devices": [
+  1
+ ],
+ "uuids": [
+  "ae137c668a40f5acaab90a83f7cda175"
+ ],
+ "restart_run": "",
+ "start_step": 0,
+ "steps": 54000,
+ "timestep": 0.000375,
+ "sample_steps": 1000,
+ "position_compensation": false,
+ "transport_extension": false,
+ "consecutive": true,
+ "case_source": "loaded",
+ "fluid_particles": 234372,
+ "steps_per_second": 270.2782856853417,
+ "elapsed_seconds": 199.79407469998114,
+ "sampling_seconds": 11.774135500891134,
+ "samples": 54
+}

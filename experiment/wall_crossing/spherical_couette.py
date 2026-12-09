@@ -90,12 +90,18 @@ RUNS = {
     "f20": (20, 0.2, 0.05),                          # dx 6.25e-3 m, dt 9.375e-5 s (C_CFL 0.0375)
     "f10": (10, 0.2, 0.05),                          # dx 1.25e-2 m, dt 3.75e-4 s (C_CFL 0.075)
     "f5": (5, 0.2, 0.05),                            # dx 2.5e-2 m, dt 1.5e-3 s (C_CFL 0.15, r5_re1's)
+    # (2026-12-09 strain brief, spherical_couette_strain.py) the coarse levels at smaller time steps: the displacement of
+    # one step against the float32 spacing of the position, at a fixed resolution
+    "f5_dt4": (5, 0.2, 0.05),                        # dt 3.75e-4 s (F10's)
+    "f5_dt16": (5, 0.2, 0.05),                       # dt 9.375e-5 s (F20's)
+    "f10_dt4": (10, 0.2, 0.05),                      # dt 9.375e-5 s (F20's)
 }
 # run -> (c0, C_CFL) where not (SPEED_OF_SOUND, CFL): c0 / 4 and CFL / 4 keep dt = CFL h / c0 = 7.5e-4 s and bring
 # Omega R1 / c0 back to the main run's 0.01
 SOUND = {"r10_re0p25_c2p5": (2.5, 0.0375), "r10_re1_d1001_cfl0p075": (SPEED_OF_SOUND, 0.075),
          "r5_re1_d1001_c5": (5.0, CFL), "f20": (SPEED_OF_SOUND, 0.0375), "f10": (SPEED_OF_SOUND, 0.075),
-         "f5": (SPEED_OF_SOUND, CFL)}
+         "f5": (SPEED_OF_SOUND, CFL), "f5_dt4": (SPEED_OF_SOUND, CFL / 4.0), "f5_dt16": (SPEED_OF_SOUND, CFL / 16.0),
+         "f10_dt4": (SPEED_OF_SOUND, 0.075 / 4.0)}
 DEFRAG_CADENCE = 1000
 # run -> how its wall layers are made where not the loader's own way (run C of the fast-particle brief): constants of
 # utils/wall_layers_v7's relaxation, set for the time of this run's load only (wall_variant below; the module's
@@ -635,10 +641,14 @@ def run(arguments) -> int:
     checkpoint_directory = out / "checkpoint"
     restart = None
     resumed_from = []
-    if arguments.resume:
-        latest = json.loads((checkpoint_directory / "latest.json").read_text(encoding="utf-8"))
+    if arguments.resume or arguments.resume_from:
+        # --resume-from NAME (default off): continue from the latest checkpoint of the run NAME, which is only read;
+        # this run's own checkpoints, if any, go to its own directory
+        source_directory = OUT_ROOT / arguments.resume_from / "checkpoint" if arguments.resume_from \
+            else checkpoint_directory
+        latest = json.loads((source_directory / "latest.json").read_text(encoding="utf-8"))
         start_step = int(latest["step"])
-        with np.load(checkpoint_directory / f"state_{start_step:09d}.npz") as archive:
+        with np.load(source_directory / f"state_{start_step:09d}.npz") as archive:
             # the slabs' parts (slab<k>_<field>) merged in slab order
             fields = sorted({key.split("_", 1)[1] for key in archive.files if key.startswith("slab")})
             parts = sorted({int(key.split("_", 1)[0][4:]) for key in archive.files if key.startswith("slab")})
@@ -648,7 +658,7 @@ def run(arguments) -> int:
                                  if key.startswith("_volume_constraint_")} or None
             if int(archive["_step"]) != start_step:
                 raise SystemExit(f"checkpoint state of step {int(archive['_step'])}, latest.json says {start_step}")
-        with open(checkpoint_directory / f"progress_{start_step:09d}.pkl", "rb") as handle:
+        with open(source_directory / f"progress_{start_step:09d}.pkl", "rb") as handle:
             progress = pickle.load(handle)
         if progress["step"] != start_step or state["position_voxel_id"].shape[0] != fluid_count:
             raise SystemExit("the checkpoint's progress or state does not match")
@@ -657,6 +667,15 @@ def run(arguments) -> int:
         slabs.extend(progress["slabs"])
         fast_rows.extend(progress["fast_rows"])
         fast_samples.extend(progress["fast_samples"])
+        if arguments.resume_drop_open_interval:
+            # --resume-drop-open-interval (default off): the checkpoint is taken at the first sample of an interval;
+            # that sample is dropped, so a continuation under another switch starts the interval with its own samples
+            if intervals and intervals[-1].scalars["samples"] == 1:
+                intervals.pop()
+            history[:] = [row for row in history if row["step"] != start_step]
+            fast_rows[:] = [row for row in fast_rows if row["step"] != start_step]
+            fast_samples[:] = [row for row in fast_samples if row.get("step") != start_step]
+            slabs[:] = [slab for slab in slabs if slab.get("file") != f"slab_{start_step:09d}.npz"]
         clock.update(progress["clock"])
         clock["last_end"] = None
         clock["previous_step"] = None
@@ -852,6 +871,12 @@ def run(arguments) -> int:
         # the steady test at the first sample of a new interval (the intervals before it are complete)
         complete = index
         if end_time is not None and now >= end_time - 1e-6:
+            if arguments.checkpoint and index >= 1 and s["samples"] == 1:
+                # the end time is the first sample of an interval: its checkpoint is written as at every other
+                # interval, so a later --resume with a later --end-time goes on from here
+                clock["sampling"] += time.perf_counter() - began
+                save_checkpoint(step, simulators)
+                began = time.perf_counter()
             if s["samples"] == 1:
                 intervals.pop()            # this sample opened an interval that will not be completed
             errors = [intervals[k].measures(p)["vphi_error"] for k in range(len(intervals))]
@@ -1409,6 +1434,10 @@ def main() -> int:
     runner.add_argument("--checkpoint", action="store_true",
                         help="default off: the restart state and the sums at the first sample of every interval")
     runner.add_argument("--resume", action="store_true", help="continue from the run's latest checkpoint")
+    runner.add_argument("--resume-from", default="",
+                        help="default off: continue from the latest checkpoint of this other run (only read)")
+    runner.add_argument("--resume-drop-open-interval", action="store_true",
+                        help="default off: drop the checkpoint's own sample, the first of its interval")
     runner.add_argument("--case-cache", default="",
                         help="default off: a pickle of the loaded case (made at the first load, taken afterwards)")
     export = sub.add_parser("export")

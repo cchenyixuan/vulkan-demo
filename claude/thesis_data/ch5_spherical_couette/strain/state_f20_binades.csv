@@ -1,0 +1,8 @@
+# spherical Couette f20, step 640000: the z drift by the binade of |z| (m): spacing_median = the float32 spacing of z; the shares of the particles whose v_z dt, shift_z and their sum are below half that spacing and whose z the drift leaves unchanged; toward_pole_* = the mean of sign(z) times the z component (m/s)
+z_low,z_high,particles,spacing_median,share_velocity_below_half_spacing,share_shift_below_half_spacing,share_intended_below_half_spacing,share_z_unchanged,toward_pole_velocity,toward_pole_shift,toward_pole_intended,toward_pole_actual
+0.000000e+00,3.125000e-02,604714,9.313226e-10,4.731890e-01,1.289204e-02,1.261753e-02,1.260927e-02,-4.256494e-07,1.600693e-07,-2.655800e-07,-5.410992e-07
+3.125000e-02,6.250000e-02,600886,3.725290e-09,6.750865e-01,3.926868e-02,3.885928e-02,3.879105e-02,-1.189007e-06,4.453393e-06,3.264386e-06,3.036463e-07
+6.250000e-02,1.250000e-01,1207069,7.450581e-09,7.129957e-01,7.768404e-02,7.667830e-02,7.712318e-02,-2.500286e-06,1.124734e-05,8.747050e-06,1.593408e-07
+1.250000e-01,2.500000e-01,2412760,1.490116e-08,7.534334e-01,1.541591e-01,1.495901e-01,1.529725e-01,-5.468881e-06,2.755927e-05,2.209038e-05,3.824766e-07
+2.500000e-01,5.000000e-01,4826177,2.980232e-08,8.161282e-01,3.027009e-01,2.746557e-01,3.017438e-01,-1.133013e-05,5.837871e-05,4.704858e-05,-1.642912e-08
+5.000000e-01,1.000000e+00,5360078,5.960464e-08,1.000000e+00,6.440520e-01,4.997049e-01,6.440524e-01,-1.879888e-05,3.371815e-07,-1.846170e-05,2.479589e-07

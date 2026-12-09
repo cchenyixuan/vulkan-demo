@@ -121,7 +121,20 @@ void main() {
     // Drift:
     //     x_{n+1} = x_n + v_{n+1/2} · dt + shift_n
     // ========================================================================
+#ifdef POSITION_COMPENSATION
+    // EXPERIMENT (V7_POSITION_COMPENSATION=1, default off; the predict_position_compensation build,
+    // claude/spherical_couette_strain_report.md): the part of the displacement the float32 position cannot hold
+    // is carried in extension_fields.xyz and added to the next step's displacement, so a displacement below half
+    // a unit in the last place of the position is not lost step after step. new - old is exact (the two are
+    // neighbours on the same grid); precise keeps the compiler from folding (x + d) - x into d.
+    vec3 carried_displacement = extension_fields[self_particle_id].xyz;
+    precise vec3 wanted_displacement = new_velocity * TIMESTEP + self_shift + carried_displacement;
+    precise vec3 new_position = self_position + wanted_displacement;
+    precise vec3 realised_displacement = new_position - self_position;
+    precise vec3 remaining_displacement = wanted_displacement - realised_displacement;
+#else
     vec3 new_position = self_position + new_velocity * TIMESTEP + self_shift;
+#endif
 
     // ========================================================================
     // Determine new voxel_id.
@@ -165,4 +178,7 @@ void main() {
     // ========================================================================
     position_voxel_id[self_particle_id] = vec4(new_position, float(new_voxel_id));
     velocity_mass[self_particle_id]     = vec4(new_velocity, self_mass);
+#ifdef POSITION_COMPENSATION
+    extension_fields[self_particle_id]  = vec4(remaining_displacement, extension_fields[self_particle_id].w);
+#endif
 }

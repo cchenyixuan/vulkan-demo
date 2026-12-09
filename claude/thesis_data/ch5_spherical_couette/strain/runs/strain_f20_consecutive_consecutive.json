@@ -1,0 +1,138 @@
+{
+ "step_before": 640001,
+ "step_after": 640002,
+ "rows": 15011669,
+ "rows_compared": 15011669,
+ "share_rows_host_drift_equals_measured_xyz": [
+  0.9999838792075685,
+  0.9999838125927237,
+  0.9999999333851552
+ ],
+ "share_coordinate_unchanged_measured_xyz": [
+  0.038683573425446566,
+  0.038703024960116024,
+  0.3599014206881327
+ ],
+ "velocity": {
+  "mean_radial": 0.00011250856095701996,
+  "radial_moment": 7.168912959008542e-05,
+  "axial_moment": -0.00013779988823489194,
+  "strain": 6.982977032414045e-05,
+  "mean_axial": -6.616302695733802e-07
+ },
+ "shift": {
+  "mean_radial": -3.997574893545527e-05,
+  "radial_moment": -1.9754968413694807e-05,
+  "axial_moment": 0.00018138644126757406,
+  "strain": -6.704465132264511e-05,
+  "mean_axial": 1.7343890009887948e-07
+ },
+ "intended": {
+  "mean_radial": 7.253281202156471e-05,
+  "radial_moment": 5.1934161176390615e-05,
+  "axial_moment": 4.3586553032682135e-05,
+  "strain": 2.7851190014953563e-06,
+  "mean_axial": -4.881913694745067e-07
+ },
+ "actual": {
+  "mean_radial": 1.0647723966082893e-06,
+  "radial_moment": 7.061260786636278e-07,
+  "axial_moment": 5.849182020814376e-07,
+  "strain": 4.0437609778279646e-08,
+  "mean_axial": -1.7113934666728448e-07
+ },
+ "measured": {
+  "mean_radial": 1.0671256134120243e-06,
+  "radial_moment": 7.083706600628485e-07,
+  "axial_moment": 5.847599404128829e-07,
+  "strain": 4.123863333154083e-08,
+  "mean_axial": -1.7092758378066813e-07
+ },
+ "share_axial_velocity_step_below_half_spacing": 0.8439523946338012,
+ "binades_measured": [
+  {
+   "z_low": 0.0,
+   "z_high": 0.03125,
+   "particles": 604713,
+   "spacing_median": 9.313225746154785e-10,
+   "share_velocity_below_half_spacing": 0.4731980294784468,
+   "share_shift_below_half_spacing": 0.012789538177614836,
+   "share_intended_below_half_spacing": 0.012549755007747477,
+   "share_z_unchanged": 0.01257290648621745,
+   "toward_pole_velocity": -4.2559820460129476e-07,
+   "toward_pole_shift": 1.629176403759492e-07,
+   "toward_pole_intended": -2.6268056422534703e-07,
+   "toward_pole_actual": -5.404456011346889e-07
+  },
+  {
+   "z_low": 0.03125,
+   "z_high": 0.0625,
+   "particles": 600885,
+   "spacing_median": 3.725290298461914e-09,
+   "share_velocity_below_half_spacing": 0.6750892433660352,
+   "share_shift_below_half_spacing": 0.03904740507751067,
+   "share_intended_below_half_spacing": 0.03877780274095709,
+   "share_z_unchanged": 0.0387711458931409,
+   "toward_pole_velocity": -1.1889645508636315e-06,
+   "toward_pole_shift": 4.44223912226654e-06,
+   "toward_pole_intended": 3.2532745714029078e-06,
+   "toward_pole_actual": 3.3125654544125464e-07
+  },
+  {
+   "z_low": 0.0625,
+   "z_high": 0.125,
+   "particles": 1207067,
+   "spacing_median": 7.450580596923828e-09,
+   "share_velocity_below_half_spacing": 0.7129935620806467,
+   "share_shift_below_half_spacing": 0.07799898431487233,
+   "share_intended_below_half_spacing": 0.07674967503875095,
+   "share_z_unchanged": 0.07738758494764586,
+   "toward_pole_velocity": -2.5001722986143673e-06,
+   "toward_pole_shift": 1.1239364917708568e-05,
+   "toward_pole_intended": 8.739192619094202e-06,
+   "toward_pole_actual": 1.2704708740207152e-07
+  },
+  {
+   "z_low": 0.125,
+   "z_high": 0.25,
+   "particles": 2412761,
+   "spacing_median": 1.4901161193847656e-08,
+   "share_velocity_below_half_spacing": 0.7534326856244775,
+   "share_shift_below_half_spacing": 0.15431491142305434,
+   "share_intended_below_half_spacing": 0.14964805880068519,
+   "share_z_unchanged": 0.15305079947827405,
+   "toward_pole_velocity": -5.468858295696332e-06,
+   "toward_pole_shift": 2.7555697499498164e-05,
+   "toward_pole_intended": 2.208683920380183e-05,
+   "toward_pole_actual": 3.8122450533735343e-07
+  },
+  {
+   "z_low": 0.25,
+   "z_high": 0.5,
+   "particles": 4826170,
+   "spacing_median": 2.9802322387695312e-08,
+   "share_velocity_below_half_spacing": 0.8161289386822262,
+   "share_shift_below_half_spacing": 0.30222868237132133,
+   "share_intended_below_half_spacing": 0.2746349589840391,
+   "share_z_unchanged": 0.3013308689913534,
+   "toward_pole_velocity": -1.1329941592099556e-05,
+   "toward_pole_shift": 5.839311300218416e-05,
+   "toward_pole_intended": 4.7063171410084606e-05,
+   "toward_pole_actual": 1.4333439071994888e-07
+  },
+  {
+   "z_low": 0.5,
+   "z_high": 1.0,
+   "particles": 5360073,
+   "spacing_median": 5.960464477539063e-08,
+   "share_velocity_below_half_spacing": 1.0,
+   "share_shift_below_half_spacing": 0.644554094692367,
+   "share_intended_below_half_spacing": 0.4999443104599508,
+   "share_z_unchanged": 0.6445546543862368,
+   "toward_pole_velocity": -1.8798793252247995e-05,
+   "toward_pole_shift": 3.2552060675025895e-07,
+   "toward_pole_intended": -1.8473272645497736e-05,
+   "toward_pole_actual": -1.7678289604462515e-08
+  }
+ ]
+}

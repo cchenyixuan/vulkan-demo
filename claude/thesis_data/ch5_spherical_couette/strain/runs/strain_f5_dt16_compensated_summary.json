@@ -1,0 +1,24 @@
+{
+ "name": "strain_f5_dt16_compensated",
+ "run": "f5_dt16",
+ "devices": [
+  0
+ ],
+ "uuids": [
+  "fb83f0dafd9e1d38dc05e7ae643e22a8"
+ ],
+ "restart_run": "",
+ "start_step": 0,
+ "steps": 214000,
+ "timestep": 9.375e-05,
+ "sample_steps": 2000,
+ "position_compensation": true,
+ "transport_extension": false,
+ "consecutive": true,
+ "case_source": "loaded",
+ "fluid_particles": 234372,
+ "steps_per_second": 295.7110953184684,
+ "elapsed_seconds": 723.6793051999994,
+ "sampling_seconds": 23.96769340080209,
+ "samples": 107
+}

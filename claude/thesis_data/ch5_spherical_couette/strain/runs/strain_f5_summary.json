@@ -1,0 +1,24 @@
+{
+ "name": "strain_f5",
+ "run": "f5",
+ "devices": [
+  1
+ ],
+ "uuids": [
+  "ae137c668a40f5acaab90a83f7cda175"
+ ],
+ "restart_run": "",
+ "start_step": 0,
+ "steps": 13500,
+ "timestep": 0.0015,
+ "sample_steps": 500,
+ "position_compensation": false,
+ "transport_extension": false,
+ "consecutive": true,
+ "case_source": "loaded",
+ "fluid_particles": 234372,
+ "steps_per_second": 247.23648624605272,
+ "elapsed_seconds": 54.60359110007994,
+ "sampling_seconds": 5.859800899634138,
+ "samples": 27
+}

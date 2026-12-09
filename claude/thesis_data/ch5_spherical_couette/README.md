@@ -243,6 +243,61 @@
 | `bins_<run>.npz` | 算 v_φ 误差用的 (ρ, z) 箱（Δx × Δx）在窗口上的时间平均：粒子样本数、v_φ、精确值及其平方、v_ρ、v_z；`description` 写了 e 的算法 |
 | `samples_<run>.csv` | 每个样本：全场最大 \|v\| 及其位置，子午面速度的最大值，超过 0.2 m/s（\|v\|）和超过 0.05 / 0.2 m/s（子午面速度）的粒子数，到两个球的最小距离，回退和溢出计数 |
 
+### `final/f20d/`：F20 的续跑，密度存成 ρ − ρ₀（2026-12-10）
+
+原 F20 的子午面速度带着违反质量守恒的系统偏差（下一节）。原因是密度按绝对值存成 float32 的精度。`f20d` 从原 F20 在 t = 60 s 的检查点接着跑到 90 s，只多一个环境变量 `V7_DELTA_DENSITY=1`（密度存成 ρ − ρ₀，缺省关闭），其余与 `f20` 相同。
+
+- **窗口**：70–90 s（两个区间，26 个样本）。60–70 s 留给切换后的过渡。
+- **历程**：`history_f20d.csv` 的前 6 个区间（0–60 s）是原 F20 的；第 6 个区间只含开关打开之后的 13 个样本（60.75–69.75 s）。
+- **`runs.csv` 的最小离壁距离**是全程的（含原运行的 0–60 s）。
+- 文件与其余三个子目录相同。**画子午面流动的图用这里的 `field/meridional_f20d.npz` 和 `bins_f20d.npz`，不要用 `final/f20/` 的。**
+
+### `strain/`：F20 子午面速度里违反质量守恒的系统偏差（2026-12-09）
+
+报告在 `claude/spherical_couette_strain_report.md`。工具是 `experiment/wall_crossing/spherical_couette_strain.py`。
+
+**守恒矩**（原点在球心，ρ 是到 z 轴的距离，⟨·⟩ 是对流体粒子的平均）：
+
+- `mean_radial` = ⟨v_ρ⟩，单位 ΩR₁；
+- `radial_moment` = ⟨ρv_ρ⟩/⟨ρ²⟩，`axial_moment` = ⟨zv_z⟩/⟨z²⟩，单位 ΩR₁/R₁；
+- `strain` = ⟨ρv_ρ − 2zv_z⟩/⟨ρ² + 4z²⟩，即均匀应变 a(ρe_ρ − 2ze_z) 的拟合值，单位 ΩR₁/R₁。
+
+**四个量**（检查点和短运行的表里，列名以它们开头）：
+
+- `velocity`：整步时刻的速度 v_n = v_(n−1/2) + a_nΔt/2；
+- `shift`：粒子位移量 shift_n/Δt；
+- `intended`：两者之和，即下一步应有的位移 /Δt；
+- `actual`：下一步实际的位移 /Δt（float32 的踢和漂移在主机上重演），同样扣掉 a_nΔt/2。
+
+`runs/` 里 R₁/h = 5 的前四个运行（`strain_f5`、`strain_f5_dt4`、`strain_f5_dt16`、`strain_f5_dt16_compensated`）是定义改动之前跑的，`velocity` 是 v_(n+1/2)，`actual` 没有扣 a_nΔt/2；每个文件的首行写着它自己的定义。
+
+| 文件 | 内容 |
+|---|---|
+| `intervals.csv` | 三级和 `f20d` 的每个 10 s 区间：区间里每个样本的全部流体粒子（运行存下的 (ρ, z) 箱的和，粒子的 ρ、z 取箱心），存的速度 v_(n−1/2)；另有南北半球各自的矩、按箱粒子数算的 ⟨ρ²⟩、⟨z²⟩、逐粒子的 v_φ 误差。`f20d` 的前 6 个区间就是 `f20` 的 |
+| `spectral_comparison.csv` | `final/` 下四个运行的环文件和平面文件与 Re = 1 谱解的比较：e_vec / e_speed、均方根之比、守恒矩、四个分区的比。用的是用户提供的 `spheres_axisymmetric.py` 和 `compare_meridional_spectral.py`（不在本仓库里），列的定义见后者的说明 |
+| `slab_samples_<run>.csv` | 每个已存的薄片样本（\|y\| < h，存的速度），每个粒子按所在圆环落在薄片里的份额的倒数加权；分组：全部、南北半球、x 的正负两半；另有 v_φ 误差和子午面均方根。`f20d` 是 F20 密度存成差值的续跑 |
+| `state_f20.json` | F20 在 t = 60 s 的检查点：行数、每张卡的行数和 x 范围、位置重复数、一步里各坐标低于半个 float32 间隔的份额 |
+| `state_f20_groups.csv` | 同一个检查点，全部粒子：四个量的矩，按卡、半球、8 个方位角扇区分组 |
+| `state_f20_binades.csv` | 同一个检查点，按 \|z\| 的二进制档：z 的 float32 间隔，v_zΔt、shift_z 及两者之和低于半个间隔的份额，z 一步不变的份额，朝两极方向的平均分量 |
+| `runs/<name>.csv` | 短运行每个样本的全粒子矩（四个量，按组），加 v_φ 误差、子午面均方根、z 一步不变的份额 |
+| `runs/<name>_summary.json` | 该运行的设置和用时 |
+| `runs/<name>_consecutive.json` | GPU 上相邻两步读回实测的位移：与主机重演逐粒子相同的份额，各量的矩 |
+| `figures/history_final_runs.png` | 三级的 a 和 v_φ 误差随时间 |
+| `figures/time_step_series_f5.png` | R₁/h = 5 的时间步对照：v、shift/Δt、实际位移的 a 随时间 |
+| `figures/f20_restart.png` | 原 F20 与续跑 `f20d` 的 a 和 v_φ 误差随时间（薄片样本），以及续跑头 0.84 s 的全粒子 a |
+
+**短运行**（`runs/`）：
+
+| 名字 | 算例 | 设置 |
+|---|---|---|
+| `strain_f5` | `f5` | Δt = 1.5e-3 s，一张卡，从静止到 20 s |
+| `strain_f5_dt4` | `f5_dt4` | Δt/4 = 3.75e-4 s |
+| `strain_f5_dt16` | `f5_dt16` | Δt/16 = 9.375e-5 s |
+| `strain_f5_dt16_compensated` | `f5_dt16` | 同上，`V7_POSITION_COMPENSATION=1` |
+| `strain_f5_dt16_delta_density` | `f5_dt16` | 同上，`V7_DELTA_DENSITY=1` |
+| `strain_f20_consecutive` | `f20` | 从 F20 的检查点（t = 60 s）起 1000 步，两张卡，默认设置；相邻两步的实测 |
+| `strain_f20_delta_density` | `f20` | 从同一个检查点起，`V7_DELTA_DENSITY=1`，到 60.84 s（中途停掉） |
+
 ## 复现
 
 ```bash
@@ -292,6 +347,26 @@ for run in f20 f10 f5; do
     .venv/Scripts/python.exe -m experiment.wall_crossing.spherical_couette export --run $run --data final/$run --field-samples 1000
     .venv/Scripts/python.exe -m experiment.wall_crossing.spherical_couette finish --data final/$run --runs $run
 done
+# 2026-12-09 守恒矩（strain/）：已存数据的分析，然后短运行（每个都要 V7_WALL_CROSSING_SPLIT_DISPATCH=0）
+STRAIN=".venv/Scripts/python.exe -m experiment.wall_crossing.spherical_couette_strain"
+$STRAIN intervals; $STRAIN slabs; $STRAIN state --run f20
+for spec in "f5 strain_f5 1" "f5_dt4 strain_f5_dt4 1" "f5_dt16 strain_f5_dt16 2"; do
+    set -- $spec; $STRAIN run --run $1 --name $2 --device 1 --end-time 20 --sample-cadences $3
+done
+V7_POSITION_COMPENSATION=1 $STRAIN run --run f5_dt16 --name strain_f5_dt16_compensated --device 0 --end-time 20 --sample-cadences 2
+V7_DELTA_DENSITY=1 $STRAIN run --run f5_dt16 --name strain_f5_dt16_delta_density --device 0 --end-time 20 --sample-cadences 2
+F20="--run f20 --device 0,1 --restart-run f20 --case-cache logs/spherical_couette/f20_case.pkl"
+$STRAIN run $F20 --name strain_f20_consecutive --end-time 60.09 --consecutive
+V7_DELTA_DENSITY=1 $STRAIN run $F20 --name strain_f20_delta_density --end-time 62
+$STRAIN collect --names strain_f5,strain_f5_dt4,strain_f5_dt16,strain_f5_dt16_compensated,strain_f5_dt16_delta_density,strain_f20_consecutive,strain_f20_delta_density
+# 2026-12-10 F20 的续跑（密度存成 rho - rho0）：从 f20 的检查点到 80.25 s，再从它自己的检查点到 90 s
+RUN="--run f20 --name f20d --device 0,1 --sample-time 0.75 --slab-every 1 --slab-files --fast-speed 0.05 --checkpoint --window-start 70 --case-cache logs/spherical_couette/f20_case.pkl"
+V7_DELTA_DENSITY=1 V7_WALL_CROSSING_SPLIT_DISPATCH=0 .venv/Scripts/python.exe -m experiment.wall_crossing.spherical_couette run $RUN --end-time 80.25 --resume-from f20 --resume-drop-open-interval
+V7_DELTA_DENSITY=1 V7_WALL_CROSSING_SPLIT_DISPATCH=0 .venv/Scripts/python.exe -m experiment.wall_crossing.spherical_couette run $RUN --end-time 90 --resume
+.venv/Scripts/python.exe -m experiment.wall_crossing.spherical_couette export --run f20 --name f20d --data final/f20d --field-samples 1000
+.venv/Scripts/python.exe -m experiment.wall_crossing.spherical_couette finish --data final/f20d --runs f20d
+$STRAIN intervals --runs f5,f10,f20,f20d=f20; $STRAIN slabs --runs f20d=f20
+$STRAIN figures
 ```
 
 运行目录在本机的 `logs/spherical_couette/<run>/`，不入库：`summary.json`、每个区间的累积量 `intervals/`、窗口的累积量 `window.npz`、子午面样本 `slabs.npz`、逐样本的 `samples.csv`。

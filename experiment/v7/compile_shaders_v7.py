@@ -233,6 +233,9 @@ SHADER_VARIANTS = (
     *TIMELINE_VARIANTS,
     # general geometry round 3: numerics.shift_correction (SHIFT_CORRECTION_VARIANTS above)
     *SHIFT_CORRECTION_VARIANTS,
+    # EXPERIMENT (claude/spherical_couette_strain_report.md; off by default, loaded only by V7_POSITION_COMPENSATION=1):
+    # predict with the displacement the float32 position cannot hold carried in extension_fields.xyz
+    ("predict_position_compensation", "predict.comp", ("POSITION_COMPENSATION",)),
     # general geometry phase 2 round 6: triangle meshes (MESH_VARIANTS above)
     *MESH_VARIANTS,
     # general geometry phase 2 round 6: the wall-volume experiment (WALL_VOLUME_VARIANTS above), and the fluid
