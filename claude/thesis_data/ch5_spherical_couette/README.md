@@ -213,6 +213,36 @@
 
 **追踪表的时刻**：第 n 步之后读回的是 x_(n+1)、v_(n+1/2)、ρ_(n+1)、P_(n+1)，以及力这一遍在这个状态上算出的 a_(n+1)（下一步的踢用它）。密度的变化用的是这一步的 x、v 和上一步的 ρ。
 
+### `final/`：三级分辨率的最终运行（论文 5.6.3，2026-12-08）
+
+报告在 `claude/spherical_couette_final_report.md`。
+
+**三个运行**：除下表的几处外，都与 `r10_re1` 相同（Re = 1，c₀ = 10 m/s，表 5.2 的常数，默认壁面层，没有体积约束），νΔt/Δx² 一律 0.12。
+
+| 运行 | R₁/h | Δx (m) | h = 4Δx (m) | C_CFL | Δt (s) | 整理间隔（步） | 卡 | 网格（内 / 外，三角形） |
+|---|---|---|---|---|---|---|---|---|
+| `f20` | 20 | 6.25e-3 | 0.025 | 0.0375 | 9.375e-5 | 1000 | 本机两张 | 327,680 / 1,310,720 |
+| `f10` | 10 | 1.25e-2 | 0.05 | 0.075 | 3.75e-4 | 1000 | 远端一张 | 81,920 / 327,680 |
+| `f5` | 5 | 2.5e-2 | 0.1 | 0.15 | 1.5e-3 | 500 | 远端一张 | 20,480 / 81,920 |
+
+- **网格**：`f10`、`f5` 用 `r10_re1`、`r5_re1` 的网格。`f20` 的网格由 `cases` 写进 `cases/general_geometry/spherical_couette_f20/`，做法相同：二十面体逐次四分到棱长 ≤ Δx，再缩放到围住球的体积。
+- **`f5` 的整理间隔**改成 500 步：样本只能取在整理边界上，500 步正好 0.75 s。整理只改粒子的排列顺序，结果只差舍入。
+- **样本**：每 0.75 s 一个（`--sample-time 0.75`）。
+- **平稳判据**：与原来相同（10 s 一个区间，相邻区间 e 的变化小于 5 %，最早 50 s 停）。
+- **窗口**：停下时的最后两个区间，即 20 s（`--window-intervals 2`）。
+- **样本的保存**：每个样本的 |y| < h 薄片都单独存（`--slab-files`），场用窗口里的全部样本。
+
+**每个子目录**（`final/f20/`、`final/f10/`、`final/f5/`）：
+
+| 文件 | 内容 |
+|---|---|
+| `runs.csv` | 汇总一行：列与上面的 `runs.csv` 相同，最后加 `mesh_triangles`（两个网格的三角形数之和） |
+| `history_<run>.csv` | 各区间的历程，与上面的 `history_<run>.csv` 相同 |
+| `profiles/<run>_equator.csv`、`profiles/<run>_theta45.csv` | 赤道与 45° 剖面，与上面的 `profiles/` 相同 |
+| `field/meridional_<run>.npz` | y = 0 平面的场，与上面的 `field/` 相同；用窗口里的全部样本 |
+| `bins_<run>.npz` | 算 v_φ 误差用的 (ρ, z) 箱（Δx × Δx）在窗口上的时间平均：粒子样本数、v_φ、精确值及其平方、v_ρ、v_z；`description` 写了 e 的算法 |
+| `samples_<run>.csv` | 每个样本：全场最大 \|v\| 及其位置，子午面速度的最大值，超过 0.2 m/s（\|v\|）和超过 0.05 / 0.2 m/s（子午面速度）的粒子数，到两个球的最小距离，回退和溢出计数 |
+
 ## 复现
 
 ```bash
@@ -251,6 +281,17 @@ for command in existing short trace stability; do
     .venv/Scripts/python.exe -m experiment.wall_crossing.spherical_couette_fast $command
 done
 .venv/Scripts/python.exe -m experiment.wall_crossing.spherical_couette_views    # figures/；初始状态那张要先把加载结果存成 r10_re1_initial_state.npz
+# 2026-12-08 三级分辨率的最终运行（新选项都缺省关闭）；f20 在本机两张卡上，f10、f5 各在一张卡上
+OPTIONS="--sample-time 0.75 --slab-every 1 --slab-files --window-intervals 2 --checkpoint --fast-speed 0.05"
+V7_WALL_CROSSING_SPLIT_DISPATCH=0 V7_FLUID_RELAX_DEVICE=1 \
+    .venv/Scripts/python.exe -m experiment.wall_crossing.spherical_couette run --run f20 --device 0,1 \
+    --uuid fb83f0dafd9e1d38dc05e7ae643e22a8 --uuid ae137c668a40f5acaab90a83f7cda175 $OPTIONS --case-cache f20_case.pkl
+V7_WALL_CROSSING_SPLIT_DISPATCH=0 .venv/Scripts/python.exe -m experiment.wall_crossing.spherical_couette run --run f10 --device 0 $OPTIONS
+V7_WALL_CROSSING_SPLIT_DISPATCH=0 .venv/Scripts/python.exe -m experiment.wall_crossing.spherical_couette run --run f5 --device 0 $OPTIONS
+for run in f20 f10 f5; do
+    .venv/Scripts/python.exe -m experiment.wall_crossing.spherical_couette export --run $run --data final/$run --field-samples 1000
+    .venv/Scripts/python.exe -m experiment.wall_crossing.spherical_couette finish --data final/$run --runs $run
+done
 ```
 
 运行目录在本机的 `logs/spherical_couette/<run>/`，不入库：`summary.json`、每个区间的累积量 `intervals/`、窗口的累积量 `window.npz`、子午面样本 `slabs.npz`、逐样本的 `samples.csv`。
