@@ -41,6 +41,13 @@ def main() -> int:
     parser.add_argument("--fused-only", action="store_true",
                         help="general geometry, the coverage check: record the fused pass only (no force); with "
                              "--fluid-inverse the rows the near-wall pipeline wrote show as non-zero A_f^-1")
+    parser.add_argument("--micropolar-coupling", type=float, default=None,
+                        help="micropolar terms (claude/micropolar_crossing_report.md; default off): evaluate with the "
+                             "MICROPOLAR builds, c = this ratio x nu (0 = the Newtonian limit), l = --micropolar-length "
+                             "dx, Theta = l^2; the state's angular_velocity / angular_acceleration when it has them, "
+                             "else zero; the output gains angular_velocity, angular_acceleration (and readout)")
+    parser.add_argument("--micropolar-length", type=float, default=5.0)
+    parser.add_argument("--micropolar-readout", type=int, default=0)
     arguments = parser.parse_args()
     repo = pathlib.Path(arguments.repo).resolve()
     sys.path.insert(0, str(repo))
@@ -80,9 +87,19 @@ def main() -> int:
                 os.replace(temporary, cache_file)
             except Exception as error:   # not picklable: keep loading every time
                 print(f"[frozen_evaluate] case cache not written ({type(error).__name__}: {error})", flush=True)
+    if arguments.micropolar_coupling is not None:
+        from experiment.wall_crossing.micropolar_units import with_micropolar
+        case = with_micropolar(case, arguments.micropolar_coupling, arguments.micropolar_length,
+                               arguments.micropolar_readout)
     with np.load(arguments.state) as archive:
         state = {name: archive[name] for name in archive.files if not name.startswith("_")}
         stored_offset = float(archive["_stored_density_offset"])
+    if arguments.micropolar_coupling is not None:
+        for name in ("angular_velocity", "angular_acceleration"):
+            state.setdefault(name, np.zeros((state["position_voxel_id"].shape[0], 4), dtype=np.float32))
+    else:
+        state = {name: values for name, values in state.items()
+                 if name not in ("angular_velocity", "angular_acceleration")}
     rows = np.arange(state["position_voxel_id"].shape[0])
     if arguments.drop_walls:
         kinds = np.asarray([material.kind for material in case.materials])
@@ -150,6 +167,13 @@ def main() -> int:
         inverse = simulator.readback_buffers_batch(["wall_crossing_fluid_inverse"])["wall_crossing_fluid_inverse"]
         values = np.frombuffer(inverse, dtype=np.float32)[:capacity * 8].reshape(capacity, 8)
         extra["fluid_inverse"] = np.array(values[first:first + count])
+    if arguments.micropolar_coupling is not None:
+        angular = simulator.readback_buffers_batch(["angular_velocity", "angular_acceleration"])
+        for name in ("angular_velocity", "angular_acceleration"):
+            values = np.frombuffer(angular[name], dtype=np.float32)[:capacity * 4].reshape(capacity, 4)
+            extra[name] = np.array(values[first:first + count, :3])
+        if arguments.micropolar_readout > 0:
+            extra["readout"] = simulator.readback_micropolar_readout()
     np.savez(arguments.out, state_rows=rows, positions=field("position_voxel_id", 4)[:, :3],
              density_rate=(scratch[:, 0].astype(np.float64) - stored[:, 0].astype(np.float64)) / timestep,
              acceleration=field("acceleration", 4)[:, :3], shift=field("shift", 4)[:, :3],

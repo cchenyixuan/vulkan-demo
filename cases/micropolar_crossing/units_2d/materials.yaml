@@ -1,0 +1,10 @@
+# micropolar unit tests: nu = 0.025 m^2/s
+unit_fluid:
+  kind: fluid
+  rest_density: 1000.0
+  viscosity: 0.025
+
+unit_wall:
+  kind: boundary
+  rest_density: 1000.0
+  viscosity: 0.025
