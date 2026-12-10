@@ -98,6 +98,9 @@ class Primitive:
                 f"{_short(self.point)}{axis}, radius {self.radius:g}, fluid {side}, body {self.body}")
 
 
+MICRO_ROTATION_CHOICES = ("zero", "follow")       # geometry.bodies[*].micro_rotation (micropolar)
+
+
 @dataclass(frozen=True)
 class Body:
     """A row of the body table: v_w(x) = velocity f(s) + angular_velocity x (x - centre), f = 1 without a velocity
@@ -109,6 +112,10 @@ class Body:
     centre: tuple = (0.0, 0.0, 0.0)
     profile_start: Optional[tuple] = None
     profile_length: float = 0.0
+    # micropolar (physics.micropolar, shaders/micropolar.glsl): the wall micro-rotation w_b of this body's surfaces.
+    # "zero" (default; every body, turning ones too: no spin) or "follow" (w_b = the body's angular velocity).
+    # Read by the MICROPOLAR builds only.
+    micro_rotation: str = "zero"
 
     @property
     def profiled(self) -> bool:
@@ -475,7 +482,8 @@ def parse_wall_geometry(mapping: dict, dimension: int, base_directory=None) -> W
         what = f"numerics.wall_crossing.geometry.bodies[{index}]"
         if not isinstance(entry, dict):
             raise ValueError(f"{what}: expected a mapping, got {entry!r}")
-        extra = sorted(set(entry) - {"velocity", "angular_velocity", "centre", "center", "name", "velocity_profile"})
+        extra = sorted(set(entry) - {"velocity", "angular_velocity", "centre", "center", "name", "velocity_profile",
+                                     "micro_rotation"})
         if extra:
             raise ValueError(f"{what}: unknown keys {extra}")
         angular = entry.get("angular_velocity", (0.0, 0.0, 0.0))
@@ -485,6 +493,12 @@ def parse_wall_geometry(mapping: dict, dimension: int, base_directory=None) -> W
         if dimension == 2 and (angular[0] != 0.0 or angular[1] != 0.0):
             raise ValueError(f"{what}.angular_velocity: a 2-D body rotates about z only")
         velocity = _vector(entry.get("velocity", (0.0, 0.0, 0.0)), f"{what}.velocity", dimension)
+        micro_rotation = entry.get("micro_rotation", "zero")
+        if micro_rotation in (0, 0.0):
+            micro_rotation = "zero"
+        if micro_rotation not in MICRO_ROTATION_CHOICES:
+            raise ValueError(f"{what}.micro_rotation: {micro_rotation!r}, expected 0 (no spin, the default) or follow "
+                             "(the body's angular velocity)")
         profile_start, profile_length = None, 0.0
         if entry.get("velocity_profile") is not None:
             profile = entry["velocity_profile"]
@@ -508,7 +522,8 @@ def parse_wall_geometry(mapping: dict, dimension: int, base_directory=None) -> W
         bodies.append(Body(velocity=velocity, angular_velocity=angular,
                            centre=_vector(entry.get("centre", entry.get("center", (0.0, 0.0, 0.0))),
                                           f"{what}.centre", dimension),
-                           profile_start=profile_start, profile_length=profile_length))
+                           profile_start=profile_start, profile_length=profile_length,
+                           micro_rotation=micro_rotation))
     for index, primitive in enumerate(primitives):
         if primitive.body >= len(bodies):
             raise ValueError(f"numerics.wall_crossing.geometry.primitives[{index}].body: {primitive.body}, the body "
@@ -2305,6 +2320,9 @@ def body_table(geometry: WallGeometry) -> np.ndarray:
     for index, body in enumerate(geometry.bodies):
         rows[index, 0:3] = body.velocity
         rows[index, 4:7] = body.angular_velocity
+        # micropolar: 1 = the body's micro-rotation follows its angular velocity (micropolar.glsl,
+        # wall_crossing_body_micro_rotation; a w that is 0 otherwise and that only the MICROPOLAR builds read)
+        rows[index, 7] = 1.0 if body.micro_rotation == "follow" else 0.0
         rows[index, 8:11] = body.centre
         if body.profiled:
             velocity = np.asarray(body.velocity, dtype=np.float64)
