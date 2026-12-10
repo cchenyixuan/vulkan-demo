@@ -1,0 +1,18 @@
+# micropolar cavity, run mp_n250
+cavity_fluid:
+  kind: fluid
+  rest_density: 1000.0
+  viscosity: 0.0040160000000000005
+  viscosity_transfer: -0.0010040000000000001
+  viscosity_rotation: 9.4879506e-06
+
+cavity_wall:
+  kind: boundary
+  rest_density: 1000.0
+  viscosity: 0.0040160000000000005
+
+cavity_lid:
+  kind: boundary
+  rest_density: 1000.0
+  viscosity: 0.0040160000000000005
+  initial_velocity: [1.0, 0.0, 0.0]
