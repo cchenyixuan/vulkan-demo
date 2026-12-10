@@ -2,6 +2,9 @@
 #extension GL_GOOGLE_include_directive : enable
 #include "common.glsl"
 #include "helpers.glsl"
+#ifdef MICROPOLAR
+#include "micropolar.glsl"
+#endif
 #ifdef SHIFT_CORRECTION
 // general geometry round 3 (numerics.shift_correction, shift_correction.glsl; the predict_shift_correction build of a
 // crossing slab with the correction on): before the kick, v_{n-1/2} += g_v and the stored density += g_rho of the
@@ -180,5 +183,13 @@ void main() {
     velocity_mass[self_particle_id]     = vec4(new_velocity, self_mass);
 #ifdef POSITION_COMPENSATION
     extension_fields[self_particle_id]  = vec4(remaining_displacement, extension_fields[self_particle_id].w);
+#endif
+#ifdef MICROPOLAR
+    // micropolar kick, the velocity kick's leapfrog: w_{n+1/2} = w_{n-1/2} + alpha_n dt (fluid only: every other
+    // kind returned above; a killed particle's slot is gated by voxel_id = 0)
+    vec4 self_angular_velocity = angular_velocity[self_particle_id];
+    angular_velocity[self_particle_id] =
+        vec4(self_angular_velocity.xyz + angular_acceleration[self_particle_id].xyz * TIMESTEP,
+             self_angular_velocity.w);
 #endif
 }

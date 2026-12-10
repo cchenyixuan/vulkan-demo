@@ -34,6 +34,14 @@ layout(constant_id = 165) const float WALL_CROSSING_SHIFT_VOLUME_INVERSE_REFEREN
 #else
 #define FORCE_USE_PST USE_PST
 #endif
+#ifdef MICROPOLAR
+// the micropolar terms (micropolar.glsl, claude/micropolar_crossing_report.md): builds of the crossing copy only
+// (the *_micropolar modules of compile_shaders_v7.MICROPOLAR_VARIANTS). Without the macro nothing below is seen.
+#if !defined(WALL_CROSSING) || defined(DISPATCH_TIMELINE) || defined(FORCE_SEGMENT) || defined(SHIFT_CORRECTION)
+#error MICROPOLAR is an item of the wall_boundary crossing copy (not with DISPATCH_TIMELINE / FORCE_SEGMENT / SHIFT_CORRECTION)
+#endif
+#include "micropolar.glsl"
+#endif
 
 // ============================================================================
 // force.comp - δ-plus WCSPH acceleration + particle shifting (stage 5).
@@ -307,6 +315,34 @@ void process_particle(uint self_particle_id) {
     shift_blend_weight *= shift_blend_weight;
     shift_blend_weight *= shift_blend_weight;
 #endif
+#ifdef MICROPOLAR
+    // micropolar accumulators (micropolar.glsl) over both segments: curl w, curl v, lap w. Their pair terms take the
+    // corrected gradient G_ij = M_i grad W_ij pair by pair in every build; the (d) builds read M_i here for them (the
+    // Newtonian sums stay factored, as without the macro).
+    vec3 self_angular_velocity      = angular_velocity[self_particle_id].xyz;   // w_{n+1/2}
+    vec3 curl_angular_velocity      = vec3(0.0);
+    vec3 curl_velocity              = vec3(0.0);
+    vec3 laplacian_angular_velocity = vec3(0.0);
+#ifdef LEAN_FORCE_FACTORED
+    mat3 micropolar_correction_matrix = USE_KCG_CORRECTION
+        ? unpack_correction_inverse(self_particle_id)
+        : mat3(1.0);
+#endif
+    // the read-out (spec const 172, default 0 = off): per body the wall pairs' parts of dv/dt and of Theta dw/dt
+    // (two diagnostics in the read-out's two w, the z component of two torques: the pressure + viscous pairs with the
+    // RAW kernel gradient - the pair forces without M_i are equal and opposite between fluid particles, so this sum is
+    // what the fluid's raw momentum budget exchanges with the body - and the viscous pairs alone with the corrected one)
+    vec3 readout_acceleration[MICROPOLAR_READOUT_MAXIMUM_BODIES];
+    vec3 readout_angular[MICROPOLAR_READOUT_MAXIMUM_BODIES];
+    vec3 readout_raw[MICROPOLAR_READOUT_MAXIMUM_BODIES];
+    vec3 readout_viscous[MICROPOLAR_READOUT_MAXIMUM_BODIES];
+    for (uint body_index = 0u; body_index < MICROPOLAR_READOUT_MAXIMUM_BODIES; body_index++) {
+        readout_acceleration[body_index] = vec3(0.0);
+        readout_angular[body_index]      = vec3(0.0);
+        readout_raw[body_index]          = vec3(0.0);
+        readout_viscous[body_index]      = vec3(0.0);
+    }
+#endif
 
     // ========================================================================
     // Loop-invariant constants (all pair-averaged quantities uniform in V0).
@@ -460,6 +496,23 @@ void process_particle(uint self_particle_id) {
                                                      * dot(kernel_gradient_raw, shift_direction))
                                                     * (neighbor_velocity - self_velocity));
                     }
+#endif
+#ifdef MICROPOLAR
+                    // ==== Micropolar pair terms (micropolar.glsl) ===========
+#ifdef LEAN_FORCE_FACTORED
+                    vec3 micropolar_kernel_gradient = micropolar_correction_matrix * kernel_gradient_raw;
+#else
+                    vec3 micropolar_kernel_gradient = kernel_gradient_corrected;
+#endif
+                    vec3 angular_velocity_difference =
+                        self_angular_velocity - angular_velocity[neighbor_particle_id].xyz;
+                    curl_angular_velocity += neighbor_volume_dynamic
+                        * cross(angular_velocity_difference, micropolar_kernel_gradient);
+                    curl_velocity += neighbor_volume_dynamic
+                        * cross(self_velocity - viscous_neighbor_velocity, micropolar_kernel_gradient);
+                    laplacian_angular_velocity += 2.0 * neighbor_volume_dynamic * angular_velocity_difference
+                        * dot(position_difference_neighbor_to_self, micropolar_kernel_gradient)
+                        / (distance * distance + EPS_H_SQUARED);
 #endif
 
                     // ==== Particle shifting (PST) ===========================
@@ -664,6 +717,59 @@ void process_particle(uint self_particle_id) {
                                                         * (-viscous_velocity_difference));
                         }
 #endif
+#ifdef MICROPOLAR
+                        // ==== Micropolar wall rows (micropolar.glsl): w_i - w_j = (w_i - w_b) / t_ij for xi lap w
+                        // and c curl w (w_b = the micro-rotation of the crossed surface's body); c curl v takes the
+                        // viscous rule's v_i - v_j.
+                        // That difference is taken from the rule again with the two velocities exchanged, not from
+                        // viscous_velocity_difference: the value is the same bit for bit (every operation of the rule is
+                        // odd in the difference), but a second use of viscous_velocity_difference changes how the
+                        // compiler rounds the viscous wall term above, and a build with c = 0 then differs from the
+                        // Newtonian build in the last bits (claude/micropolar_crossing_report.md, T1).
+#ifdef LEAN_FORCE_FACTORED
+                        vec3 micropolar_kernel_gradient = micropolar_correction_matrix * kernel_gradient_raw;
+#else
+                        vec3 micropolar_kernel_gradient = kernel_gradient_corrected;
+#endif
+                        vec3 micropolar_velocity_difference = wall_crossing_rule_velocity_difference(
+                            wall_crossing_rule(rule_base, WALL_CROSSING_RULE_VISCOUS_VELOCITY), extrapolation_factor,
+                            self_velocity, wall_velocity, crossed_wall_normal);
+                        vec3 angular_velocity_difference = extrapolation_factor
+                            * (self_angular_velocity
+                               - wall_crossing_body_micro_rotation(wall_velocity_body, wall_velocity_point));
+                        vec3 pair_curl_angular_velocity = neighbor_volume
+                            * cross(angular_velocity_difference, micropolar_kernel_gradient);
+                        vec3 pair_curl_velocity = neighbor_volume
+                            * cross(micropolar_velocity_difference, micropolar_kernel_gradient);
+                        vec3 pair_laplacian_angular_velocity = 2.0 * neighbor_volume * angular_velocity_difference
+                            * dot(position_difference_neighbor_to_self, micropolar_kernel_gradient)
+                            / (distance * distance + EPS_H_SQUARED);
+                        curl_angular_velocity      += pair_curl_angular_velocity;
+                        curl_velocity              += pair_curl_velocity;
+                        laplacian_angular_velocity += pair_laplacian_angular_velocity;
+                        if (MICROPOLAR_READOUT_BODIES > 0u && wall_body_id < MICROPOLAR_READOUT_BODIES) {
+                            // the read-out, by the wall particle's own body: this pair's pressure + viscous + c curl w
+                            // part of dv/dt and its xi lap w + c curl v part of Theta dw/dt
+                            float coupling_of_pair = self_params.viscosity + self_params.viscosity_transfer;
+                            vec3 pair_pressure_acceleration =
+                                (-neighbor_volume * pressure_combined / self_density) * micropolar_kernel_gradient;
+                            vec3 pair_viscous_acceleration =
+                                (morris_coefficient * viscosity_uniform * neighbor_volume
+                                 * dot(micropolar_velocity_difference, position_difference_neighbor_to_self)
+                                 / (distance * distance + EPS_H_SQUARED)) * micropolar_kernel_gradient;
+                            readout_raw[wall_body_id] +=
+                                (-neighbor_volume * pressure_combined / self_density
+                                 + morris_coefficient * viscosity_uniform * neighbor_volume
+                                   * dot(micropolar_velocity_difference, position_difference_neighbor_to_self)
+                                   / (distance * distance + EPS_H_SQUARED)) * kernel_gradient_raw;
+                            readout_viscous[wall_body_id]  += pair_viscous_acceleration;
+                            readout_acceleration[wall_body_id] += pair_pressure_acceleration + pair_viscous_acceleration
+                                                                + coupling_of_pair * pair_curl_angular_velocity;
+                            readout_angular[wall_body_id] +=
+                                self_params.viscosity_rotation * pair_laplacian_angular_velocity
+                                + coupling_of_pair * pair_curl_velocity;
+                        }
+#endif
 
                         // ==== Particle shifting (PST): the fluid pair's expressions
                         // (phase 2 round 6, the wall-volume experiment: the *_wall_volume builds take the wall
@@ -734,6 +840,19 @@ void process_particle(uint self_particle_id) {
 #ifdef SHIFT_CORRECTION
     velocity_directional_sum = lanes_sum(velocity_directional_sum);
 #endif
+#ifdef MICROPOLAR
+    curl_angular_velocity      = lanes_sum(curl_angular_velocity);
+    curl_velocity              = lanes_sum(curl_velocity);
+    laplacian_angular_velocity = lanes_sum(laplacian_angular_velocity);
+    if (MICROPOLAR_READOUT_BODIES > 0u) {
+        for (uint body_index = 0u; body_index < MICROPOLAR_READOUT_BODIES; body_index++) {
+            readout_acceleration[body_index] = lanes_sum(readout_acceleration[body_index]);
+            readout_angular[body_index]      = lanes_sum(readout_angular[body_index]);
+            readout_raw[body_index]          = lanes_sum(readout_raw[body_index]);
+            readout_viscous[body_index]      = lanes_sum(readout_viscous[body_index]);
+        }
+    }
+#endif
     if (wall_crossing_lane != 0u) return;
 #endif
     vec3 gravity_vector = vec3(GRAVITY_X, GRAVITY_Y, GRAVITY_Z);
@@ -745,6 +864,19 @@ void process_particle(uint self_particle_id) {
     vec3 total_acceleration = self_correction_matrix * acceleration_raw_sum + gravity_vector;
 #else
     vec3 total_acceleration = a_pressure + a_viscosity + gravity_vector;
+#endif
+#ifdef MICROPOLAR
+    if (MICROPOLAR_SPIN_FROM_VORTICITY != 0u) {
+        // physics.micropolar.initial: half_vorticity (the bootstrap's extra dispatch): w = curl v / 2, nothing else
+        angular_velocity[self_particle_id] = vec4(0.5 * curl_velocity, 0.0);
+        return;
+    }
+    // a += c curl w, alpha = (xi lap w + c (curl v - 2 w)) / Theta, c = nu + nu_t
+    float coupling_coefficient = self_params.viscosity + self_params.viscosity_transfer;
+    total_acceleration += coupling_coefficient * curl_angular_velocity;
+    vec3 total_angular_acceleration =
+        (self_params.viscosity_rotation * laplacian_angular_velocity
+         + coupling_coefficient * (curl_velocity - 2.0 * self_angular_velocity)) / MICROPOLAR_THETA;
 #endif
 
     // ========================================================================
@@ -779,6 +911,23 @@ void process_particle(uint self_particle_id) {
     // Write outputs (shift.w and acceleration.w reserved, leave as 0)
     // ========================================================================
     acceleration[self_particle_id] = vec4(total_acceleration, 0.0);
+#ifdef MICROPOLAR
+    angular_acceleration[self_particle_id] = vec4(total_angular_acceleration, 0.0);
+    if (MICROPOLAR_READOUT_BODIES > 0u) {
+        // the read-out: F_b = -m a_b, T_b = -((r_i - r_b) x m a_b + m Theta alpha_b), r_b = the body's reference point
+        for (uint body_index = 0u; body_index < MICROPOLAR_READOUT_BODIES; body_index++) {
+            vec3 body_arm = self_position - wall_bodies[5u * body_index + 2u].xyz;
+            if (DIMENSION == 2u) body_arm.z = 0.0;
+            vec3 body_force = -self_mass * readout_acceleration[body_index];
+            uint readout_slot = (self_particle_id * MICROPOLAR_READOUT_BODIES + body_index) * 2u;
+            micropolar_readout[readout_slot]      =
+                vec4(body_force, cross(body_arm, -self_mass * readout_raw[body_index]).z);
+            micropolar_readout[readout_slot + 1u] =
+                vec4(cross(body_arm, body_force) - self_mass * readout_angular[body_index],
+                     cross(body_arm, -self_mass * readout_viscous[body_index]).z);
+        }
+    }
+#endif
 #ifdef SHIFT_CORRECTION
     // round 3: (g_v, g_rho) for the next predict. A: the fused pass wrote shift (delta_r, g_rho). B: the stored
     // gradients along this pass's delta_r (or the host's, spec const 151)

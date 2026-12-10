@@ -812,7 +812,26 @@ DEFRAG_SET0_BINDINGS = (0, 1, 3, 4, 5, 6, 7, 8, 9)
 TRANSPORT_SET0_BINDINGS = DEFRAG_SET0_BINDINGS
 
 # Buffer name → byte stride per particle (set 0 SoA).
+# Micropolar terms on wall_boundary crossing (case.yaml physics.micropolar; shaders/micropolar.glsl,
+# claude/micropolar_crossing_report.md). Only a micropolar case has these buffers, bindings and modules: a Newtonian
+# case builds exactly the lists above.
+MICROPOLAR_DEFRAG_SET0_BINDINGS = (18, 19)        # angular_velocity, angular_acceleration (both read after a defrag)
+_MICROPOLAR_SUFFIX = "_micropolar"                # compile_shaders_v7.MICROPOLAR_SUFFIX
+# the kernels besides force with a MICROPOLAR build (compile_shaders_v7.MICROPOLAR_KERNELS)
+MICROPOLAR_KERNEL_MODULES = ("predict", "bootstrap_half_kick", "defrag", "ghost_send_lanes", "expand_ghost_lists",
+                             "install_migrations")
+# The link (micropolar.glsl): three words (w_x, w_y, w_z) per replica of the layers that carry angular_velocity, in a
+# block of ghost_packed_words after the replica records; the migrant region's angular_velocity slots as an SoA
+# segment (16 B).
+MICROPOLAR_PACKED_ANGULAR_VELOCITY_WORDS = 3
+MICROPOLAR_MIGRANT_FIELDS = ("angular_velocity",)
+MICROPOLAR_RESTART_FIELDS = {
+    "angular_velocity":     (4, np.float32),      # w_{n-1/2}
+    "angular_acceleration": (4, np.float32),      # alpha_n: the first predict after a restart reads it
+}
+
 _SET0_BYTE_STRIDES = {
+    "angular_velocity":            16,     # micropolar (binding 18): the migrant region's segment
     "position_voxel_id":           16,
     "density_pressure":             8,
     "velocity_mass":               16,
@@ -1031,6 +1050,9 @@ class SphSimulatorV7:
             # round 3 (numerics.shift_correction): the pending (g_v, g_rho) of the last force belongs to a step-boundary
             # state (the next predict adds it); an older checkpoint without it restarts with 0 (restart_init)
             self.RESTART_FIELD_LAYOUT = {**type(self).RESTART_FIELD_LAYOUT, "shift_correction": (4, np.float32)}
+        if self._micropolar:
+            # micropolar terms: w_{n-1/2} and alpha_n belong to a step-boundary state (restart_init runs no force pass)
+            self.RESTART_FIELD_LAYOUT = {**type(self).RESTART_FIELD_LAYOUT, **MICROPOLAR_RESTART_FIELDS}
         # E37 wall boundary option (case.yaml numerics.wall_boundary, shaders/wall_boundary.glsl): simple = the v6
         # walls (default), adami = Adami et al. 2012 wall pressure + no-slip with the walls storing rho0 (E36's
         # adami_rho0, v7-wall-bc WALL_BC = 3). adami runs one slab only: wall_extrapolate.comp reads local
@@ -1950,6 +1972,18 @@ class SphSimulatorV7:
                         BSU | TRANSFER),
         ] if self._volume_constraint_gpu_mean() else []
 
+        # Micropolar terms (only on a micropolar case; shaders/micropolar.glsl): angular_velocity (w_{n+1/2}) and
+        # angular_acceleration, both permuted by defrag and part of the restart state; micropolar_readout (the
+        # read-out of physics.micropolar.readout_bodies bodies, 32 B per body and pool slot; transient; a 16-byte stub
+        # with the read-out off).
+        readout_bodies = int(getattr(case.physics, "micropolar_readout_bodies", 0))
+        micropolar_specs = [
+            _BufferSpec("angular_velocity",             0, 18, 16 * pool_capacity, BSU | TRANSFER),
+            _BufferSpec("angular_acceleration",         0, 19, 16 * pool_capacity, BSU | TRANSFER),
+            _BufferSpec("micropolar_readout",           0, 20,
+                        32 * readout_bodies * pool_capacity if readout_bodies > 0 else 16, BSU | TRANSFER),
+        ] if self._micropolar else []
+
         return [
             # Set 0: particle SoA
             _BufferSpec("position_voxel_id",            0, 0, 16 * pool_capacity, BSU | TRANSFER | VERT),
@@ -1981,7 +2015,9 @@ class SphSimulatorV7:
             # V7_PACKED_REPLICAS: packed replica out/inbox, ghost_layers (2; E40 adami chain: 3) layers x 8 words x R
             # per direction
             _BufferSpec("ghost_packed_words",           1, 7,
-                        max(4, 4 * 2 * case.ghost_grid.ghost_layers * _PACKED_REPLICA_WORDS
+                        max(4, 4 * 2 * (case.ghost_grid.ghost_layers * _PACKED_REPLICA_WORDS
+                                        # micropolar: + the w block, 3 words per replica of the layers that carry it
+                                        + self._micropolar_replica_layers() * MICROPOLAR_PACKED_ANGULAR_VELOCITY_WORDS)
                             * case.capacities.replica_region_size)
                         if configured_packed_replicas() else 4,                       BSU | TRANSFER),
 
@@ -1998,7 +2034,7 @@ class SphSimulatorV7:
             # V7_BAND_COMPACT_DISPATCH: indirect dispatch sizes + list column starts
             _BufferSpec("band_compact_meta",            3, 9, 128,
                         BSU | TRANSFER | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT),
-        ] + (deep_wall_specs + wall_crossing_specs + volume_constraint_specs
+        ] + (deep_wall_specs + wall_crossing_specs + volume_constraint_specs + micropolar_specs
              # DIAGNOSTIC V7_DISPATCH_TIMELINE (report section 10.4): 4 slots x the near-wall dispatch's workgroups x 32 B
              + ([_BufferSpec("dispatch_timeline", 3, 12,
                              128 * self._per_own_particle_dispatch_count() * self._near_wall_lanes(),
@@ -2064,7 +2100,9 @@ class SphSimulatorV7:
         # multi-GPU run needs CONCURRENT for the transfer-queue DMA.
         concurrent_enabled = os.environ.get("V7_CONCURRENT_BUFFERS", "1") == "1"
         for spec in self._buffer_specs:
-            shared = concurrent_enabled and spec.name in _CONCURRENT_BUFFER_NAMES
+            # micropolar: the transfer queue copies angular_velocity's migrant region, like the other lean fields
+            shared = concurrent_enabled and (spec.name in _CONCURRENT_BUFFER_NAMES
+                                             or (self._micropolar and spec.name in MICROPOLAR_MIGRANT_FIELDS))
             buffers[spec.name] = self._allocate_buffer(
                 spec.size, spec.usage,
                 required_properties=VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
@@ -2086,7 +2124,7 @@ class SphSimulatorV7:
         for spec in self._buffer_specs:
             if spec.set_index != 0:
                 continue
-            if spec.binding not in DEFRAG_SET0_BINDINGS:
+            if spec.binding not in self._defrag_set0_bindings():
                 continue
             scratch[spec.name] = self._allocate_buffer(
                 spec.size,
@@ -2251,12 +2289,30 @@ class SphSimulatorV7:
                     segments.append(segment)
                     counted_segments.append((segment, count_key))
                     staging_offset += stride * replica_region
+            # micropolar: the w block of the layers that carry angular_velocity (micropolar.glsl
+            # packed_angular_velocity_base): after both directions' replica records, 3 words per replica, live
+            # prefix = the layer's replica counter, like the records.
+            angular_velocity_layers = self._micropolar_replica_layers()
+            angular_velocity_stride = 4 * MICROPOLAR_PACKED_ANGULAR_VELOCITY_WORDS
+            direction_index = 0 if direction == "leading" else 1
+            for layer_index, count_key in enumerate(layer_keys[:angular_velocity_layers]):
+                segment = _TransportSegment(
+                    "ghost_packed_words",
+                    (2 * layer_count * _PACKED_REPLICA_WORDS
+                     + (direction_index * angular_velocity_layers + layer_index)
+                     * MICROPOLAR_PACKED_ANGULAR_VELOCITY_WORDS) * region_bytes,
+                    staging_offset, angular_velocity_stride * replica_region, stride=angular_velocity_stride,
+                    region=count_key)
+                segments.append(segment)
+                counted_segments.append((segment, count_key))
+                staging_offset += angular_velocity_stride * replica_region
         else:
             for layer_index, count_key in enumerate(layer_keys):
                 add_particle_segments(_REPLICA_TRANSPORT_FIELDS, layer_index * replica_region, replica_region,
                                       count_key)
-        add_particle_segments(transported_particle_fields(), layer_count * replica_region,
-                              migrant_region, "migrant")
+        add_particle_segments(transported_particle_fields()
+                              + (MICROPOLAR_MIGRANT_FIELDS if self._micropolar else ()),     # + 16 B per migrant
+                              layer_count * replica_region, migrant_region, "migrant")
 
         size = 4 * ghost_voxel_count
         segments.append(_TransportSegment(
@@ -2623,6 +2679,12 @@ class SphSimulatorV7:
             if self._shift_correction_mode:
                 raise ValueError("V7_POSITION_COMPENSATION: no build together with numerics.shift_correction")
             lean_files["predict"] = "predict_position_compensation"
+        if self._micropolar:
+            # micropolar terms: the kernels that read or write angular_velocity / angular_acceleration besides force
+            if _POSITION_COMPENSATION:
+                raise ValueError("physics.micropolar: no build together with V7_POSITION_COMPENSATION")
+            for kernel in MICROPOLAR_KERNEL_MODULES:
+                lean_files[kernel] = kernel + _MICROPOLAR_SUFFIX
         # DIAGNOSTIC th552 (off by default): the adami builds of the wall pass (D1) and of the fused pass (D2)
         lean_files.update(self._adami_diagnostic_files())
         modules: dict[str, object] = {}
@@ -2865,7 +2927,7 @@ class SphSimulatorV7:
             # below. Non-split kernels (predict / update_voxel / ghost_send /
             # install_migrations / defrag) don't use in_boundary_band at all,
             # so they rely on the GLSL default (NEIGHBOR_X_RANGE = 0u).
-        ] + wall_crossing_entries
+        ] + wall_crossing_entries + self._micropolar_entries()
 
     def _wall_crossing_rule_entries(self) -> list:
         """Spec consts 134-139 (the kind of rule of every field: 0 prescribed value, 1 prescribed normal derivative)
@@ -2894,6 +2956,75 @@ class SphSimulatorV7:
         fluids = [material for material in self.case.materials if material.kind == KIND_FLUID]
         chosen = fluids[0] if fluids else self.case.materials[0]
         return float(chosen.radius)
+
+    @property
+    def _micropolar(self) -> bool:
+        """case.yaml physics.micropolar.enabled (the loader accepts it on wall_boundary crossing only). Read from
+        the case, as _wall_adami."""
+        return bool(getattr(self.case.physics, "micropolar_enabled", False))
+
+    def _defrag_set0_bindings(self) -> tuple:
+        """Set 0 bindings defrag permutes (scratch twin, set 4 binding, fill and copy-back): the nine of
+        DEFRAG_SET0_BINDINGS, + angular_velocity / angular_acceleration with the micropolar terms."""
+        if self._micropolar:
+            return DEFRAG_SET0_BINDINGS + MICROPOLAR_DEFRAG_SET0_BINDINGS
+        return DEFRAG_SET0_BINDINGS
+
+    def _micropolar_replica_layers(self) -> int:
+        """Replica layers, from the inner one, whose angular_velocity travels (spec const 171): the layers whose
+        fluid state feeds this slab's force, ghost_layers - 1. 0 without the micropolar terms or without a peer."""
+        transport = self.case.transport
+        if not self._micropolar or not (transport.has_leading_peer or transport.has_trailing_peer):
+            return 0
+        return self.case.ghost_grid.ghost_layers - 1
+
+    def _micropolar_module_suffix(self) -> str:
+        """"_micropolar" on force's crossing modules of a micropolar case (builds for the default items only: none,
+        (a); (d); the lanes; not with a mesh, the shift correction, the wall-volume experiment or a debug /
+        diagnostic build)."""
+        if not self._micropolar:
+            return ""
+        unsupported = [item for item in self._wall_crossing_items() if item != "zero_z"]
+        if (not self._wall_crossing or _WALL_CROSSING_OLD_BUILD or _DISPATCH_TIMELINE or unsupported
+                or self._shift_correction_mode or _WALL_CROSSING_DIFFUSION_SUMMED or _WALL_CROSSING_REVERTED
+                or self._wall_crossing_sdf is not None or self._wall_volume_module_suffix()):
+            raise ValueError("physics.micropolar: no MICROPOLAR build for a mesh geometry, numerics.shift_correction, "
+                             "wall_shift_volume wall, the debug / diagnostic builds or the items "
+                             f"{unsupported} (compile_shaders_v7.MICROPOLAR_VARIANTS)")
+        if not _GHOST_SEND_LANES:
+            raise ValueError("physics.micropolar: V7_GHOST_SEND_LANES=0 has no MICROPOLAR build (ghost_send.comp)")
+        transport = self.case.transport
+        if transport.has_leading_peer or transport.has_trailing_peer:
+            # angular_velocity crosses a link in the release transport layout only (micropolar.glsl)
+            if not (self.case.ghost_grid.ghost_layers >= 2 and self.case.capacities.replica_region_size > 0
+                    and configured_lean_transport() and configured_compact_ghost_lists()
+                    and configured_packed_replicas()):
+                raise ValueError("physics.micropolar on a slab with a peer needs the release transport layout: "
+                                 "V7_GHOST_LAYERS >= 2, V7_LEAN_TRANSPORT=1, V7_COMPACT_GHOST_LISTS=1, "
+                                 "V7_PACKED_REPLICAS=1")
+            if self.case.physics.micropolar_initial == "half_vorticity":
+                raise ValueError("physics.micropolar.initial half_vorticity: one slab only in this round (the "
+                                 "bootstrap's extra pass does not exchange w before the bootstrap force)")
+        return _MICROPOLAR_SUFFIX
+
+    def _micropolar_entries(self) -> list:
+        """Spec constants of the micropolar terms (only on a micropolar case: a Newtonian pipeline keeps its
+        blob): 21 Theta (common.glsl), 171 the replica layers that carry angular_velocity, 172 the read-out's bodies
+        (micropolar.glsl). TEST ONLY: V7_MICROPOLAR_TEST_WALL_FIELD = twelve numbers (offset x y z, then the
+        gradient's rows xx xy xz yx ... zz) makes a wall pair take w_b from that linear field (174-186;
+        experiment/wall_crossing/micropolar_units.py)."""
+        if not self._micropolar:
+            return []
+        physics = self.case.physics
+        entries = [(21, 'f', physics.micro_inertia), (171, 'I', self._micropolar_replica_layers()),
+                   (172, 'I', int(physics.micropolar_readout_bodies))]
+        test_field = os.environ.get("V7_MICROPOLAR_TEST_WALL_FIELD")
+        if test_field:
+            values = [float(item) for item in test_field.split(",")]
+            if len(values) != 12:
+                raise ValueError("V7_MICROPOLAR_TEST_WALL_FIELD: twelve numbers (offset, gradient rows)")
+            entries += [(174, 'I', 1)] + [(175 + index, 'f', value) for index, value in enumerate(values)]
+        return entries
 
     def _force_shader_module(self):
         """force.comp's module of this slab: the WALL_CROSSING variant with wall_boundary crossing, else the plain
@@ -2999,7 +3130,8 @@ class SphSimulatorV7:
         timeline += _SHIFT_CORRECTION_SUFFIX if self._shift_correction_mode else ""
         timeline += self._mesh_module_suffix()                 # phase 2 round 6: the WALL_CROSSING_MESH builds
         return (_wall_crossing_lean_name("correction_density", items) + timeline,
-                _wall_crossing_lean_name("force", items) + timeline + self._wall_volume_module_suffix())
+                _wall_crossing_lean_name("force", items) + timeline + self._wall_volume_module_suffix()
+                + self._micropolar_module_suffix())
 
     def _wall_volume_module_suffix(self) -> str:
         """Phase 2 round 6, the wall-volume experiment: "_wall_volume" on force's modules with
@@ -3062,7 +3194,7 @@ class SphSimulatorV7:
         timeline += _SHIFT_CORRECTION_SUFFIX if self._shift_correction_mode else ""   # round 3
         timeline += self._mesh_module_suffix()                 # phase 2 round 6
         force = (_wall_crossing_lean_name("force", items, factored=_WALL_CROSSING_FORCE_FACTORED, lanes=lanes)
-                 + timeline + self._wall_volume_module_suffix())
+                 + timeline + self._wall_volume_module_suffix() + self._micropolar_module_suffix())
         return _wall_crossing_lean_name("correction_density", items, lanes=lanes) + timeline, force
 
     def _fused_shader_module(self):
@@ -3609,6 +3741,12 @@ class SphSimulatorV7:
             pipelines[f"force_{mode_name}"] = self._create_pipeline(
                 shader=self._force_shader_module(),
                 entries=self._global_entries() + self._force_mode_entries(mode),
+            )
+        if self._micropolar and self.case.physics.micropolar_initial == "half_vorticity":
+            # physics.micropolar.initial half_vorticity: force_all with spec const 173 = 1 (writes w = curl v / 2 only)
+            pipelines["force_spin_from_vorticity"] = self._create_pipeline(
+                shader=self._force_shader_module(),
+                entries=self._global_entries() + self._force_mode_entries(0) + [(173, 'I', 1)],
             )
         # V3.3: Phase B variant of force_deep_interior reading rho/P from scratch.
         pipelines["force_deep_interior_scratch"] = self._create_pipeline(
@@ -4691,6 +4829,17 @@ class SphSimulatorV7:
             material_arr[own_first:own_first + n_initial] = case.initial.material_group
         data["material"] = material_arr.tobytes()
 
+        if self._micropolar:
+            # angular_velocity (vec4: w_0, 0): the provided initial micro-rotation, else zero
+            angular_velocity = np.zeros((pool_capacity, 4), dtype=np.float32)
+            if getattr(case.initial, "angular_velocities", None) is not None:
+                provided = np.asarray(case.initial.angular_velocities, dtype=np.float32)
+                if provided.shape != (n_initial, 3):
+                    raise ValueError(f"initial angular_velocities: shape {provided.shape}, expected "
+                                     f"({n_initial}, 3)")
+                angular_velocity[own_first:own_first + n_initial, 0:3] = provided
+            data["angular_velocity"] = angular_velocity.tobytes()
+
         data["material_parameters"] = self._material_parameters_payload()
         # wall_boundary crossing: the static wall store (set 1 bindings 9-14)
         data.update(self._wall_store_payloads())
@@ -4878,6 +5027,12 @@ class SphSimulatorV7:
         self._record_compute_barrier(cmd)
         self._record_wall_extrapolate(cmd)
         self._record_wall_band_pass(cmd)              # E40: + the inner ghost column's walls
+
+        if self._micropolar and self.case.physics.micropolar_initial == "half_vorticity":
+            # w_0 = curl v_0 / 2 for every fluid particle, before the bootstrap's force takes alpha_0 from it
+            self._bind_pipeline_and_sets(cmd, "force_spin_from_vorticity")
+            vkCmdDispatch(cmd, per_p, 1, 1)
+            self._record_compute_barrier(cmd)
 
         self._bind_pipeline_and_sets(cmd, "force_all")
         vkCmdDispatch(cmd, per_p, 1, 1)
@@ -6071,7 +6226,7 @@ class SphSimulatorV7:
                 descriptorCount=1,
                 stageFlags=VK_SHADER_STAGE_COMPUTE_BIT,
             )
-            for b in DEFRAG_SET0_BINDINGS
+            for b in self._defrag_set0_bindings()
         ]
         ci = VkDescriptorSetLayoutCreateInfo(
             bindingCount=len(bindings), pBindings=bindings)
@@ -6080,7 +6235,7 @@ class SphSimulatorV7:
     def _allocate_defrag_set4(self):
         pool_size = VkDescriptorPoolSize(
             type=VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
-            descriptorCount=len(DEFRAG_SET0_BINDINGS),
+            descriptorCount=len(self._defrag_set0_bindings()),
         )
         pool_ci = VkDescriptorPoolCreateInfo(
             maxSets=1, poolSizeCount=1, pPoolSizes=[pool_size])
@@ -6101,7 +6256,7 @@ class SphSimulatorV7:
         for spec in self._buffer_specs:
             if spec.set_index != 0:
                 continue
-            if spec.binding not in DEFRAG_SET0_BINDINGS:
+            if spec.binding not in self._defrag_set0_bindings():
                 continue
             scratch_buf = self.scratch_buffers[spec.name]
             buf_info = VkDescriptorBufferInfo(
@@ -6188,7 +6343,7 @@ class SphSimulatorV7:
         for spec in self._buffer_specs:
             if spec.set_index != 0:
                 continue
-            if spec.binding not in DEFRAG_SET0_BINDINGS:
+            if spec.binding not in self._defrag_set0_bindings():
                 continue
             scratch_buf = self.scratch_buffers[spec.name]
             vkCmdFillBuffer(cmd, scratch_buf.handle, 0, scratch_buf.size, 0)
@@ -6212,7 +6367,7 @@ class SphSimulatorV7:
         for spec in self._buffer_specs:
             if spec.set_index != 0:
                 continue
-            if spec.binding not in DEFRAG_SET0_BINDINGS:
+            if spec.binding not in self._defrag_set0_bindings():
                 continue
             src = self.scratch_buffers[spec.name].handle
             dst = self.buffers[spec.name].handle

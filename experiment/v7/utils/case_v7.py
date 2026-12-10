@@ -42,6 +42,10 @@ KIND_ROTOR    = 3
 # Per-shader parameter bundles
 # ============================================================================
 
+MICROPOLAR_INITIAL_CHOICES = ("zero", "half_vorticity")     # case.yaml physics.micropolar.initial
+MICROPOLAR_READOUT_MAXIMUM_BODIES = 4                        # micropolar.glsl
+
+
 @dataclass
 class PhysicsConstants:
     """Spec const ids 0-2, 4-6, 17-19, 30-33 in common.glsl. (id=3 reserved.)
@@ -64,6 +68,13 @@ class PhysicsConstants:
     kernel_gradient_coefficient: float
     lattice: str = "grid"            # CPU-only; {"grid", "hex"}; preprocessor's particle layout
     calibrate_volume: bool = True    # CPU-only; True → partition-of-unity calibrated V; False → (2·r)^dim
+    # Micropolar terms on wall_boundary crossing (case.yaml physics.micropolar, shaders/micropolar.glsl,
+    # claude/micropolar_crossing_report.md). Off (default): the Newtonian solver, its modules, no micropolar buffer.
+    # On: the <module>_micropolar builds, micro_inertia = Theta [m^2] as spec const 21 MICROPOLAR_THETA.
+    micropolar_enabled: bool = False
+    micro_inertia: float = 0.0
+    micropolar_initial: str = "zero"          # MICROPOLAR_INITIAL_CHOICES: w_0 = 0 or curl v_0 / 2
+    micropolar_readout_bodies: int = 0        # > 0: force writes the read-out of bodies 0 .. n - 1 (spec const 172)
 
 
 # case.yaml numerics.wall_boundary (E37: simple, adami; crossing: the crossing-fraction walls of an axis-aligned
@@ -285,6 +296,8 @@ class InitialParticles:
     positions: np.ndarray              # (N, 3) float32; world coords
     velocities: np.ndarray             # (N, 3) float32
     material_group: np.ndarray         # (N,) uint32, indexes CaseV7.materials
+    # Micropolar only: (N, 3) float32 initial micro-rotation w_0 of every particle; None (default): zero.
+    angular_velocities: Optional[np.ndarray] = None
 
 
 # ============================================================================

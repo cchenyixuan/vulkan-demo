@@ -34,6 +34,8 @@ from experiment.v7.utils.case_v7 import (
     GhostGridParams,
     GridLayout,
     InitialParticles,
+    MICROPOLAR_INITIAL_CHOICES,
+    MICROPOLAR_READOUT_MAXIMUM_BODIES,
     KIND_BOUNDARY,
     KIND_FLUID,
     KIND_INLET,
@@ -371,11 +373,94 @@ def _resolve_materials(
             radius=particle_radius,
             volume=volume,
             rotor_angular_velocity=float(spec.get("rotor_angular_velocity", 0.0)),
+            # micropolar (physics.micropolar): nu_t and xi; without the terms the two slots are never read
+            viscosity_transfer=float(spec.get("viscosity_transfer", 0.0)),
+            viscosity_rotation=float(spec.get("viscosity_rotation", 0.0)),
             initial_velocity=(float(initial_velocity[0]),
                               float(initial_velocity[1]),
                               float(initial_velocity[2])),
         ))
     return result
+
+
+# ============================================================================
+# Micropolar terms (physics.micropolar; shaders/micropolar.glsl, claude/micropolar_crossing_report.md)
+# ============================================================================
+
+# K dx^2 / nu of the first fluid layer beside a crossing wall (chapter 5: about 11.5 at the floor of the distance,
+# 3.5 in the interior). The explicit step is stable for K dt < 2; the angular diffusion has the same operator and the
+# same wall rule, so the same factor.
+MICROPOLAR_WALL_STIFFNESS = 11.5
+MICROPOLAR_STEP_NUMBER_LIMIT = 2.0
+MICROPOLAR_STEP_NUMBER_WARNING = 1.4
+
+
+def micropolar_coefficient_report(material_name: str, viscosity: float, viscosity_transfer: float,
+                                  viscosity_rotation: float, micro_inertia: float, timestep: float,
+                                  particle_spacing: float) -> dict:
+    """The micropolar coefficients of one fluid material in float64: c = nu + nu_t, Eringen's groups (kappa / mu,
+    the coupling number N_c, the length l) and the two explicit step numbers beside a wall,
+
+        N_visc = 11.5 nu dt / dx^2,      N_ang = dt (11.5 xi / (Theta dx^2) + 2 c / Theta).
+
+    Raises on c < 0, xi < 0, Theta <= 0 and on a step number above MICROPOLAR_STEP_NUMBER_LIMIT; one above
+    MICROPOLAR_STEP_NUMBER_WARNING is listed in "warnings". dt is the acoustic step and is not changed here."""
+    coupling = viscosity + viscosity_transfer
+    if micro_inertia <= 0.0:
+        raise ValueError(f"physics.micropolar.micro_inertia = {micro_inertia}: Theta must be > 0")
+    if coupling < 0.0:
+        raise ValueError(f"material {material_name!r}: c = viscosity + viscosity_transfer = {coupling} < 0")
+    if viscosity_rotation < 0.0:
+        raise ValueError(f"material {material_name!r}: viscosity_rotation = {viscosity_rotation} < 0")
+    length_squared = (viscosity_rotation * viscosity / (coupling * (2.0 * viscosity - coupling))
+                      if coupling * (2.0 * viscosity - coupling) > 0.0 else None)
+    coupling_number_squared = coupling / (2.0 * viscosity - coupling) if 2.0 * viscosity > coupling else None
+    report = {
+        "material": material_name, "viscosity": viscosity, "viscosity_transfer": viscosity_transfer,
+        "coupling_coefficient": coupling, "viscosity_rotation": viscosity_rotation, "micro_inertia": micro_inertia,
+        # Eringen: mu + kappa = rho nu, kappa = rho c, gamma = rho xi, j = Theta
+        "eringen_kappa_over_mu": coupling / (viscosity - coupling) if viscosity > coupling else None,
+        "coupling_number": coupling_number_squared ** 0.5 if coupling_number_squared is not None else None,
+        "characteristic_length": length_squared ** 0.5 if length_squared is not None else None,
+        "characteristic_length_over_spacing": (length_squared ** 0.5 / particle_spacing
+                                               if length_squared is not None else None),
+        "admissible": 0.0 <= coupling <= 2.0 * viscosity,
+        "step_numbers": {
+            "viscous": MICROPOLAR_WALL_STIFFNESS * viscosity * timestep / particle_spacing ** 2,
+            "angular": timestep * (MICROPOLAR_WALL_STIFFNESS * viscosity_rotation
+                                   / (micro_inertia * particle_spacing ** 2) + 2.0 * coupling / micro_inertia),
+        },
+    }
+    report["warnings"] = [name for name, value in report["step_numbers"].items()
+                          if value > MICROPOLAR_STEP_NUMBER_WARNING]
+    refused = {name: value for name, value in report["step_numbers"].items() if value > MICROPOLAR_STEP_NUMBER_LIMIT}
+    if refused:
+        raise ValueError(
+            f"material {material_name!r}: the explicit step beside a wall is unstable: "
+            + ", ".join(f"N_{name} = {value:.4g}" for name, value in refused.items())
+            + f" > {MICROPOLAR_STEP_NUMBER_LIMIT:g} (N_visc = {MICROPOLAR_WALL_STIFFNESS:g} nu dt/dx^2, N_ang = dt "
+              f"({MICROPOLAR_WALL_STIFFNESS:g} xi/(Theta dx^2) + 2 c/Theta)); lower the time step (physics.cfl)")
+    return report
+
+
+def _print_micropolar_report(report: dict) -> None:
+    def text(value) -> str:
+        return "undefined" if value is None else f"{value:.6g}"
+    print(f"[case_loader_v7] micropolar, material {report['material']}: nu = {report['viscosity']:.6g}, "
+          f"nu_t = {report['viscosity_transfer']:.6g}, c = nu + nu_t = {report['coupling_coefficient']:.6g} m^2/s, "
+          f"xi = {report['viscosity_rotation']:.6g} m^4/s, Theta = {report['micro_inertia']:.6g} m^2")
+    print(f"[case_loader_v7]   Eringen: kappa/mu = c/(nu - c) = {text(report['eringen_kappa_over_mu'])}, "
+          f"N_c = sqrt(c/(2 nu - c)) = {text(report['coupling_number'])}, "
+          f"l = sqrt(xi nu/(c (2 nu - c))) = {text(report['characteristic_length'])} m = "
+          f"{text(report['characteristic_length_over_spacing'])} dx"
+          + ("" if report["admissible"] else "; c > 2 nu: OUTSIDE the admissible range"))
+    numbers = report["step_numbers"]
+    print(f"[case_loader_v7]   step numbers beside a wall: N_visc = {MICROPOLAR_WALL_STIFFNESS:g} nu dt/dx^2 = "
+          f"{numbers['viscous']:.4g}, N_ang = dt ({MICROPOLAR_WALL_STIFFNESS:g} xi/(Theta dx^2) + 2 c/Theta) = "
+          f"{numbers['angular']:.4g} (limit {MICROPOLAR_STEP_NUMBER_LIMIT:g})", flush=True)
+    for name in report["warnings"]:
+        print(f"[case_loader_v7]   WARNING: N_{name} = {numbers[name]:.4g} is above "
+              f"{MICROPOLAR_STEP_NUMBER_WARNING:g}", flush=True)
 
 
 # ============================================================================
@@ -569,6 +654,25 @@ def load_case_v7(case_yaml_path: str | pathlib.Path) -> CaseV7:
         raise ValueError(
             f"physics.lattice must be 'grid' or 'hex', got {lattice!r}")
     calibrate_volume = bool(phys.get("calibrate_volume", True))
+    # Micropolar terms (optional block; absent = off, the Newtonian solver): physics.micropolar: {enabled,
+    # micro_inertia, initial, readout_bodies}. The coefficients nu_t / xi are material keys, the wall micro-rotation a
+    # key of the geometry's bodies (micro_rotation).
+    micropolar_block = phys.get("micropolar") or {}
+    unknown_micropolar_keys = set(micropolar_block) - {"enabled", "micro_inertia", "initial", "readout_bodies"}
+    if unknown_micropolar_keys:
+        raise ValueError(f"physics.micropolar: unknown keys {sorted(unknown_micropolar_keys)}")
+    micropolar_enabled = bool(micropolar_block.get("enabled", False))
+    micro_inertia = float(micropolar_block.get("micro_inertia", 0.0)) if micropolar_enabled else 0.0
+    if micropolar_enabled and "micro_inertia" not in micropolar_block:
+        raise ValueError("physics.micropolar.enabled needs physics.micropolar.micro_inertia (Theta, m^2)")
+    micropolar_initial = str(micropolar_block.get("initial", "zero"))
+    if micropolar_initial not in MICROPOLAR_INITIAL_CHOICES:
+        raise ValueError(f"physics.micropolar.initial: {micropolar_initial!r}, expected one of "
+                         f"{', '.join(MICROPOLAR_INITIAL_CHOICES)}")
+    micropolar_readout_bodies = int(micropolar_block.get("readout_bodies", 0)) if micropolar_enabled else 0
+    if not 0 <= micropolar_readout_bodies <= MICROPOLAR_READOUT_MAXIMUM_BODIES:
+        raise ValueError(f"physics.micropolar.readout_bodies: {micropolar_readout_bodies}, expected 0 (off) to "
+                         f"{MICROPOLAR_READOUT_MAXIMUM_BODIES}")
 
     physics = PhysicsConstants(
         smoothing_length=h,
@@ -587,6 +691,10 @@ def load_case_v7(case_yaml_path: str | pathlib.Path) -> CaseV7:
                                      else 495.0 / (32.0 * np.pi * h ** 4)),
         lattice=lattice,
         calibrate_volume=calibrate_volume,
+        micropolar_enabled=micropolar_enabled,
+        micro_inertia=micro_inertia,
+        micropolar_initial=micropolar_initial if micropolar_enabled else "zero",
+        micropolar_readout_bodies=micropolar_readout_bodies,
     )
 
     # --- Numerics ---------------------------------------------------------
@@ -709,6 +817,21 @@ def load_case_v7(case_yaml_path: str | pathlib.Path) -> CaseV7:
         lattice=lattice, calibrate_volume=calibrate_volume,
     )
     material_name_to_group = {name: idx for idx, name in enumerate(used_material_names)}
+    if micropolar_enabled:
+        # the micropolar terms exist on wall_boundary crossing only (the walls' rows of micropolar.glsl), without the
+        # shift correction (no combined build: the velocity gets no correction of the shift there, so w gets none)
+        if numerics.wall_boundary != "crossing":
+            raise ValueError(f"physics.micropolar: wall_boundary crossing only (this case has "
+                             f"{numerics.wall_boundary})")
+        if numerics.shift_correction != "off":
+            raise ValueError("physics.micropolar: not together with numerics.shift_correction (no MICROPOLAR build of "
+                             "the shift correction's modules)")
+        for name, material in zip(used_material_names, materials):
+            if material.kind != KIND_FLUID:
+                continue
+            _print_micropolar_report(micropolar_coefficient_report(
+                name, material.viscosity, material.viscosity_transfer, material.viscosity_rotation,
+                micro_inertia, timestep, 2.0 * particle_radius))
     # E39 B1: in 2-D every particle stays on z = 0 (positions are flattened below); the fused correction + density
     # kernel drops the z terms of its 2-D accumulators, which is exact only if nothing ever moves a particle in z.
     if dimension == 2:

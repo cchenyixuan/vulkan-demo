@@ -155,6 +155,24 @@ SHIFT_CORRECTION_VARIANTS = (
       for items in ((), ("zero_z",)) for factored in (False, True) for lanes in (False, True)),
 )
 
+# Micropolar terms on wall_boundary crossing (claude/micropolar_crossing_report.md, round 1; shaders/micropolar.glsl):
+# the MICROPOLAR builds (<module>_micropolar), loaded instead of the plain modules by a case with
+# physics.micropolar.enabled. force: the crossing copy's builds for the default items (none, (a); (d); the lanes), as
+# the shift correction's; no build with a mesh, the shift correction or a debug / diagnostic item. The kernels that
+# read or write angular_velocity / angular_acceleration besides force: predict, bootstrap_half_kick, defrag, and the
+# seam's ghost_send_lanes, expand_ghost_lists, install_migrations. A case without the terms loads none of them.
+MICROPOLAR_SUFFIX = "_micropolar"
+MICROPOLAR_KERNELS = ("predict", "bootstrap_half_kick", "defrag", "ghost_send_lanes", "expand_ghost_lists",
+                      "install_migrations")
+MICROPOLAR_VARIANTS = (
+    *((kernel + MICROPOLAR_SUFFIX, kernel + ".comp", ("MICROPOLAR",)) for kernel in MICROPOLAR_KERNELS),
+    *((wall_crossing_module_name("force", items, factored=factored, lanes=lanes) + MICROPOLAR_SUFFIX,
+       "force_lean.comp",
+       ("WALL_CROSSING", *(LEAN_ITEM_MACROS[item] for item in items), *(("LEAN_FORCE_FACTORED",) if factored else ()),
+        *(("WALL_CROSSING_NEAR_WALL_LANES",) if lanes else ()), "MICROPOLAR"))
+      for items in ((), ("zero_z",)) for factored in (False, True) for lanes in (False, True)),
+)
+
 # General geometry phase 2, round 6 (triangle meshes; shaders/wall_boundary.glsl, the WALL_CROSSING_MESH section): the
 # WALL_CROSSING_MESH builds of crossing's modules (<module>_mesh, the copies with the macro: the signed-distance
 # texture at set 1 binding 15 and the pair geometry read from it, spec const 143 = 2). A slab without a mesh runs the
@@ -236,6 +254,8 @@ SHADER_VARIANTS = (
     # EXPERIMENT (claude/spherical_couette_strain_report.md; off by default, loaded only by V7_POSITION_COMPENSATION=1):
     # predict with the displacement the float32 position cannot hold carried in extension_fields.xyz
     ("predict_position_compensation", "predict.comp", ("POSITION_COMPENSATION",)),
+    # the micropolar terms on wall_boundary crossing (MICROPOLAR_VARIANTS above)
+    *MICROPOLAR_VARIANTS,
     # general geometry phase 2 round 6: triangle meshes (MESH_VARIANTS above)
     *MESH_VARIANTS,
     # general geometry phase 2 round 6: the wall-volume experiment (WALL_VOLUME_VARIANTS above), and the fluid
