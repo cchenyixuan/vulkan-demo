@@ -3026,6 +3026,27 @@ class SphSimulatorV7:
             entries += [(174, 'I', 1)] + [(175 + index, 'f', value) for index, value in enumerate(values)]
         return entries
 
+    def readback_micropolar_readout(self, parts: bool = False):
+        """The read-out of this slab (physics.micropolar.readout_bodies > 0): (bodies, 2, 3) float64, [b, 0] the
+        force on body b and [b, 1] the torque about its reference point, summed over the alive own particles (the
+        last force pass's micropolar_readout)."""
+        bodies = int(self.case.physics.micropolar_readout_bodies)
+        if not self._micropolar or bodies <= 0:
+            raise RuntimeError("the read-out is off (physics.micropolar.readout_bodies)")
+        raw = self.readback_buffers_batch(["micropolar_readout", "position_voxel_id", "velocity_mass"])
+        capacity = self.case.capacities.total_pool_capacity()
+        first = self.own_first_pid()
+        rows = slice(first, first + self.case.capacities.own_pool_size)
+        position = np.frombuffer(raw["position_voxel_id"], dtype=np.float32)[:capacity * 4].reshape(capacity, 4)[rows]
+        velocity = np.frombuffer(raw["velocity_mass"], dtype=np.float32)[:capacity * 4].reshape(capacity, 4)[rows]
+        alive = (velocity[:, 3] > 0.0) & (position[:, 3] > 0.5)
+        readout = np.frombuffer(raw["micropolar_readout"], dtype=np.float32)[:capacity * bodies * 8]
+        readout = readout.reshape(capacity, bodies, 2, 4)[rows][alive].astype(np.float64)
+        if parts:
+            # the diagnostic: (bodies, 2) = T_z of the pressure pairs and of the viscous pairs
+            return readout[:, :, :, :3].sum(axis=0), readout[:, :, :, 3].sum(axis=0)
+        return readout[:, :, :, :3].sum(axis=0)
+
     def _force_shader_module(self):
         """force.comp's module of this slab: the WALL_CROSSING variant with wall_boundary crossing, else the plain
         build."""
