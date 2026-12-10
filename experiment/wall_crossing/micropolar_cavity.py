@@ -240,7 +240,7 @@ def command_run(arguments) -> int:
     total_steps = int(math.ceil(arguments.time * SIDE / LID_SPEED / timestep / sample_steps)) * sample_steps
     window_start = (1.0 - arguments.window) * total_steps
     sums = {key: np.zeros(SAMPLE_COORDINATES.size) for key in ("u", "v", "spin_vertical", "spin_horizontal")}
-    history, samples = [], 0
+    history, samples, slab_ranges = [], 0, []
     began = time.perf_counter()
 
     def on_sample(step: int, simulators: list, slab_cases: list) -> None:
@@ -254,6 +254,14 @@ def command_run(arguments) -> int:
             for key in sums:
                 sums[key] += lines[key]
             samples += 1
+        if arguments.save_state and step == total_steps:
+            # the last state for the field figures (run logs, not committed): float32 as on the card
+            np.savez_compressed(out / "state.npz", positions=state["positions"][:, :2].astype(np.float32),
+                                velocities=state["velocities"][:, :2].astype(np.float32),
+                                spin=state["spin"][:, 2].astype(np.float32))
+            for simulator in simulators:                 # where each slab's own particles lie: the cut between them
+                own = read_fluid([simulator])["positions"][:, 0]
+                slab_ranges.append([float(own.min()), float(own.max())])
         history.append(row)
         if len(history) % 20 == 1 or step == total_steps:
             print(f"[micropolar_cavity] {label} t = {row['time']:.2f}: u_min {row['u_min']:+.5f} v_max "
@@ -270,6 +278,7 @@ def command_run(arguments) -> int:
         "name": label, "run": arguments.name, "parameters": p, "devices": devices, "uuids": outcome["device_uuids"],
         "particles": int(case.initial.positions.shape[0]), "steps": total_steps, "timestep": timestep,
         "time": end_time, "window_samples": samples,
+        "cut_columns": [int(cut) for cut in outcome.get("cuts", [])], "slab_x_ranges": slab_ranges,
         "extrema": line_extrema(lines),
         "last_tenth_against_the_tenth_before": {
             key: float(np.mean([row[key] for row in tenth]) / np.mean([row[key] for row in before]) - 1.0)
@@ -311,8 +320,8 @@ def command_table(arguments) -> int:
     rows, lines = [], {}
     for path in sorted(OUT_ROOT.glob("*/summary.json")):
         summary = json.loads(path.read_text(encoding="utf-8"))
-        if summary["run"] not in RUNS or summary["name"].endswith("_smoke"):
-            continue
+        if summary["run"] not in RUNS or summary["name"].endswith(("_smoke", "_fields")):
+            continue                                         # _fields: a rerun kept only for its last state
         base = reference_lines(RUNS[summary["run"]])
         mine = {key: np.asarray(values) for key, values in summary["lines"].items()}
         lines[summary["name"]] = mine
@@ -388,6 +397,7 @@ def main() -> int:
     run.add_argument("--window", type=float, default=0.1, help="the last fraction of the time the lines average")
     run.add_argument("--sample-cadences", type=int, default=10)
     run.add_argument("--suffix", default="")
+    run.add_argument("--save-state", action="store_true", help="keep the last state as <run>/state.npz")
     table = commands.add_parser("table")
     table.add_argument("--tag", default="round1")
     arguments = parser.parse_args()
