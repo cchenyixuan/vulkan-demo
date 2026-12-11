@@ -121,7 +121,7 @@ def command_all(arguments) -> int:
     failed = 0
     for repeat in range(1, REPEATS + 1):
         for case in arguments.cases.split(","):
-            for cards in CARDS:
+            for cards in (int(item) for item in arguments.cards.split(",")):
                 for build in BUILDS:
                     if (OUT_ROOT / f"{label_of(case, build, cards, repeat)}.json").exists() and not arguments.fresh:
                         continue
@@ -191,6 +191,7 @@ def main() -> int:
     run.add_argument("--windows", type=int, default=0, help="defrag cadences a run takes (default: the case's)")
     everything = commands.add_parser("all")
     everything.add_argument("--cases", default=",".join(CASES))
+    everything.add_argument("--cards", default="1,2", help="the card counts to time (1, 2 or 1,2)")
     everything.add_argument("--fresh", action="store_true", help="time again what already has a record")
     table = commands.add_parser("table")
     table.add_argument("--tag", default="chapter")

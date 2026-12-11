@@ -694,9 +694,11 @@ def energy_analysis(samples: dict, first_peak) -> dict:
         result["first_peak_time"] = float(first_peak[0])
     for span, chosen in spans.items():
         result[span] = {name: float(np.trapezoid(samples[name][valid][chosen], time[chosen])) for name in names}
-        result[span]["spin_change"] = float(samples["spin_energy"][valid][chosen][-1] - samples["spin_energy"][0])
+        # the changes over the same span as the integrals: from the first sample that has the terms
+        result[span]["spin_change"] = float(samples["spin_energy"][valid][chosen][-1]
+                                            - samples["spin_energy"][valid][0])
         result[span]["kinetic_change"] = float(samples["kinetic_energy"][valid][chosen][-1]
-                                               - samples["kinetic_energy"][0])
+                                               - samples["kinetic_energy"][valid][0])
     for name in ("exchange_interior", "exchange_wall"):
         values = samples[name][valid]
         result[f"{name}_largest"] = float(values[int(np.argmax(np.abs(values)))])
@@ -708,7 +710,9 @@ def energy_analysis(samples: dict, first_peak) -> dict:
 def command_table(arguments) -> int:
     rows = {}
     for directory in sorted(OUT_ROOT.glob("*")):
-        if (directory / "summary.json").exists() and not directory.name.endswith("_smoke"):
+        # the runs of the epsilon trial (label ..._eps<value>) are in epsilon_trial.json, not in the chapter's table
+        if ((directory / "summary.json").exists() and not directory.name.endswith("_smoke")
+                and "_eps" not in directory.name):
             rows[directory.name] = analyse(directory.name)
     for label, row in rows.items():
         if row["kind"] != "newtonian":
