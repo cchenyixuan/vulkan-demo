@@ -32,6 +32,20 @@ everywhere. For other wall micro-rotations w1, w2 the two wall layers of thickne
 
     D ~ (kappa l / (mu + kappa)) R1 R2 (R2 (w1 - alpha) + R1 (w2 - alpha)) / ((R2^2 - R1^2) beta)   -> 0 like l.
 
+Torque parts, dissipation and wall powers (budget below; thesis chapter 6, the mechanism checks). The torque of the
+fluid on the inner cylinder is M(R1) = M_force + M_couple with M_force = 2 pi R1^2 t(R1) (the moment of the force
+stress) and M_couple = 2 pi R1 gamma w'(R1) (the couple stress m = gamma (n . grad) w); only the sum is the same
+through every circle. With the departure r = w - omega / 2 of the micro-rotation from half the vorticity
+omega = v' + v / r, the dissipation per unit length is
+
+    Phi_N = (2 mu + kappa) int D : D dA = (mu + kappa / 2) int (v' - v / r)^2 2 pi r dr
+    Phi_r = 2 kappa int r^2 dA,        Phi_gamma = gamma int w'^2 dA
+
+and the walls feed P_force = sum over the walls of oint t . v_wall dS and P_couple = sum of oint m . w_b dS (n out of
+the fluid): P_force + P_couple = Phi_N + Phi_r + Phi_gamma. For the family w_b = s alpha on both walls (alpha = half
+the vorticity of the Newtonian flow) the solution is the Newtonian one plus (1 - s) times the s = 0 departure, so
+D(s) = (1 - s) D(0), Phi_r + Phi_gamma scales with (1 - s)^2, and P_couple(s) = s (s - 1) (P_force(0) - P_Newtonian).
+
 Numerics. I0 and K0 differ by exp(2 r / l), so the constants are solved and stored in the scaled form
 
     scaled_first_kind_amplitude  = A exp(+R2 / l),    scaled I_n(r) = ive(n, r/l) exp(+(r - R2) / l)
@@ -348,6 +362,68 @@ def torque_per_unit_length_from_constant(solution: MicropolarCouetteSolution) ->
     """M = -2 pi (2 mu + kappa) C2."""
     return (-2.0 * np.pi * (2.0 * solution.shear_viscosity + solution.coupling_viscosity)
             * solution.potential_vortex_constant)
+
+
+def vorticity(solution: MicropolarCouetteSolution, radius) -> np.ndarray:
+    """omega = v' + v / r = (kappa w + C1) / (mu + kappa) (the first integral)."""
+    radius = np.asarray(radius, dtype=np.float64)
+    return ((solution.coupling_viscosity * micro_rotation(solution, radius) + solution.first_integral_constant)
+            / (solution.shear_viscosity + solution.coupling_viscosity))
+
+
+def spin_departure(solution: MicropolarCouetteSolution, radius) -> np.ndarray:
+    """r = w - omega / 2: the micro-rotation's departure from half the vorticity (0 in a Newtonian flow)."""
+    return micro_rotation(solution, radius) - 0.5 * vorticity(solution, radius)
+
+
+def torque_parts(solution: MicropolarCouetteSolution, radius) -> tuple:
+    """(M_force, M_couple) through the circle of radius r: 2 pi r^2 t and 2 pi r gamma w' (their sum is
+    torque_per_unit_length, the same for every r; the two parts are not)."""
+    radius = np.asarray(radius, dtype=np.float64)
+    return (2.0 * np.pi * radius ** 2 * shear_stress(solution, radius),
+            2.0 * np.pi * radius * solution.spin_viscosity * micro_rotation_derivative(solution, radius))
+
+
+def _gap_integral(function, inner_radius: float, outer_radius: float, panels: int, order: int = 12) -> float:
+    """int_R1^R2 f(r) 2 pi r dr by Gauss-Legendre of the given order on equal panels."""
+    nodes, weights = np.polynomial.legendre.leggauss(order)
+    edges = np.linspace(inner_radius, outer_radius, panels + 1)
+    half = 0.5 * (edges[1:] - edges[:-1])
+    radius = (0.5 * (edges[1:] + edges[:-1]))[:, None] + half[:, None] * nodes[None, :]
+    return float((function(radius) * 2.0 * np.pi * radius * weights[None, :] * half[:, None]).sum())
+
+
+def budget(solution: MicropolarCouetteSolution, inner_velocity: float, outer_velocity: float,
+           panels: int = 400) -> dict:
+    """The torque on the inner cylinder with its two parts, the three dissipation integrals and the walls' powers
+    (module docstring), per unit length. inner_velocity, outer_velocity: the walls' speeds v(R1), v(R2)."""
+    inner, outer = solution.inner_radius, solution.outer_radius
+    walls = np.array([inner, outer])
+    force_part, couple_part = torque_parts(solution, walls)
+    wall_spin = micro_rotation(solution, walls)
+    total_viscosity = solution.shear_viscosity + 0.5 * solution.coupling_viscosity
+
+    def strain(radius):
+        return (velocity_derivative(solution, radius) - velocity(solution, radius) / radius) ** 2
+
+    newtonian = total_viscosity * _gap_integral(strain, inner, outer, panels)
+    rotation = 2.0 * solution.coupling_viscosity * _gap_integral(
+        lambda radius: spin_departure(solution, radius) ** 2, inner, outer, panels)
+    gradient = solution.spin_viscosity * _gap_integral(
+        lambda radius: micro_rotation_derivative(solution, radius) ** 2, inner, outer, panels)
+    # the walls on the fluid, n out of the fluid: -e_r at R1, +e_r at R2
+    force_power = (-force_part[0] * inner_velocity / inner + force_part[1] * outer_velocity / outer)
+    couple_power_inner = -couple_part[0] * wall_spin[0]
+    couple_power_outer = couple_part[1] * wall_spin[1]
+    return {"torque": float(force_part[0] + couple_part[0]), "torque_force": float(force_part[0]),
+            "torque_couple": float(couple_part[0]),
+            "torque_outer": float(-(force_part[1] + couple_part[1])), "torque_outer_force": float(-force_part[1]),
+            "torque_outer_couple": float(-couple_part[1]),
+            "dissipation_newtonian": newtonian, "dissipation_rotation": rotation, "dissipation_gradient": gradient,
+            "force_power": float(force_power), "couple_power_inner": float(couple_power_inner),
+            "couple_power_outer": float(couple_power_outer),
+            "power_balance": float(force_power + couple_power_inner + couple_power_outer
+                                   - newtonian - rotation - gradient)}
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -774,6 +850,44 @@ def run_checks() -> bool:
            f"xi {design.viscosity_rotation:.6g}, Theta {design.micro_inertia:.6g}; mu {eringen.shear_viscosity:.6g}, "
            f"kappa {eringen.coupling_viscosity:.6g}, gamma {eringen.spin_viscosity:.6g}, "
            f"l {eringen.characteristic_length:.6g}; max relative round-trip error {worst_conversion:.2e}")
+
+    # (h) the family w_b = s alpha on both walls (alpha = the Newtonian half vorticity): s = 1 is the Newtonian flow,
+    # D(s) = (1 - s) D(0), Phi_r + Phi_gamma ~ (1 - s)^2, P_couple(s) = s (s - 1) (P_force(0) - P_Newtonian), and the
+    # walls' power equals the dissipation; the integrals at 400 against 800 panels
+    worst_family = worst_balance = worst_panels = 0.0
+    for length in (0.05, 0.02, 0.01, 0.005):
+        case = _test_case(length, 0.0)
+        rate, constant = newtonian_couette_constants(case["inner_radius"], case["outer_radius"], 1.0, 0.0)
+        newtonian_power = -newtonian_torque_per_unit_length(
+            case["shear_viscosity"] + 0.5 * case["coupling_viscosity"], case["inner_radius"], case["outer_radius"],
+            1.0, 0.0) / case["inner_radius"]
+        budgets = {}
+        for factor in (0.0, 1.0, 2.0, -0.7):
+            family_case = dict(case, inner_micro_rotation=factor * rate, outer_micro_rotation=factor * rate)
+            solution = solve_micropolar_couette(**family_case)
+            budgets[factor] = (budget(solution, 1.0, 0.0), solution.potential_vortex_constant / constant - 1.0)
+            fine = budget(solution, 1.0, 0.0, panels=800)
+            worst_panels = max(worst_panels, max(
+                abs(budgets[factor][0][key] - fine[key]) / newtonian_power
+                for key in ("dissipation_newtonian", "dissipation_rotation", "dissipation_gradient")))
+            worst_balance = max(worst_balance, abs(budgets[factor][0]["power_balance"]) / newtonian_power)
+        base, base_change = budgets[0.0]
+        excess = base["force_power"] - newtonian_power
+        micro = base["dissipation_rotation"] + base["dissipation_gradient"]
+        for factor, (terms, change) in budgets.items():
+            worst_family = max(
+                worst_family, abs(change - (1.0 - factor) * base_change) / abs(base_change),
+                abs(terms["dissipation_rotation"] + terms["dissipation_gradient"] - (1.0 - factor) ** 2 * micro)
+                / micro,
+                abs(terms["couple_power_inner"] + terms["couple_power_outer"] - factor * (factor - 1.0) * excess)
+                / excess)
+        one = budgets[1.0][0]
+        worst_family = max(worst_family, abs(one["torque_couple"]) / abs(one["torque"]),
+                           abs(one["force_power"] / newtonian_power - 1.0))
+    report("h the family w_b = s alpha (s = 0, 1, 2, -0.7; l = 0.05 .. 0.005)",
+           worst_family < 1e-9 and worst_balance < 1e-9 and worst_panels < 1e-11,
+           f"relations D(s), Phi_r + Phi_gamma, P_couple(s), s = 1 Newtonian to {worst_family:.2e}; walls' power - "
+           f"dissipation {worst_balance:.2e} of the Newtonian power; integrals 400 vs 800 panels {worst_panels:.2e}")
 
     # the numbers of the test case (information, no criterion)
     for length, inner_micro_rotation in ((0.05, 2.5), (0.025, 2.5), (0.01, 2.5), (0.005, 2.5), (0.01, 0.0)):
