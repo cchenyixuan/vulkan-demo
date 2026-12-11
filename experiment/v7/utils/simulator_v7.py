@@ -1999,6 +1999,11 @@ class SphSimulatorV7:
             _BufferSpec("angular_acceleration",         0, 19, 16 * pool_capacity, BSU | TRANSFER),
             _BufferSpec("micropolar_readout",           0, 20,
                         32 * readout_bodies * pool_capacity if readout_bodies > 0 else 16, BSU | TRANSFER),
+            # physics.micropolar.diagnostics: (curl v, 0), (lap w, 0) per pool slot, written by force; transient;
+            # a 16-byte stub when off
+            _BufferSpec("micropolar_diagnostics",       0, 21,
+                        32 * pool_capacity if getattr(case.physics, "micropolar_diagnostics", False) else 16,
+                        BSU | TRANSFER),
         ] if self._micropolar else []
 
         return [
@@ -3041,12 +3046,37 @@ class SphSimulatorV7:
             if len(values) != 12:
                 raise ValueError("V7_MICROPOLAR_TEST_WALL_FIELD: twelve numbers (offset, gradient rows)")
             entries += [(174, 'I', 1)] + [(175 + index, 'f', value) for index, value in enumerate(values)]
-        # 187: the bodies of the body table when a micro-rotation is given as numbers (their rows follow the table).
-        # Absent otherwise: the blob of a case without one is the one it was.
+        # 187: the bodies of the body table when a micro-rotation is given as numbers (their rows follow the table);
+        # 188: the diagnostics. Both absent otherwise: the blob of a case without them is the one it was.
         given = self._micropolar_given_rotations()
         if given is not None:
             entries.append((187, 'I', int(given.shape[0])))
+        if getattr(physics, "micropolar_diagnostics", False):
+            entries.append((188, 'I', 1))
         return entries
+
+    def readback_micropolar_diagnostics(self) -> dict:
+        """physics.micropolar.diagnostics: the alive own rows of this slab, float64: positions, velocities,
+        angular_velocity (w), curl_velocity and laplacian_angular_velocity (the last force pass's sums, the
+        operators the step itself uses)."""
+        if not (self._micropolar and getattr(self.case.physics, "micropolar_diagnostics", False)):
+            raise RuntimeError("the diagnostics are off (physics.micropolar.diagnostics)")
+        raw = self.readback_buffers_batch(["micropolar_diagnostics", "position_voxel_id", "velocity_mass",
+                                           "angular_velocity"])
+        capacity = self.case.capacities.total_pool_capacity()
+        first = self.own_first_pid()
+        rows = slice(first, first + self.case.capacities.own_pool_size)
+        position = np.frombuffer(raw["position_voxel_id"], dtype=np.float32)[:capacity * 4].reshape(capacity, 4)[rows]
+        velocity = np.frombuffer(raw["velocity_mass"], dtype=np.float32)[:capacity * 4].reshape(capacity, 4)[rows]
+        spin = np.frombuffer(raw["angular_velocity"], dtype=np.float32)[:capacity * 4].reshape(capacity, 4)[rows]
+        sums = np.frombuffer(raw["micropolar_diagnostics"], dtype=np.float32)[:capacity * 8]
+        sums = sums.reshape(capacity, 2, 4)[rows]
+        alive = (velocity[:, 3] > 0.0) & (position[:, 3] > 0.5)
+        return {"positions": position[alive, :3].astype(np.float64),
+                "velocities": velocity[alive, :3].astype(np.float64),
+                "angular_velocity": spin[alive, :3].astype(np.float64),
+                "curl_velocity": sums[alive, 0, :3].astype(np.float64),
+                "laplacian_angular_velocity": sums[alive, 1, :3].astype(np.float64)}
 
     def readback_micropolar_readout(self, parts: bool = False):
         """The read-out of this slab (physics.micropolar.readout_bodies > 0): (bodies, 2, 3) float64, [b, 0] the

@@ -40,7 +40,7 @@
 // Time integration: w is stored at half steps like v. predict kicks w^(n+1/2) = w^(n-1/2) + dt alpha^n; force
 // evaluates alpha from v^(n+1/2), w^(n+1/2), rho^(n+1); bootstrap_half_kick sets w^(-1/2) = w^0 - dt/2 alpha^0.
 //
-// Spec constant ids: 21 MICROPOLAR_THETA (common.glsl), 171-187 here. Set 0 bindings 18, 19, 20.
+// Spec constant ids: 21 MICROPOLAR_THETA (common.glsl), 171-188 here. Set 0 bindings 18, 19, 20, 21.
 // ============================================================================
 
 #ifndef SPH_MICROPOLAR_GLSL_INCLUDED
@@ -76,6 +76,10 @@ layout(constant_id = 186) const float MICROPOLAR_TEST_GRADIENT_ZZ = 0.0;
 // A wall micro-rotation given as numbers (a body's key micro_rotation: <numbers>): the number of bodies B of the body
 // table, whose buffer then holds B more rows after its 5 B rows (see "w_b" above). 0 = no body has one.
 layout(constant_id = 187) const uint MICROPOLAR_GIVEN_ROTATION_BODIES = 0u;
+// The diagnostics of physics.micropolar.diagnostics (off by default): force writes the two sums the energy terms
+// need, curl v and lap w of every particle it writes acceleration for, into micropolar_diagnostics. Nothing the
+// step reads changes.
+layout(constant_id = 188) const uint MICROPOLAR_DIAGNOSTICS = 0u;
 
 layout(std430, set = 0, binding = 18) buffer AngularVelocityBuffer {
     // (w_x, w_y, w_z, reserved); 2-D: only w_z. w^(n+1/2) between steps (predict's kick). Permuted by defrag,
@@ -98,6 +102,13 @@ layout(std430, set = 0, binding = 20) buffer MicropolarReadoutBuffer {
     // Written by force for every particle it writes acceleration for (zeros away from the walls), summed on the
     // host. Transient: not permuted, not transported, not in the restart state.
     vec4 micropolar_readout[];
+};
+
+layout(std430, set = 0, binding = 21) buffer MicropolarDiagnosticsBuffer {
+    // Diagnostics (MICROPOLAR_DIAGNOSTICS != 0; a 16-byte stub otherwise): per own particle slot p two vec4,
+    // [2 p] = (curl v, 0) and [2 p + 1] = (lap w, 0), the sums of the last force pass. Summed on the host with the
+    // particles' v and w into the energy terms. Transient: not permuted, not transported, not in the restart state.
+    vec4 micropolar_diagnostics[];
 };
 
 #ifdef WALL_CROSSING

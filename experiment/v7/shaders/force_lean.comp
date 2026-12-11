@@ -913,6 +913,11 @@ void process_particle(uint self_particle_id) {
     acceleration[self_particle_id] = vec4(total_acceleration, 0.0);
 #ifdef MICROPOLAR
     angular_acceleration[self_particle_id] = vec4(total_angular_acceleration, 0.0);
+    if (MICROPOLAR_DIAGNOSTICS != 0u) {
+        // physics.micropolar.diagnostics: the two sums of this pass the energy terms take (micropolar.glsl)
+        micropolar_diagnostics[2u * self_particle_id]      = vec4(curl_velocity, 0.0);
+        micropolar_diagnostics[2u * self_particle_id + 1u] = vec4(laplacian_angular_velocity, 0.0);
+    }
     if (MICROPOLAR_READOUT_BODIES > 0u) {
         // the read-out: F_b = -m a_b, T_b = -((r_i - r_b) x m a_b + m Theta alpha_b), r_b = the body's reference point
         for (uint body_index = 0u; body_index < MICROPOLAR_READOUT_BODIES; body_index++) {

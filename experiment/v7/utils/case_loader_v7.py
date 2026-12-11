@@ -658,7 +658,8 @@ def load_case_v7(case_yaml_path: str | pathlib.Path) -> CaseV7:
     # micro_inertia, initial, readout_bodies}. The coefficients nu_t / xi are material keys, the wall micro-rotation a
     # key of the geometry's bodies (micro_rotation).
     micropolar_block = phys.get("micropolar") or {}
-    unknown_micropolar_keys = set(micropolar_block) - {"enabled", "micro_inertia", "initial", "readout_bodies"}
+    unknown_micropolar_keys = set(micropolar_block) - {"enabled", "micro_inertia", "initial", "readout_bodies",
+                                                       "diagnostics"}
     if unknown_micropolar_keys:
         raise ValueError(f"physics.micropolar: unknown keys {sorted(unknown_micropolar_keys)}")
     micropolar_enabled = bool(micropolar_block.get("enabled", False))
@@ -695,6 +696,9 @@ def load_case_v7(case_yaml_path: str | pathlib.Path) -> CaseV7:
         micro_inertia=micro_inertia,
         micropolar_initial=micropolar_initial if micropolar_enabled else "zero",
         micropolar_readout_bodies=micropolar_readout_bodies,
+        # physics.micropolar.diagnostics (default false): force also writes every particle's curl v and lap w
+        # (micropolar.glsl, MICROPOLAR_DIAGNOSTICS); the run itself does not change
+        micropolar_diagnostics=bool(micropolar_block.get("diagnostics", False)) and micropolar_enabled,
     )
 
     # --- Numerics ---------------------------------------------------------
