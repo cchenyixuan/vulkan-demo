@@ -24,7 +24,7 @@ from experiment.wall_crossing import micropolar_couette as couette
 STEM = "fig_01_couette_profiles"
 EXPORT = style.HERE / "data" / f"{STEM}.json"
 CONTROL = "n200_newtonian"
-SWEEP = [("n100_l25", 2), ("n200_l20", 5), ("n200_l10", 10)]          # run, m
+SWEEP = [("n200_l50", 2), ("n200_l20", 5), ("n200_l10", 10)]          # run, m
 WALL_PAIR = [("n100_l10", "zero"), ("n100_l10_follow", "follow")]
 RUNS = [CONTROL] + [run for run, _ in SWEEP] + [run for run, _ in WALL_PAIR]
 GAP = couette.OUTER - couette.INNER

@@ -1,0 +1,110 @@
+[
+ {
+  "run": "n100_l50",
+  "coupling_ratio": 3.0,
+  "half_gap_over_length": 1,
+  "resolution": 100,
+  "length_over_spacing": 50,
+  "change": 0.3371483436309277,
+  "change_exact": 0.3220955990359027
+ },
+ {
+  "run": "n200_l50",
+  "coupling_ratio": 3.0,
+  "half_gap_over_length": 2,
+  "resolution": 200,
+  "length_over_spacing": 50,
+  "change": 0.1843540523062921,
+  "change_exact": 0.17743877381426643
+ },
+ {
+  "run": "n200_l20",
+  "coupling_ratio": 3.0,
+  "half_gap_over_length": 5,
+  "resolution": 200,
+  "length_over_spacing": 20,
+  "change": 0.06728986918903779,
+  "change_exact": 0.0650160015546839
+ },
+ {
+  "run": "n200_l10",
+  "coupling_ratio": 3.0,
+  "half_gap_over_length": 10,
+  "resolution": 200,
+  "length_over_spacing": 10,
+  "change": 0.03246590318888054,
+  "change_exact": 0.031207264141775104
+ },
+ {
+  "run": "n100_l50_k1",
+  "coupling_ratio": 1.0,
+  "half_gap_over_length": 1,
+  "resolution": 100,
+  "length_over_spacing": 50,
+  "change": 0.19931588141894818,
+  "change_exact": 0.18948572400918362
+ },
+ {
+  "run": "n100_l25_k1",
+  "coupling_ratio": 1.0,
+  "half_gap_over_length": 2,
+  "resolution": 100,
+  "length_over_spacing": 25,
+  "change": 0.11456494602786305,
+  "change_exact": 0.11019056940920469
+ },
+ {
+  "run": "n100_l10_k1",
+  "coupling_ratio": 1.0,
+  "half_gap_over_length": 5,
+  "resolution": 100,
+  "length_over_spacing": 10,
+  "change": 0.04374391588296045,
+  "change_exact": 0.042203552556620894
+ },
+ {
+  "run": "n100_l05_k1",
+  "coupling_ratio": 1.0,
+  "half_gap_over_length": 10,
+  "resolution": 100,
+  "length_over_spacing": 5,
+  "change": 0.021706755565083835,
+  "change_exact": 0.020538118273635497
+ },
+ {
+  "run": "n100_l50_k05",
+  "coupling_ratio": 0.5,
+  "half_gap_over_length": 1,
+  "resolution": 100,
+  "length_over_spacing": 50,
+  "change": 0.12379975207267657,
+  "change_exact": 0.11714260680295241
+ },
+ {
+  "run": "n100_l25_k05",
+  "coupling_ratio": 0.5,
+  "half_gap_over_length": 2,
+  "resolution": 100,
+  "length_over_spacing": 25,
+  "change": 0.07328031287913328,
+  "change_exact": 0.07025260903097474
+ },
+ {
+  "run": "n100_l10_k05",
+  "coupling_ratio": 0.5,
+  "half_gap_over_length": 5,
+  "resolution": 100,
+  "length_over_spacing": 10,
+  "change": 0.028548449278341215,
+  "change_exact": 0.027650679938264755
+ },
+ {
+  "run": "n100_l05_k05",
+  "coupling_ratio": 0.5,
+  "half_gap_over_length": 10,
+  "resolution": 100,
+  "length_over_spacing": 5,
+  "change": 0.0142804132467238,
+  "change_exact": 0.013576046122590002
+ }
+]

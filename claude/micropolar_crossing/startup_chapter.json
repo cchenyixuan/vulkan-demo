@@ -1,0 +1,32 @@
+[
+ {
+  "name": "j001",
+  "micro_inertia_factor": 1.0,
+  "samples": 51,
+  "time": 0.7649999999999998,
+  "velocity_rms_over_wall_speed": 0.004470431161427505,
+  "spin_rms_over_omega": 0.025741785483088996,
+  "spin_largest_over_omega": 4.759749721261966,
+  "spin_last_rms_over_omega": 0.008148349383229161
+ },
+ {
+  "name": "j010",
+  "micro_inertia_factor": 10.0,
+  "samples": 51,
+  "time": 0.7649999999999998,
+  "velocity_rms_over_wall_speed": 0.004160591289929826,
+  "spin_rms_over_omega": 0.02115050028851418,
+  "spin_largest_over_omega": 2.9005640773475045,
+  "spin_last_rms_over_omega": 0.010386262183943812
+ },
+ {
+  "name": "j100",
+  "micro_inertia_factor": 100.0,
+  "samples": 51,
+  "time": 0.7649999999999998,
+  "velocity_rms_over_wall_speed": 0.003388828446322303,
+  "spin_rms_over_omega": 0.007151784725174512,
+  "spin_largest_over_omega": 1.3347802996097644,
+  "spin_last_rms_over_omega": 0.007903486532799483
+ }
+]

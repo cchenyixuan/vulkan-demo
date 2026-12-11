@@ -1,0 +1,385 @@
+{
+ "benchmark": {
+  "enstrophy_peaks": {
+   "SM": [
+    [
+     0.3711,
+     933.6
+    ],
+    [
+     0.6479,
+     305.2
+    ]
+   ],
+   "FD": [
+    [
+     0.371,
+     932.8
+    ],
+    [
+     0.647,
+     305.2
+    ]
+   ]
+  },
+  "palinstrophy_peaks": {
+   "SM": [
+    [
+     0.3624,
+     13860000.0
+    ],
+    [
+     0.6521,
+     677700.0
+    ]
+   ],
+   "FD": [
+    [
+     0.363,
+     12960000.0
+    ],
+    [
+     0.653,
+     656100.0
+    ]
+   ]
+  },
+  "global": {
+   "SM": {
+    "0.25": [
+     1.5022,
+     472.6,
+     399000.0
+    ],
+    "0.5": [
+     1.013,
+     380.6,
+     553000.0
+    ],
+    "0.75": [
+     0.7673,
+     255.2,
+     487000.0
+    ]
+   },
+   "FD": {
+    "0.25": [
+     1.502,
+     472.7,
+     391000.0
+    ],
+    "0.5": [
+     1.013,
+     380.4,
+     549000.0
+    ],
+    "0.75": [
+     0.767,
+     255.0,
+     473000.0
+    ]
+   }
+  },
+  "initial": {
+   "energy": 2.0,
+   "enstrophy": 800.0,
+   "palinstrophy": 442000.0
+  },
+  "primary": {
+   "SM": [
+    [
+     0.6,
+     0.818,
+     0.165,
+     158.9
+    ],
+    [
+     1.0,
+     0.805,
+     0.254,
+     102.6
+    ]
+   ],
+   "FD": [
+    [
+     0.625,
+     0.832,
+     0.166,
+     154.2
+    ],
+    [
+     1.0,
+     0.805,
+     0.254,
+     102.6
+    ]
+   ]
+  }
+ },
+ "runs": {
+  "control_n250": {
+   "name": "control_n250",
+   "kind": "newtonian",
+   "resolution": 250,
+   "length": null,
+   "particles": 250000,
+   "steps_per_second": 1427.6812754155235,
+   "devices": [
+    0
+   ],
+   "initial": {
+    "energy": 1.9999999896496288,
+    "enstrophy": 796.6272491110424,
+    "palinstrophy": 438203.07730160345,
+    "largest_speed": 11.010224052800142
+   },
+   "enstrophy_peaks": [
+    [
+     0.37889572493070767,
+     874.5651804097907
+    ],
+    [
+     0.6471320585508443,
+     303.2828269993921
+    ]
+   ],
+   "global": {
+    "0.25": {
+     "energy": 1.4987087979425031,
+     "enstrophy": 468.8093091580882,
+     "palinstrophy": 446594.92545450415
+    },
+    "0.5": {
+     "energy": 1.0184810950552692,
+     "enstrophy": 388.87035369638187,
+     "palinstrophy": 635132.7792947425
+    },
+    "0.75": {
+     "energy": 0.773775863594408,
+     "enstrophy": 253.14659410295442,
+     "palinstrophy": 451647.39372956206
+    },
+    "1.0": {
+     "energy": 0.6227236430215265,
+     "enstrophy": 153.89526005850388,
+     "palinstrophy": 134717.76723712083
+    }
+   },
+   "primary": {
+    "0.6": {
+     "vorticity": 167.29033848473586,
+     "x": 0.8179849371035094,
+     "y": 0.15973055452309004
+    },
+    "0.625": {
+     "vorticity": 158.79687650043786,
+     "x": 0.8371800701917191,
+     "y": 0.17097175714865914
+    },
+    "1.0": {
+     "vorticity": 103.59327524727107,
+     "x": 0.8095137281409278,
+     "y": 0.25915815725391
+    }
+   },
+   "wall_vorticity_largest": 1237.489501953125,
+   "wall_vorticity_largest_time": 0.37000000000000005,
+   "energy_end": 0.6227236430215265,
+   "end_time": 1.0,
+   "against_benchmark": {
+    "SM": {
+     "enstrophy_peak_1": {
+      "time_difference": 0.0077957249307076815,
+      "value_deviation": -0.0632335256964538
+     },
+     "enstrophy_peak_2": {
+      "time_difference": -0.0007679414491557068,
+      "value_deviation": -0.006281693973158142
+     },
+     "t0.25": {
+      "energy_deviation": -0.0023240594178517426,
+      "enstrophy_deviation": -0.008020928569428376
+     },
+     "t0.5": {
+      "energy_deviation": 0.005410755237185816,
+      "enstrophy_deviation": 0.021729778498113195
+     },
+     "t0.75": {
+      "energy_deviation": 0.008439806587264398,
+      "enstrophy_deviation": -0.008046261352059436
+     },
+     "primary_t0.6": {
+      "vorticity_deviation": 0.052802633635845586,
+      "distance": 0.005269467005777491
+     },
+     "primary_t1.0": {
+      "vorticity_deviation": 0.00968104529503977,
+      "distance": 0.006854219721183993
+     }
+    },
+    "FD": {
+     "enstrophy_peak_1": {
+      "time_difference": 0.00789572493070767,
+      "value_deviation": -0.06243012391746272
+     },
+     "enstrophy_peak_2": {
+      "time_difference": 0.00013205855084430507,
+      "value_deviation": -0.006281693973158142
+     },
+     "t0.25": {
+      "energy_deviation": -0.002191213087547883,
+      "enstrophy_deviation": -0.008230782403028991
+     },
+     "t0.5": {
+      "energy_deviation": 0.005410755237185816,
+      "enstrophy_deviation": 0.022266965553054296
+     },
+     "t0.75": {
+      "energy_deviation": 0.008834241974456258,
+      "enstrophy_deviation": -0.007268258419786622
+     },
+     "primary_t0.625": {
+      "vorticity_deviation": 0.029811131650051115,
+      "distance": 0.007179937070502829
+     },
+     "primary_t1.0": {
+      "vorticity_deviation": 0.00968104529503977,
+      "distance": 0.006854219721183993
+     }
+    }
+   }
+  },
+  "control_n250_delta": {
+   "name": "control_n250_delta",
+   "kind": "newtonian",
+   "resolution": 250,
+   "length": null,
+   "particles": 250000,
+   "steps_per_second": 496.8281164032352,
+   "devices": [
+    1
+   ],
+   "initial": {
+    "energy": 1.9999999896496288,
+    "enstrophy": 796.6272491110424,
+    "palinstrophy": 438203.07730160345,
+    "largest_speed": 11.010224052800142
+   },
+   "enstrophy_peaks": [
+    [
+     0.37844566149091713,
+     876.0265320821852
+    ],
+    [
+     0.6450178779224857,
+     303.7936814891721
+    ]
+   ],
+   "global": {
+    "0.25": {
+     "energy": 1.4988619514808132,
+     "enstrophy": 468.50980448701205,
+     "palinstrophy": 449213.4346154572
+    },
+    "0.5": {
+     "energy": 1.018568151833829,
+     "enstrophy": 388.4165989697637,
+     "palinstrophy": 639844.4749493252
+    },
+    "0.75": {
+     "energy": 0.7736950388039535,
+     "enstrophy": 253.35303097183953,
+     "palinstrophy": 450499.1495670906
+    },
+    "1.0": {
+     "energy": 0.6227931636983602,
+     "enstrophy": 153.72204286161204,
+     "palinstrophy": 129460.72159062384
+    }
+   },
+   "primary": {
+    "0.6": {
+     "vorticity": 166.2966627037017,
+     "x": 0.8209834211056852,
+     "y": 0.17378693550888374
+    },
+    "0.625": {
+     "vorticity": 162.5855821054189,
+     "x": 0.8291494938406601,
+     "y": 0.1700663180031905
+    },
+    "1.0": {
+     "vorticity": 103.34595062677076,
+     "x": 0.8059861102946138,
+     "y": 0.2619216346312061
+    }
+   },
+   "wall_vorticity_largest": 1249.7462158203125,
+   "wall_vorticity_largest_time": 0.38,
+   "energy_end": 0.6227931636983602,
+   "end_time": 1.0,
+   "against_benchmark": {
+    "SM": {
+     "enstrophy_peak_1": {
+      "time_difference": 0.007345661490917144,
+      "value_deviation": -0.06166823898651974
+     },
+     "enstrophy_peak_2": {
+      "time_difference": -0.0028821220775143708,
+      "value_deviation": -0.0046078588166050816
+     },
+     "t0.25": {
+      "energy_deviation": -0.002222106589792827,
+      "enstrophy_deviation": -0.008654666764680408
+     },
+     "t0.5": {
+      "energy_deviation": 0.005496694801410795,
+      "enstrophy_deviation": 0.020537569547461
+     },
+     "t0.75": {
+      "energy_deviation": 0.008334469964751179,
+      "enstrophy_deviation": -0.007237339452039415
+     },
+     "primary_t0.6": {
+      "vorticity_deviation": 0.04654916742417692,
+      "distance": 0.009279603285223472
+     },
+     "primary_t1.0": {
+      "vorticity_deviation": 0.007270473945134137,
+      "distance": 0.00798277575430169
+     }
+    },
+    "FD": {
+     "enstrophy_peak_1": {
+      "time_difference": 0.007445661490917133,
+      "value_deviation": -0.060863494766096427
+     },
+     "enstrophy_peak_2": {
+      "time_difference": -0.001982122077514359,
+      "value_deviation": -0.0046078588166050816
+     },
+     "t0.25": {
+      "energy_deviation": -0.002089246683879331,
+      "enstrophy_deviation": -0.008864386530543555
+     },
+     "t0.5": {
+      "energy_deviation": 0.005496694801410795,
+      "enstrophy_deviation": 0.021074129783816398
+     },
+     "t0.75": {
+      "energy_deviation": 0.008728864151178017,
+      "enstrophy_deviation": -0.00645870207121757
+     },
+     "primary_t0.625": {
+      "vorticity_deviation": 0.05438120690933146,
+      "distance": 0.004965916578790447
+     },
+     "primary_t1.0": {
+      "vorticity_deviation": 0.007270473945134137,
+      "distance": 0.00798277575430169
+     }
+    }
+   }
+  }
+ }
+}
