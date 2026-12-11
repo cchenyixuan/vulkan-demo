@@ -3,8 +3,12 @@ Figure 09 - where a micropolar fluid differs from a Newtonian one: the relative 
 concentric cylinders (R1 = 4 g, R2 = 5 g, w_b = 0) over the coupling number N = sqrt(kappa / (2 mu + kappa)) and
 m = g / (2 l), from the closed form, with the runs on it.
 
-  (a) the map of D (closed form) with the runs as discs coloured by their own D on the same scale
-  (b) D against m for kappa / mu = 0.5, 1, 3: closed form (lines) and runs (markers)
+D = T / T_N - 1: the torque on the turning cylinder over that of the Newtonian fluid of viscosity mu + kappa / 2,
+minus one.
+
+  (a) the map of D from the closed form (colours, white lines of equal D); the symbols mark the parameters of the
+      twelve runs, one symbol per kappa / mu, the same as in (b)
+  (b) D against m along the three columns of (a): closed form (lines) and what the runs give (symbols)
 
 Runs: experiment/wall_crossing/micropolar_couette.py (logs/micropolar/couette/<run>/summary.json); D of a run =
 its torque from the profile fit over that of the Newtonian control of the same resolution, minus one. The numbers
@@ -104,10 +108,20 @@ def main() -> None:
               for level in labelled]
     map_axis.clabel(lines, levels=labelled, fmt=lambda value: f"{value:g} %", fontsize=style.FONT_SIZE - 2.0,
                     inline_spacing=2, manual=places)
+    # where the twelve runs sit in the map: the symbols of (b), one per kappa / mu
+    symbol_of = {3.0: 0, 1.0: 1, 0.5: 2}
     for row in rows:
-        map_axis.plot(coupling_number(row["coupling_ratio"]), row["half_gap_over_length"], marker="o",
-                      markersize=6.0, markerfacecolor=plt.get_cmap(style.FIELD_MAGNITUDE)(norm(100.0 * row["change"])),
-                      markeredgecolor="white", markeredgewidth=0.9, linestyle="none")
+        map_axis.plot(coupling_number(row["coupling_ratio"]), row["half_gap_over_length"],
+                      **{**style.run_markers(symbol_of[row["coupling_ratio"]]), "markersize": 5.4,
+                         "markeredgecolor": "white", "markeredgewidth": 0.8})
+    key = map_axis.legend(
+        [plt.Line2D([], [], color="white", linewidth=0.9),
+         plt.Line2D([], [], linestyle="none", marker="o", markersize=5.0, markerfacecolor=style.MUTED,
+                    markeredgecolor="white", markeredgewidth=0.8)],
+        ["closed form: lines of equal " + style.math("D"), "the runs (symbols as in (b))"], loc="upper left",
+        fontsize=style.FONT_SIZE - 2.5, frameon=True, framealpha=0.6, facecolor="#101018", edgecolor="none",
+        fancybox=False, borderaxespad=0.3, handletextpad=0.4, labelcolor="white", handlelength=1.6)
+    key.set_zorder(5)
     map_axis.set_yscale("log")
     plain_ticks(map_axis.yaxis, [1, 2, 5, 10, 20])
     map_axis.set_xlim(numbers[0], numbers[-1])
@@ -122,17 +136,23 @@ def main() -> None:
     bar = figure.colorbar(image, ax=map_axis, pad=0.03, fraction=0.05, ticks=[0.5, 1, 2, 5, 10, 20, 50])
     bar.ax.set_yticklabels(["0.5", "1", "2", "5", "10", "20", "50"])
     bar.ax.minorticks_off()
-    bar.set_label(style.math(r"10^{2}\,D"), labelpad=1.0)
+    bar.set_label(style.math("D") + " (%)", labelpad=1.0)
 
     dense = np.geomspace(0.7, 30.0, 120)
     exact_styles = [style.EXACT, {**style.EXACT, **style.RULE}, {**style.EXACT, **style.FIRST_ORDER}]
+    handles, names = [], []
     for index, ratio in enumerate((3.0, 1.0, 0.5)):
         line_axis.plot(dense, [100.0 * exact_change(ratio, value) for value in dense], **exact_styles[index])
         mine = sorted((row for row in rows if row["coupling_ratio"] == ratio),
                       key=lambda row: row["half_gap_over_length"])
+        markers = {**style.run_markers(index), "markersize": 4.6}
         line_axis.plot([row["half_gap_over_length"] for row in mine], [100.0 * row["change"] for row in mine],
-                       label=style.math(rf"\kappa\,/\,\mu = {ratio:g}"), **{**style.run_markers(index),
-                                                                           "markersize": 4.6})
+                       **markers)
+        # one legend entry per kappa / mu: its line (closed form) with its symbol (runs) on it
+        handles.append(plt.Line2D([], [], **{**markers, **exact_styles[index]}, markevery=None))
+        handles[-1].set_markerfacecolor(markers["markerfacecolor"])
+        handles[-1].set_markeredgecolor(markers["markeredgecolor"])
+        names.append(style.math(rf"\kappa\,/\,\mu = {ratio:g}"))
     line_axis.set_xscale("log")
     line_axis.set_yscale("log")
     line_axis.set_xlim(0.7, 30.0)
@@ -140,11 +160,10 @@ def main() -> None:
     plain_ticks(line_axis.xaxis, [1, 2, 5, 10, 20])
     plain_ticks(line_axis.yaxis, [0.5, 1, 2, 5, 10, 20, 50])
     line_axis.set_xlabel(style.math(style.GAP_OVER_TWO_LENGTHS))
-    line_axis.set_ylabel(style.math(r"10^{2}\,D"))
-    handles, names = line_axis.get_legend_handles_labels()
-    exact_handle = plt.Line2D([], [], **style.EXACT)
-    line_axis.legend([exact_handle] + handles, ["closed form"] + names, loc="upper right", handletextpad=0.5,
-                     borderaxespad=0.6)
+    line_axis.set_ylabel("torque increase " + style.math("D") + " (%)")
+    line_axis.legend(handles, names, loc="lower left", handletextpad=0.5, borderaxespad=0.6, handlelength=3.0)
+    line_axis.text(0.96, 0.95, "lines: closed form\nsymbols: the runs", transform=line_axis.transAxes, ha="right",
+                   va="top", fontsize=style.FONT_SIZE - 1.0, linespacing=1.3)
     style.panel_letter(map_axis, "a", x=-0.2, y=1.16)
     style.panel_letter(line_axis, "b", x=-0.2, y=1.16)
     figure.subplots_adjust(left=0.085, right=0.985, bottom=0.15, top=0.8, wspace=0.5)
