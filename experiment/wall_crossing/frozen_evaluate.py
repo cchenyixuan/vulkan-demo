@@ -48,6 +48,11 @@ def main() -> int:
                              "else zero; the output gains angular_velocity, angular_acceleration (and readout)")
     parser.add_argument("--micropolar-length", type=float, default=5.0)
     parser.add_argument("--micropolar-readout", type=int, default=0)
+    parser.add_argument("--epsilon-squared-factor", type=float, default=None,
+                        help="replace the case's numerics.epsilon_squared_factor (eps_h_squared = this x h^2)")
+    parser.add_argument("--micropolar-diagnostics", action="store_true",
+                        help="a micropolar case: physics.micropolar.diagnostics on; the output gains curl_velocity "
+                             "and laplacian_angular_velocity")
     arguments = parser.parse_args()
     repo = pathlib.Path(arguments.repo).resolve()
     sys.path.insert(0, str(repo))
@@ -91,10 +96,21 @@ def main() -> int:
         from experiment.wall_crossing.micropolar_units import with_micropolar
         case = with_micropolar(case, arguments.micropolar_coupling, arguments.micropolar_length,
                                arguments.micropolar_readout)
+    if arguments.epsilon_squared_factor is not None:
+        import dataclasses
+        support = float(case.physics.smoothing_length)
+        case = dataclasses.replace(case, numerics=dataclasses.replace(
+            case.numerics, eps_h_squared=arguments.epsilon_squared_factor * support * support))
+    # a case that is micropolar itself (physics.micropolar.enabled) is evaluated as it is, with the state's w and
+    # dw/dt (claude/micropolar_mechanism_report.md); --micropolar-coupling turns a Newtonian case into one
+    micropolar = arguments.micropolar_coupling is not None or bool(getattr(case.physics, "micropolar_enabled", False))
+    if arguments.micropolar_diagnostics:
+        import dataclasses
+        case = dataclasses.replace(case, physics=dataclasses.replace(case.physics, micropolar_diagnostics=True))
     with np.load(arguments.state) as archive:
         state = {name: archive[name] for name in archive.files if not name.startswith("_")}
         stored_offset = float(archive["_stored_density_offset"])
-    if arguments.micropolar_coupling is not None:
+    if micropolar:
         for name in ("angular_velocity", "angular_acceleration"):
             state.setdefault(name, np.zeros((state["position_voxel_id"].shape[0], 4), dtype=np.float32))
     else:
@@ -167,13 +183,18 @@ def main() -> int:
         inverse = simulator.readback_buffers_batch(["wall_crossing_fluid_inverse"])["wall_crossing_fluid_inverse"]
         values = np.frombuffer(inverse, dtype=np.float32)[:capacity * 8].reshape(capacity, 8)
         extra["fluid_inverse"] = np.array(values[first:first + count])
-    if arguments.micropolar_coupling is not None:
+    if micropolar:
         angular = simulator.readback_buffers_batch(["angular_velocity", "angular_acceleration"])
         for name in ("angular_velocity", "angular_acceleration"):
             values = np.frombuffer(angular[name], dtype=np.float32)[:capacity * 4].reshape(capacity, 4)
             extra[name] = np.array(values[first:first + count, :3])
-        if arguments.micropolar_readout > 0:
+        if int(getattr(case.physics, "micropolar_readout_bodies", 0)) > 0:
             extra["readout"] = simulator.readback_micropolar_readout()
+        if arguments.micropolar_diagnostics:
+            sums = simulator.readback_buffers_batch(["micropolar_diagnostics"])["micropolar_diagnostics"]
+            sums = np.frombuffer(sums, dtype=np.float32)[:capacity * 8].reshape(capacity, 2, 4)
+            extra["curl_velocity"] = np.array(sums[first:first + count, 0, :3])
+            extra["laplacian_angular_velocity"] = np.array(sums[first:first + count, 1, :3])
     np.savez(arguments.out, state_rows=rows, positions=field("position_voxel_id", 4)[:, :3],
              density_rate=(scratch[:, 0].astype(np.float64) - stored[:, 0].astype(np.float64)) / timestep,
              acceleration=field("acceleration", 4)[:, :3], shift=field("shift", 4)[:, :3],

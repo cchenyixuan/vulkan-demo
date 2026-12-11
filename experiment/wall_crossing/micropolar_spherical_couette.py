@@ -38,8 +38,10 @@ if str(REPOSITORY_ROOT) not in sys.path:
 from experiment.validation import micropolar_couette_reference as couette_reference          # noqa: E402
 from experiment.validation import micropolar_spherical_couette_reference as reference       # noqa: E402
 
+from experiment.wall_crossing import micropolar_chapter as chapter                            # noqa: E402
+
 CASES = REPOSITORY_ROOT / "cases" / "micropolar_crossing"
-OUT_ROOT = REPOSITORY_ROOT / "logs" / "micropolar" / "spherical"
+OUT_ROOT = chapter.LOGS / "spherical"
 TABLES = REPOSITORY_ROOT / "claude" / "micropolar_crossing"
 INNER, OUTER = 0.5, 1.0
 GAP = OUTER - INNER
@@ -76,7 +78,8 @@ def parameters(name: str) -> dict:
          "half_gap_over_length": half_gap_over_length, "length": None if half_gap_over_length is None else length,
          "micro_rotation": micro_rotation, "timestep": timestep, "cfl": timestep * SOUND_SPEED / support,
          "sound": SOUND_SPEED, "far_viscosity": FAR_VISCOSITY, "micro_inertia": solver.micro_inertia,
-         "viscosity_rotation": solver.viscosity_rotation}
+         "viscosity_rotation": solver.viscosity_rotation,
+         "epsilon_squared_factor": chapter.EPSILON_SQUARED_FACTOR}
     if half_gap_over_length is None:
         p.update(viscosity=FAR_VISCOSITY, viscosity_transfer=-FAR_VISCOSITY, coupling=0.0)
     else:
@@ -133,7 +136,7 @@ numerics:
     xi: 0.001
     det_threshold: 1.0e-4
     frobenius_max: 10.0
-  epsilon_squared_factor: 0.0025
+  epsilon_squared_factor: {epsilon_squared_factor!r}
   use_pst: true
   pst_main: 0.1
   pst_anti: 0.0005
@@ -247,10 +250,13 @@ def command_run(arguments) -> int:
 
     p = parameters(arguments.name)
     devices = [int(item) for item in str(arguments.device).split(",")]
-    label = arguments.name + (f"_k{len(devices)}" if len(devices) > 1 else "") + arguments.suffix
+    label = (arguments.name + (f"_k{len(devices)}" if len(devices) > 1 else "") + chapter.label_suffix(arguments)
+             + arguments.suffix)
     out = OUT_ROOT / label
     out.mkdir(parents=True, exist_ok=True)
-    case = load_case_v7(case_directory(arguments.name) / "case.yaml")
+    case = chapter.prepare(load_case_v7(case_directory(arguments.name) / "case.yaml"), arguments)
+    p["epsilon_squared_factor"] = chapter.epsilon_squared_factor_of(case)
+    p["density_storage"] = arguments.density_storage
     timestep = float(case.physics.timestep)
     cadence = int(case.numerics.defrag_cadence)
     total_steps = int(math.ceil(arguments.time / timestep / cadence)) * cadence
@@ -271,6 +277,21 @@ def command_run(arguments) -> int:
                "meridional_square": 0.0}
     history, latest = [], {}
     began = time.perf_counter()
+    # a run resumes from its checkpoint (the restart state, the sums and the history so far), written every
+    # --checkpoint-cadences samples; --fresh starts over
+    checkpoint_path = out / "checkpoint.npz"
+    checkpoint_steps = sample_steps * max(1, int(arguments.checkpoint_cadences))
+    saved = None if arguments.fresh else chapter.read_checkpoint(checkpoint_path)
+    restart = None
+    if saved is not None and saved["restart"]["step"] < total_steps:
+        restart = saved["restart"]
+        for key in radial_keys:
+            radial_sums[key] = saved["extra"][f"radial_{key}"].astype(np.float64)
+        for key in map_keys:
+            map_sums[key] = saved["extra"][f"map_{key}"].astype(np.float64)
+        scalars.update(json.loads(str(saved["extra"]["scalars"])))
+        history.extend(json.loads(str(saved["extra"]["history"])))
+        print(f"[micropolar_spherical] {label}: resuming from step {restart['step']} of {total_steps}", flush=True)
 
     def reference_fields(radius, cosine, sine) -> tuple:
         if solved is None:
@@ -319,10 +340,18 @@ def command_run(arguments) -> int:
                   f"meridional rms {row['meridional_rms']:.3e} U, alive {row['alive']}; "
                   f"{step / (time.perf_counter() - began):.1f} steps/s", flush=True)
         history.append(row)
+        if step % checkpoint_steps == 0 and step < total_steps:
+            chapter.write_checkpoint(checkpoint_path, simulators, step, scalars=json.dumps(scalars),
+                                     history=json.dumps(history),
+                                     **{f"radial_{key}": radial_sums[key] for key in radial_keys},
+                                     **{f"map_{key}": map_sums[key] for key in map_keys})
+            (out / "progress.json").write_text(json.dumps({"name": label, "step": step, "steps": total_steps,
+                                                           "history": history}, indent=1),
+                                               encoding="utf-8", newline="\n")
 
     outcome = run_chain(case, devices, total_steps, sample_steps, on_sample,
                         expected_uuids=None if arguments.any_device else [UUIDS[device] for device in devices],
-                        application_name="micropolar_spherical")
+                        application_name="micropolar_spherical", restart=restart)
     elapsed = time.perf_counter() - began
     count = np.maximum(radial_sums["count"], 1.0)
     radius = radial_sums["radius"] / count
@@ -411,6 +440,10 @@ def main() -> int:
     run.add_argument("--sample-cadences", type=int, default=1)
     run.add_argument("--suffix", default="")
     run.add_argument("--any-device", action="store_true", help="do not check the card's uuid (another machine)")
+    run.add_argument("--checkpoint-cadences", type=int, default=5,
+                     help="a checkpoint every this many samples (the run resumes from the last one)")
+    run.add_argument("--fresh", action="store_true", help="ignore the run's checkpoint")
+    chapter.add_run_options(run)
     table = commands.add_parser("table")
     table.add_argument("--tag", default="chapter")
     arguments = parser.parse_args()

@@ -52,10 +52,11 @@ if str(REPOSITORY_ROOT) not in sys.path:
     sys.path.insert(0, str(REPOSITORY_ROOT))
 
 from experiment.validation import micropolar_couette_reference as reference                   # noqa: E402
+from experiment.wall_crossing import micropolar_chapter as chapter                            # noqa: E402
 from experiment.validation import micropolar_eccentric_reference as stokes                    # noqa: E402
 
 CASES = REPOSITORY_ROOT / "cases" / "micropolar_crossing"
-OUT_ROOT = REPOSITORY_ROOT / "logs" / "micropolar" / "eccentric"
+OUT_ROOT = chapter.LOGS / "eccentric"
 TABLES = REPOSITORY_ROOT / "claude" / "micropolar_crossing"
 INNER, OUTER = 0.8, 1.0
 GAP = OUTER - INNER
@@ -71,7 +72,7 @@ VISCOUS_NUMBER = 0.12                     # nu dt / dx^2 with nu = (mu + kappa) 
 CIRCLE_OFFSETS = (0.3, 0.5, 0.7)          # the circles' distance from the journal over the narrowest gap
 CIRCLE_POINTS = 720
 FIT_SPACINGS = 4.0
-STORAGE_SUFFIX = "_delta"                 # the label's ending of a run with V7_DELTA_DENSITY=1 (the default here)
+STORAGE_SUFFIX = ""                       # the label's ending of a run with V7_DELTA_DENSITY=1 (every run of the round)
 UUIDS = {0: "fb83f0dafd9e1d38dc05e7ae643e22a8", 1: "ae137c668a40f5acaab90a83f7cda175"}
 # name -> (eccentricity ratio, g / dx, m = g / (2 l) or None for the control, the journal's micro_rotation)
 RUNS = {
@@ -102,7 +103,8 @@ def parameters(name: str) -> dict:
          "half_gap_over_length": half_gap_over_length, "length": None if half_gap_over_length is None else length,
          "micro_rotation": micro_rotation, "spacing": spacing, "support": support, "timestep": timestep,
          "cfl": timestep * SOUND_SPEED / support, "sound": SOUND_SPEED, "far_viscosity": FAR_VISCOSITY,
-         "micro_inertia": solver.micro_inertia, "viscosity_rotation": solver.viscosity_rotation}
+         "micro_inertia": solver.micro_inertia, "viscosity_rotation": solver.viscosity_rotation,
+         "epsilon_squared_factor": chapter.EPSILON_SQUARED_FACTOR}
     if half_gap_over_length is None:
         p.update(viscosity=FAR_VISCOSITY, viscosity_transfer=-FAR_VISCOSITY, coupling=0.0)
     else:
@@ -148,7 +150,7 @@ numerics:
     xi: 0.001
     det_threshold: 1.0e-4
     frobenius_max: 10.0
-  epsilon_squared_factor: 0.0025
+  epsilon_squared_factor: {epsilon_squared_factor!r}
   use_pst: true
   pst_main: 0.1
   pst_anti: 0.0005
@@ -317,15 +319,14 @@ def command_run(arguments) -> int:
     from experiment.v7.utils.case_loader_v7 import load_case_v7
     from experiment.wall_crossing.chain_runner import run_chain
 
-    import os
-    os.environ["V7_DELTA_DENSITY"] = "1" if arguments.density_storage == "delta" else "0"
     p = parameters(arguments.name)
     devices = [int(item) for item in str(arguments.device).split(",")]
     label = (arguments.name + (f"_k{len(devices)}" if len(devices) > 1 else "")
-             + (STORAGE_SUFFIX if arguments.density_storage == "delta" else "") + arguments.suffix)
+             + chapter.label_suffix(arguments) + arguments.suffix)
     out = OUT_ROOT / label
     out.mkdir(parents=True, exist_ok=True)
-    case = load_case_v7(case_directory(arguments.name) / "case.yaml")
+    case = chapter.prepare(load_case_v7(case_directory(arguments.name) / "case.yaml"), arguments)
+    p["epsilon_squared_factor"] = chapter.epsilon_squared_factor_of(case)
     timestep = float(case.physics.timestep)
     cadence = int(case.numerics.defrag_cadence)
     total_steps = int(math.ceil(arguments.time / timestep / cadence)) * cadence
@@ -487,7 +488,7 @@ def main() -> int:
     run.add_argument("--time", type=float, default=0.6)
     run.add_argument("--samples", type=int, default=30)
     run.add_argument("--suffix", default="")
-    run.add_argument("--density-storage", choices=("delta", "absolute"), default="delta")
+    chapter.add_run_options(run)
     run.add_argument("--any-device", action="store_true", help="do not check the card's uuid (another machine)")
     table = commands.add_parser("table")
     table.add_argument("--tag", default="chapter")

@@ -35,9 +35,10 @@ if str(REPOSITORY_ROOT) not in sys.path:
 
 from experiment.validation import micropolar_cavity_reference as reference                    # noqa: E402
 from experiment.validation.micropolar_couette_reference import solver_parameters_from_design  # noqa: E402
+from experiment.wall_crossing import micropolar_chapter as chapter                            # noqa: E402
 
 CASES = REPOSITORY_ROOT / "cases" / "micropolar_crossing"
-OUT_ROOT = REPOSITORY_ROOT / "logs" / "micropolar" / "cavity"
+OUT_ROOT = chapter.LOGS / "cavity"
 TABLES = REPOSITORY_ROOT / "claude" / "micropolar_crossing"
 REFERENCE = TABLES / "cavity_reference"
 WALL = 0.502                               # the four half-spaces of the base case
@@ -56,6 +57,7 @@ def parameters(name: str) -> dict:
     unit = reference.case_parameters(RUNS[name])
     scale = LID_SPEED * SIDE
     p = {"name": name, "reference_case": RUNS[name], "side": SIDE, "spacing": SPACING,
+         "epsilon_squared_factor": chapter.EPSILON_SQUARED_FACTOR,
          "viscosity": unit["viscosity"] * scale, "coupling": unit["coupling"] * scale}
     if unit["coupling"] > 0.0:
         solver = solver_parameters_from_design(reference.FAR_VISCOSITY * scale, reference.COUPLING_RATIO,
@@ -110,7 +112,7 @@ numerics:
     xi: 0.001
     det_threshold: 1.0e-4
     frobenius_max: 10.0
-  epsilon_squared_factor: 0.0025
+  epsilon_squared_factor: {epsilon_squared_factor!r}
   use_pst: true
   pst_main: 0.1
   pst_anti: 0.0005
@@ -230,10 +232,13 @@ def command_run(arguments) -> int:
 
     p = parameters(arguments.name)
     devices = [int(item) for item in str(arguments.device).split(",")]
-    label = arguments.name + (f"_k{len(devices)}" if len(devices) > 1 else "") + arguments.suffix
+    label = (arguments.name + (f"_k{len(devices)}" if len(devices) > 1 else "") + chapter.label_suffix(arguments)
+             + arguments.suffix)
     out = OUT_ROOT / label
     out.mkdir(parents=True, exist_ok=True)
-    case = load_case_v7(case_directory(arguments.name) / "case.yaml")
+    case = chapter.prepare(load_case_v7(case_directory(arguments.name) / "case.yaml"), arguments)
+    p["epsilon_squared_factor"] = chapter.epsilon_squared_factor_of(case)
+    p["density_storage"] = arguments.density_storage
     timestep = float(case.physics.timestep)
     cadence = int(case.numerics.defrag_cadence)
     sample_steps = cadence * max(1, int(arguments.sample_cadences))
@@ -398,6 +403,7 @@ def main() -> int:
     run.add_argument("--sample-cadences", type=int, default=10)
     run.add_argument("--suffix", default="")
     run.add_argument("--save-state", action="store_true", help="keep the last state as <run>/state.npz")
+    chapter.add_run_options(run)
     table = commands.add_parser("table")
     table.add_argument("--tag", default="round1")
     arguments = parser.parse_args()

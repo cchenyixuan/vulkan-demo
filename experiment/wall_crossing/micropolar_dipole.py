@@ -38,9 +38,10 @@ if str(REPOSITORY_ROOT) not in sys.path:
     sys.path.insert(0, str(REPOSITORY_ROOT))
 
 from experiment.validation import micropolar_couette_reference as reference                   # noqa: E402
+from experiment.wall_crossing import micropolar_chapter as chapter                            # noqa: E402
 
 CASES = REPOSITORY_ROOT / "cases" / "micropolar_crossing"
-OUT_ROOT = REPOSITORY_ROOT / "logs" / "micropolar" / "dipole"
+OUT_ROOT = chapter.LOGS / "dipole"
 TABLES = REPOSITORY_ROOT / "claude" / "micropolar_crossing"
 HALF_WIDTH = 1.0                      # W (m)
 RMS_VELOCITY = 1.0                    # U (m/s): E(0) = 2 on the box of area 4
@@ -76,6 +77,7 @@ RUNS = {
     "control_n250": (250, None),
     "control_n500": (500, None),
     "control_n1000": (1000, None),
+    "mp_l50_n250": (250, 1.0 / 50.0),
     "mp_l50_n500": (500, 1.0 / 50.0),
     "mp_l100_n1000": (1000, 1.0 / 100.0),
     "mp_l50_n1000": (1000, 1.0 / 50.0),
@@ -128,7 +130,7 @@ numerics:
     xi: 0.001
     det_threshold: 1.0e-4
     frobenius_max: 10.0
-  epsilon_squared_factor: 0.0025
+  epsilon_squared_factor: {epsilon_squared_factor!r}
   use_pst: true
   pst_main: 0.1
   pst_anti: 0.0005
@@ -194,7 +196,8 @@ def parameters(name: str) -> dict:
          "length": None if length is None else length * HALF_WIDTH, "far_viscosity": FAR_VISCOSITY,
          "timestep": CFL * support / SOUND_SPEED, "cfl": CFL, "sound": SOUND_SPEED,
          "micro_inertia": solver.micro_inertia * MICRO_INERTIA_FACTOR.get(name, 1.0),
-         "viscosity_rotation": solver.viscosity_rotation}
+         "viscosity_rotation": solver.viscosity_rotation,
+         "epsilon_squared_factor": chapter.EPSILON_SQUARED_FACTOR}
     if length is None:
         p.update(viscosity=FAR_VISCOSITY, viscosity_transfer=-FAR_VISCOSITY, coupling=0.0)
     else:
@@ -380,6 +383,24 @@ def wall_fit(position: np.ndarray, value_list: list, spacing: float) -> tuple:
     return centres, slopes
 
 
+WALL_LAYER_LENGTHS = 3.0                 # the wall layer of the energy terms: within this many l of any wall
+ENERGY_NAMES = tuple(f"{key}{region}" for key in chapter.ENERGY_KEYS for region in ("", "_wall", "_interior"))
+
+
+def energy_record(state: dict, p: dict) -> dict:
+    """The energy terms of a state of micropolar_chapter.read_diagnostics (per unit density and depth), of the whole
+    box, of the wall layer (within WALL_LAYER_LENGTHS l of any wall; the control: l of the run with l = W / 50) and
+    of the interior. energy = K + S."""
+    position = state["positions"]
+    reach = WALL_LAYER_LENGTHS * (p["length"] or CONTROL_LENGTH * HALF_WIDTH)
+    layer = (np.abs(position[:, 0]) > HALF_WIDTH - reach) | (np.abs(position[:, 1]) > HALF_WIDTH - reach)
+    terms = chapter.energy_terms(state, (2.0 * HALF_WIDTH) ** 2 / position.shape[0], p["micro_inertia"],
+                                 p["viscosity"], p["coupling"], p["viscosity_rotation"],
+                                 {"wall": layer, "interior": ~layer})
+    terms["energy"] = terms["kinetic"] + terms["spin"]
+    return terms
+
+
 def diagnostics(grid: Grid, position: np.ndarray, velocity: np.ndarray, spin, area: float, keep_fields: bool) -> dict:
     """Everything a sample records from the fluid (position, velocity: (n, 2); spin w_z: (n,) or None)."""
     u, v = velocity[:, 0], velocity[:, 1]
@@ -390,7 +411,7 @@ def diagnostics(grid: Grid, position: np.ndarray, velocity: np.ndarray, spin, ar
     cell = grid.spacing ** 2
     gradient_x, gradient_y = np.gradient(vorticity, grid.spacing)
     result = {
-        "energy": 0.5 * area * float((u ** 2 + v ** 2).sum()),
+        "kinetic_energy": 0.5 * area * float((u ** 2 + v ** 2).sum()),
         "energy_grid": 0.5 * cell * float((grid_u ** 2 + grid_v ** 2).sum()),
         "enstrophy": 0.5 * cell * float((vorticity ** 2).sum()),
         "palinstrophy": 0.5 * cell * float((gradient_x ** 2 + gradient_y ** 2).sum()),
@@ -436,15 +457,15 @@ def command_run(arguments) -> int:
     from experiment.wall_crossing.chain_runner import run_chain
     from experiment.wall_crossing.micropolar_couette import read_fluid
 
-    import os
-    os.environ["V7_DELTA_DENSITY"] = "1" if arguments.density_storage == "delta" else "0"
     p = parameters(arguments.name)
     devices = [int(item) for item in str(arguments.device).split(",")]
     label = (arguments.name + (f"_k{len(devices)}" if len(devices) > 1 else "")
-             + ("_delta" if arguments.density_storage == "delta" else "") + arguments.suffix)
+             + chapter.label_suffix(arguments) + arguments.suffix)
     out = OUT_ROOT / label
     (out / "fields").mkdir(parents=True, exist_ok=True)
-    case = load_case_v7(case_directory(arguments.name) / "case.yaml")
+    case = chapter.with_diagnostics(chapter.prepare(load_case_v7(case_directory(arguments.name) / "case.yaml"),
+                                                    arguments))
+    p["epsilon_squared_factor"] = chapter.epsilon_squared_factor_of(case)
     timestep = float(case.physics.timestep)
     cadence = int(case.numerics.defrag_cadence)
     total_steps = int(math.ceil(arguments.end_time / timestep / cadence - 1e-9)) * cadence
@@ -467,30 +488,54 @@ def command_run(arguments) -> int:
     initial = diagnostics(grid, positions[:, :2], velocities[:, :2].astype(np.float64),
                           0.5 * fields["vorticity"] if p["kind"] == "micropolar" else None, area, False)
     print(f"[micropolar_dipole] {label}: {particles} particles, dt {timestep:g}, {total_steps} steps, "
-          f"{len(chosen)} samples, {len(snapshots)} field snapshots; t = 0: E {initial['energy']:.4f}, Omega "
+          f"{len(chosen)} samples, {len(snapshots)} field snapshots; t = 0: K {initial['kinetic_energy']:.4f}, Omega "
           f"{initial['enstrophy']:.2f}, P {initial['palinstrophy']:.4g}, largest speed {initial['largest_speed']:.3f}",
           flush=True)
 
-    scalar_keys = ("energy", "energy_grid", "enstrophy", "palinstrophy", "largest_speed", "outside_box",
-                   "spin_departure", "spin_largest")
+    # the energy with the spin's share: E = K + S; the micropolar run starts from w = omega / 2, the control from w = 0
+    initial["spin_energy"] = (0.5 * p["micro_inertia"] * area * float(((0.5 * fields["vorticity"]) ** 2).sum())
+                              if p["kind"] == "micropolar" else 0.0)
+    initial["energy"] = initial["kinetic_energy"] + initial["spin_energy"]
+    scalar_keys = ("energy", "kinetic_energy", "spin_energy", "energy_grid", "enstrophy", "palinstrophy",
+                   "largest_speed", "outside_box", "spin_departure", "spin_largest")
     array_keys = ("positive_extrema", "negative_extrema", "wall_vorticity", "wall_fit_vorticity",
                   "wall_fit_spin_gradient")
     series = {"step": [0], "time": [0.0]}
     for key in scalar_keys + array_keys:
         if key in initial:
             series[key] = [initial[key]]
+    # the energy terms from the solver's own curl v and lap w: not known before the first force pass
+    for name in ENERGY_NAMES:
+        series[name] = [float("nan")]
     began = time.perf_counter()
     host_seconds = [0.0]
+    # a run resumes from its checkpoint (the restart state; the samples so far are samples.npz), written with every
+    # field snapshot; --fresh starts over
+    checkpoint_path = out / "checkpoint.npz"
+    saved = None if arguments.fresh else chapter.read_checkpoint(checkpoint_path)
+    restart = None
+    if saved is not None and saved["restart"]["step"] < total_steps and (out / "samples.npz").exists():
+        restart = saved["restart"]
+        with np.load(out / "samples.npz") as archive:
+            kept = archive["step"] <= restart["step"]
+            for key in series:
+                series[key] = list(archive[key][kept])
+        print(f"[micropolar_dipole] {label}: resuming from step {restart['step']} of {total_steps} "
+              f"({len(series['step'])} samples kept)", flush=True)
 
     def on_sample(step: int, simulators: list, slab_cases: list) -> None:
         if step not in chosen_set:
             return
         started = time.perf_counter()
-        state = read_fluid(simulators)
+        state = chapter.read_diagnostics(simulators)
+        state["spin"] = state["angular_velocity"]
+        terms = energy_record(state, p)
         keep = step in snapshot_set
         result = diagnostics(grid, state["positions"][:, :2], state["velocities"][:, :2],
                              state["spin"][:, 2] if p["kind"] == "micropolar" else None,
                              (2.0 * HALF_WIDTH) ** 2 / state["positions"].shape[0], keep)
+        result.update(energy=terms["energy"], spin_energy=terms["spin"],
+                      **{name: terms[name] for name in ENERGY_NAMES})
         series["step"].append(step)
         series["time"].append(step * timestep)
         for key in series:
@@ -505,15 +550,18 @@ def command_run(arguments) -> int:
         if keep or step == total_steps:
             np.savez(out / "samples.npz", fit_y=initial["wall_fit_y"],
                      **{key: np.asarray(values) for key, values in series.items()})
+            if step < total_steps:
+                chapter.write_checkpoint(checkpoint_path, simulators, step)
             elapsed = time.perf_counter() - began
             print(f"[micropolar_dipole] {label} t = {step * timestep:.4f}: E {result['energy']:.4f}, Omega "
                   f"{result['enstrophy']:.2f}, largest speed {result['largest_speed']:.2f}, alive "
-                  f"{state['positions'].shape[0]}, outside {result['outside_box']}; {step / elapsed:.0f} steps/s "
+                  f"{state['positions'].shape[0]}, outside {result['outside_box']}; "
+                  f"{(step - (restart['step'] if restart else 0)) / elapsed:.0f} steps/s "
                   f"(host {host_seconds[0]:.0f} s of {elapsed:.0f} s)", flush=True)
 
     outcome = run_chain(case, devices, total_steps, cadence, on_sample,
                         expected_uuids=None if arguments.any_device else [UUIDS[device] for device in devices],
-                        application_name="micropolar_dipole")
+                        application_name="micropolar_dipole", restart=restart)
     elapsed = time.perf_counter() - began
     np.savez(out / "samples.npz", fit_y=initial["wall_fit_y"],
              **{key: np.asarray(values) for key, values in series.items()})
@@ -524,8 +572,8 @@ def command_run(arguments) -> int:
                "samples": len(series["step"]), "snapshot_steps": snapshots,
                "steps_per_second": outcome["steps_per_second"], "elapsed_seconds": elapsed,
                "host_seconds": host_seconds[0],
-               "initial": {key: float(initial[key]) for key in ("energy", "enstrophy", "palinstrophy",
-                                                                "largest_speed")}}
+               "initial": {key: float(initial[key]) for key in ("energy", "kinetic_energy", "spin_energy",
+                                                                "enstrophy", "palinstrophy", "largest_speed")}}
     (out / "summary.json").write_text(json.dumps(summary, indent=1), encoding="utf-8", newline="\n")
     print(f"[micropolar_dipole] {label}: done, {outcome['steps_per_second']:.0f} steps/s, {elapsed:.0f} s", flush=True)
     return 0
@@ -597,7 +645,64 @@ def analyse(label: str) -> dict:
     row["wall_vorticity_largest_time"] = float(times[window][int(np.nanargmax(np.nanmax(wall, axis=1)))])
     row["energy_end"] = float(samples["energy"][-1])
     row["end_time"] = float(times[-1])
+    row["micro_inertia_over_length_square"] = (None if run["summary"]["parameters"]["length"] is None else
+                                               run["summary"]["parameters"]["micro_inertia"]
+                                               / run["summary"]["parameters"]["length"] ** 2)
+    if "exchange" in samples:
+        row["energy_terms"] = energy_analysis(samples, row["enstrophy_peaks"][0])
     return row
+
+
+def energy_analysis(samples: dict, first_peak) -> dict:
+    """claude/micropolar_mechanism_report.md, M3: the energy terms' series of a run (per unit density and depth;
+    the box holds K(0) = 2). The closure dE/dt + Phi_N + Phi_r + Phi_gamma = 0 (E = K + S, walls at rest): the
+    residual over the run; the exchange X = c sum V (w - omega / 2) . omega of the interior and of the wall layer,
+    and the dissipation terms, integrated to the first maximum of the enstrophy and to the end. The terms come from
+    the solver's own curl v and lap w, which the first sample (t = 0) does not have: the integrals start at the
+    second sample."""
+    times = samples["time"]
+    valid = np.isfinite(samples["exchange"])
+    time = times[valid]
+    energy = samples["energy"][valid]
+    dissipation = (samples["dissipation_newtonian"][valid] + samples["dissipation_rotation"][valid]
+                   + samples["dissipation_gradient"][valid])
+    rate = np.gradient(energy, time)
+    residual = rate + dissipation
+    inner = slice(1, -1)                         # the one-sided ends of the difference quotient are left out
+    result = {
+        "first_valid_time": float(time[0]),
+        "kinetic_initial": float(samples["kinetic_energy"][0]), "spin_initial": float(samples["spin_energy"][0]),
+        "kinetic_end": float(samples["kinetic_energy"][-1]), "spin_end": float(samples["spin_energy"][-1]),
+        "spin_largest": float(np.nanmax(samples["spin_energy"])),
+        "closure": {
+            "residual_rms_over_dissipation_rms": float(np.sqrt((residual[inner] ** 2).mean())
+                                                       / np.sqrt((dissipation[inner] ** 2).mean())),
+            "residual_mean_over_dissipation_mean": float(residual[inner].mean() / dissipation[inner].mean()),
+            "residual_largest_over_dissipation_largest": float(np.abs(residual[inner]).max()
+                                                               / dissipation[inner].max()),
+            "energy_drop": float(energy[0] - energy[-1]),
+            "dissipation_integral": float(np.trapezoid(dissipation, time)),
+            "energy_drop_over_dissipation_integral": float((energy[0] - energy[-1])
+                                                           / np.trapezoid(dissipation, time))},
+    }
+    names = ("exchange", "exchange_interior", "exchange_wall", "dissipation_newtonian", "dissipation_rotation",
+             "dissipation_rotation_interior", "dissipation_rotation_wall", "dissipation_gradient",
+             "dissipation_gradient_interior", "dissipation_gradient_wall")
+    spans = {"to_end": time <= time[-1] + 1e-12}
+    if first_peak is not None:
+        spans["to_first_peak"] = time <= first_peak[0] + 1e-12
+        result["first_peak_time"] = float(first_peak[0])
+    for span, chosen in spans.items():
+        result[span] = {name: float(np.trapezoid(samples[name][valid][chosen], time[chosen])) for name in names}
+        result[span]["spin_change"] = float(samples["spin_energy"][valid][chosen][-1] - samples["spin_energy"][0])
+        result[span]["kinetic_change"] = float(samples["kinetic_energy"][valid][chosen][-1]
+                                               - samples["kinetic_energy"][0])
+    for name in ("exchange_interior", "exchange_wall"):
+        values = samples[name][valid]
+        result[f"{name}_largest"] = float(values[int(np.argmax(np.abs(values)))])
+        result[f"{name}_largest_time"] = float(time[int(np.argmax(np.abs(values)))])
+        result[f"{name}_positive_time_fraction"] = float((values > 0.0).mean())
+    return result
 
 
 def command_table(arguments) -> int:
@@ -630,9 +735,11 @@ def command_table(arguments) -> int:
     for label, row in rows.items():
         if row["kind"] != "micropolar":
             continue
-        control = next((other for other in rows.values() if other["kind"] == "newtonian"
+        ending = label[len(label.split("_eps")[0]):] if "_eps" in label else ""
+        control = next((other for name, other in rows.items() if other["kind"] == "newtonian"
                         and other["resolution"] == row["resolution"] and len(other["devices"]) >= 1
-                        and other["end_time"] >= row["end_time"] - 1e-9), None)
+                        and other["end_time"] >= row["end_time"] - 1e-9
+                        and (name[len(name.split("_eps")[0]):] if "_eps" in name else "") == ending), None)
         if control is None:
             continue
         entry = {"control": control["name"]}
@@ -660,6 +767,19 @@ def command_table(arguments) -> int:
                                                    if name.endswith("deviation") else f"{name} {number:+.4f}"
                                                    for name, number in value.items()))
             print(f"{'':>22}  vs {source}: " + "; ".join(parts))
+        if "energy_terms" in row:
+            terms = row["energy_terms"]
+            closure = terms["closure"]
+            line = (f"{'':>22}  K(0) {terms['kinetic_initial']:.4f} S(0) {terms['spin_initial']:.4f}; closure: "
+                    f"residual rms {100 * closure['residual_rms_over_dissipation_rms']:.1f} % of the dissipation, "
+                    f"E drop / int Phi {closure['energy_drop_over_dissipation_integral']:.4f}")
+            if "to_first_peak" in terms:
+                peak = terms["to_first_peak"]
+                line += (f"; to the first peak: int X interior {peak['exchange_interior']:+.4f}, wall "
+                         f"{peak['exchange_wall']:+.4f}, dS {peak['spin_change']:+.4f}, int Phi_r "
+                         f"{peak['dissipation_rotation']:.4f}, int Phi_gamma {peak['dissipation_gradient']:.4f}, "
+                         f"int Phi_N {peak['dissipation_newtonian']:.4f}")
+            print(line)
         if "against_control" in row:
             entry = row["against_control"]
             parts = [f"wall vorticity {100 * entry['wall_vorticity_change']:+.1f} %",
@@ -682,9 +802,9 @@ def main() -> int:
     run.add_argument("--device", default="1")
     run.add_argument("--end-time", type=float, default=END_TIME)
     run.add_argument("--suffix", default="")
-    run.add_argument("--density-storage", choices=("absolute", "delta"), default="absolute",
-                     help="delta: V7_DELTA_DENSITY=1 (density_pressure.x holds rho - rho_ref); label suffix _delta")
+    chapter.add_run_options(run)
     run.add_argument("--any-device", action="store_true", help="do not check the card's uuid (another machine)")
+    run.add_argument("--fresh", action="store_true", help="ignore the run's checkpoint")
     table = commands.add_parser("table")
     table.add_argument("--tag", default="chapter")
     arguments = parser.parse_args()

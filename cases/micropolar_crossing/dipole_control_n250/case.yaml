@@ -34,7 +34,7 @@ numerics:
     xi: 0.001
     det_threshold: 1.0e-4
     frobenius_max: 10.0
-  epsilon_squared_factor: 0.0025
+  epsilon_squared_factor: 1e-06
   use_pst: true
   pst_main: 0.1
   pst_anti: 0.0005

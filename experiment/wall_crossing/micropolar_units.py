@@ -30,7 +30,21 @@ REPOSITORY_ROOT = pathlib.Path(__file__).resolve().parents[2]
 if str(REPOSITORY_ROOT) not in sys.path:
     sys.path.insert(0, str(REPOSITORY_ROOT))
 
+from experiment.wall_crossing import micropolar_chapter as chapter                            # noqa: E402
+
 OUT = REPOSITORY_ROOT / "claude" / "micropolar_crossing"
+# numerics.epsilon_squared_factor of every case a check loads (main sets it from --epsilon-squared-factor; None: the
+# case files' own, as in round 1)
+EPSILON_SQUARED_FACTOR = None
+
+
+def load_case(path):
+    """load_case_v7 with the checks' epsilon."""
+    from experiment.v7.utils.case_loader_v7 import load_case_v7
+    case = load_case_v7(path)
+    if EPSILON_SQUARED_FACTOR is not None:
+        case = chapter.with_epsilon_squared_factor(case, EPSILON_SQUARED_FACTOR)
+    return case
 CASES = {
     "n250": "cases/lid_driven_cavity_2d_n250_xi0p001_eps0p0025_crossing/case.yaml",
     "n250_half_spaces": "cases/general_geometry/cavity_2d_n250_box_half_spaces/case.yaml",
@@ -85,7 +99,7 @@ def command_newtonian_limit(arguments) -> int:
     from experiment.v7.utils.case_loader_v7 import load_case_v7
     results = []
     for label in arguments.labels.split(","):
-        base = load_case_v7(REPOSITORY_ROOT / CASES[label])
+        base = load_case(REPOSITORY_ROOT / CASES[label])
         cadence = int(base.numerics.defrag_cadence)
         steps = int(math.ceil(arguments.steps / cadence)) * cadence if cadence <= arguments.steps else cadence
         if cadence > arguments.steps:
@@ -162,7 +176,7 @@ def command_chain_check(arguments) -> int:
     from experiment.v7.utils.case_loader_v7 import load_case_v7
     results = []
     for label in arguments.labels.split(","):
-        base = load_case_v7(REPOSITORY_ROOT / CASES[label])
+        base = load_case(REPOSITORY_ROOT / CASES[label])
         cadence = int(base.numerics.defrag_cadence)
         steps = arguments.steps
         if cadence > steps:
@@ -217,7 +231,7 @@ def command_restart_check(arguments) -> int:
     results = []
     half = arguments.steps
     for label in arguments.labels.split(","):
-        base = load_case_v7(REPOSITORY_ROOT / CASES[label])
+        base = load_case(REPOSITORY_ROOT / CASES[label])
         base = dataclasses.replace(base, numerics=dataclasses.replace(base.numerics, defrag_cadence=half))
         micropolar = with_micropolar(base, arguments.coupling, arguments.length)
         for devices in ([1], [0, 1]):
@@ -283,12 +297,16 @@ FROZEN_BUILDS = {
 
 
 def frozen_evaluation(case: str, state: pathlib.Path, device: int, out: pathlib.Path, extra_arguments=(),
-                      extra_environment=None) -> dict:
-    """One frozen_evaluate.py call of this checkout (sorted voxel lists, the step's split recording)."""
+                      extra_environment=None, repository=None) -> dict:
+    """One frozen_evaluate.py call of this checkout, or of the checkout `repository` (sorted voxel lists, the step's
+    split recording); the script is this checkout's in both cases."""
     import subprocess
     command = [sys.executable, str(REPOSITORY_ROOT / "experiment" / "wall_crossing" / "frozen_evaluate.py"), "--repo",
-               str(REPOSITORY_ROOT), "--case", str((REPOSITORY_ROOT / case).resolve()), "--state", str(state),
-               "--device", str(device), "--out", str(out), "--sort-voxel-lists", "--split", *extra_arguments]
+               str(repository or REPOSITORY_ROOT), "--case", str((REPOSITORY_ROOT / case).resolve()), "--state",
+               str(state), "--device", str(device), "--out", str(out), "--sort-voxel-lists", "--split",
+               *extra_arguments]
+    if EPSILON_SQUARED_FACTOR is not None:
+        command += ["--epsilon-squared-factor", repr(EPSILON_SQUARED_FACTOR)]
     environment = {**os.environ, "OPENBLAS_NUM_THREADS": "1", **(extra_environment or {})}
     result = subprocess.run(command, env=environment, capture_output=True, text=True, encoding="utf-8",
                             errors="replace")
@@ -340,6 +358,76 @@ def command_frozen_limit(arguments) -> int:
     (OUT / f"frozen_limit_{arguments.tag}.json").write_text(json.dumps(results, indent=1), encoding="utf-8",
                                                             newline="\n")
     return 0 if all(row["bit_identical"] for row in results) else 1
+
+
+# ------------------------------------------------------------------ the mechanism round: what must not have moved
+MECHANISM_RUNS = ("n100_l10", "n100_l10_follow")      # micropolar_couette.py's runs: w_b = 0 and micro_rotation: follow
+MECHANISM_FIELDS = FROZEN_FIELDS + ("angular_velocity", "angular_acceleration", "readout")
+
+
+def command_mechanism_check(arguments) -> int:
+    """claude/micropolar_mechanism_report.md: the numbers of micro_rotation (spec const 187) and the diagnostics
+    (spec const 188, set 0 binding 21) leave the micropolar builds' results where they were.
+
+    States: micropolar_couette.py's n100_l10 (w_b = 0) and n100_l10_follow, --steps steps from rest, saved.
+    (a) one frozen evaluation (sorted voxel lists) of each state by the checkout --base (the tag ch6-eps005) and by
+        this one: every output field bit for bit, w, dw/dt and the read-out among them;
+    (b) this checkout with physics.micropolar.diagnostics on against off: every field bit for bit again, and the two
+        sums the diagnostics hold are there."""
+    from experiment.validation.cavity_runner import atomic_savez, read_restart_state
+    from experiment.wall_crossing.chain_runner import run_chain
+    from experiment.wall_crossing.micropolar_couette import case_directory
+    scratch = chapter.LOGS / "mechanism_check"
+    scratch.mkdir(parents=True, exist_ok=True)
+    results = []
+    for run in MECHANISM_RUNS:
+        case_file = case_directory(run) / "case.yaml"
+        state_file = scratch / f"{run}_state.npz"
+        if not state_file.exists() or arguments.fresh:
+            case = load_case(case_file)
+
+            def on_sample(step: int, simulators: list, slab_cases: list) -> None:
+                if step == arguments.steps:
+                    atomic_savez(state_file, _stored_density_offset=np.float64(simulators[0].stored_density_offset()),
+                                 **read_restart_state(simulators[0]))
+
+            run_chain(case, [arguments.device], arguments.steps, arguments.steps, on_sample,
+                      expected_uuids=[UUIDS[arguments.device]], application_name="micropolar_units")
+        relative = str(case_file.relative_to(REPOSITORY_ROOT))
+        for build in arguments.builds.split(","):
+            environment = FROZEN_BUILDS[build]
+            base = frozen_evaluation(relative, state_file, arguments.device, scratch / f"{run}_{build}_base.npz",
+                                     extra_environment=environment, repository=arguments.base)
+            mine = frozen_evaluation(relative, state_file, arguments.device, scratch / f"{run}_{build}_this.npz",
+                                     extra_environment=environment)
+            again = frozen_evaluation(relative, state_file, arguments.device, scratch / f"{run}_{build}_again.npz",
+                                      extra_environment=environment)
+            observed = frozen_evaluation(relative, state_file, arguments.device,
+                                         scratch / f"{run}_{build}_diagnostics.npz",
+                                         extra_arguments=("--micropolar-diagnostics",), extra_environment=environment)
+            row = {"run": run, "build": build, "steps": arguments.steps, "rows": int(mine["acceleration"].shape[0]),
+                   "angular_velocity_largest": float(np.abs(mine["angular_velocity"]).max()),
+                   "angular_acceleration_largest": float(np.abs(mine["angular_acceleration"]).max())}
+            for field in MECHANISM_FIELDS:
+                def different(first, second) -> int:
+                    if first.ndim == 0 or first.shape != second.shape:
+                        return int(first.shape != second.shape)
+                    return rows_different(first.reshape(first.shape[0], -1), second.reshape(second.shape[0], -1))
+                row[f"{field}_rows_different_from_base"] = different(base[field], mine[field])
+                row[f"{field}_rows_different_again"] = different(mine[field], again[field])
+                row[f"{field}_rows_different_with_diagnostics"] = different(mine[field], observed[field])
+            row["curl_velocity_largest"] = float(np.abs(observed["curl_velocity"]).max())
+            row["laplacian_angular_velocity_largest"] = float(np.abs(observed["laplacian_angular_velocity"]).max())
+            row["bit_identical_to_base"] = all(row[f"{field}_rows_different_from_base"] == 0
+                                               for field in MECHANISM_FIELDS)
+            row["bit_identical_with_diagnostics"] = all(row[f"{field}_rows_different_with_diagnostics"] == 0
+                                                        for field in MECHANISM_FIELDS)
+            results.append(row)
+            print(json.dumps(row), flush=True)
+    OUT.mkdir(parents=True, exist_ok=True)
+    (OUT / f"mechanism_check_{arguments.tag}.json").write_text(json.dumps(results, indent=1), encoding="utf-8",
+                                                               newline="\n")
+    return 0 if all(row["bit_identical_to_base"] and row["bit_identical_with_diagnostics"] for row in results) else 1
 
 
 # ---------------------------------------------------------------------------------------------- T2: the operators
@@ -552,7 +640,19 @@ def command_operators(arguments) -> int:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--epsilon-squared-factor", type=float, default=chapter.EPSILON_SQUARED_FACTOR,
+                        help="numerics.epsilon_squared_factor of every case a check loads (default: the mechanism "
+                             "round's; -1: the case files' own, as in round 1)")
+    parser.add_argument("--density-storage", choices=("delta", "absolute"), default="delta",
+                        help="delta (default): V7_DELTA_DENSITY=1, the mechanism round's runs")
     commands = parser.add_subparsers(dest="command", required=True)
+    mechanism = commands.add_parser("mechanism-check")
+    mechanism.add_argument("--base", required=True, help="a checkout at the tag ch6-eps005")
+    mechanism.add_argument("--steps", type=int, default=3000)
+    mechanism.add_argument("--builds", default=",".join(FROZEN_BUILDS))
+    mechanism.add_argument("--device", type=int, default=1)
+    mechanism.add_argument("--fresh", action="store_true", help="run the states again")
+    mechanism.add_argument("--tag", default="mechanism")
     limit = commands.add_parser("newtonian-limit")
     limit.add_argument("--labels", default="n250,couette_r10,n50_3d")
     limit.add_argument("--steps", type=int, default=200)
@@ -585,7 +685,11 @@ def main() -> int:
     operators.add_argument("--length", type=float, default=5.0, help="l / dx")
     operators.add_argument("--tag", default="round1")
     arguments = parser.parse_args()
+    global EPSILON_SQUARED_FACTOR
+    EPSILON_SQUARED_FACTOR = None if arguments.epsilon_squared_factor < 0.0 else arguments.epsilon_squared_factor
+    os.environ["V7_DELTA_DENSITY"] = "1" if arguments.density_storage == "delta" else "0"
     return {"newtonian-limit": command_newtonian_limit, "frozen-limit": command_frozen_limit,
+            "mechanism-check": command_mechanism_check,
             "cases": command_cases, "operators": command_operators,
             "chain-check": command_chain_check,
             "restart-check": command_restart_check}[arguments.command](arguments)
