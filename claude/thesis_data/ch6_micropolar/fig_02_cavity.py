@@ -8,7 +8,7 @@ finite-difference solution, and the fields of the micro-rotation.
   (c) the micro-rotation w, (d) w minus half the vorticity, from the last state of the run on two cards (the
       dashed line is the cut between the two cards)
 
-Kappa / mu = 3, l = L / 20, Theta = l^2, w = 0 on the four walls; Reynolds number 1000 on mu, 400 on mu + kappa / 2,
+Kappa / mu = 3, l = L / 20, j = l^2, w = 0 on the four walls; Reynolds number 1000 on mu, 400 on mu + kappa / 2,
 250 on mu + kappa; 250^2 particles.
 
 Runs: experiment/wall_crossing/micropolar_cavity.py; reference: experiment/validation/micropolar_cavity_reference.py
@@ -34,7 +34,7 @@ LINES = style.HERE / "data" / f"{STEM}.json"
 FIELDS = style.HERE / "data" / f"{STEM}_fields.npz"
 MARCHI = style.HERE / "reference" / "marchi_re400.csv"
 TABLE = cavity.TABLES / "cavity_round1.json"
-STATE_RUN = cavity.OUT_ROOT / "mp_n250_k2_fields"
+STATE_RUN = cavity.OUT_ROOT / "mp_n250_k2"          # the two-card run of the table, run with --save-state
 REFERENCE_CASES = ("newtonian_far", "newtonian_wall", "micropolar")
 GRID = 400
 RUN_CONTOUR = "#f4d35e"                     # the run's own contour lines, over the reference's black ones

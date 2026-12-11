@@ -1,32 +1,446 @@
 [
  {
   "name": "j001",
+  "phase": "start",
   "micro_inertia_factor": 1.0,
   "samples": 51,
   "time": 0.7649999999999998,
-  "velocity_rms_over_wall_speed": 0.004470431161427505,
-  "spin_rms_over_omega": 0.025741785483088996,
-  "spin_largest_over_omega": 4.759749721261966,
-  "spin_last_rms_over_omega": 0.008148349383229161
+  "time_in_gap_times": 3.824999999999999,
+  "velocity_rms_over_wall_speed": 0.001859421890067119,
+  "spin_rms_over_omega": 0.010649754199692146,
+  "spin_largest_over_omega": 4.759732137516652,
+  "spin_last_rms_over_omega": 0.004298395618110514,
+  "energy": {
+   "steady_kinetic": 0.1693976537253365,
+   "kinetic_rms_over_steady": 0.004315921843247188,
+   "spin_rms_over_steady": 1.682533942017547e-05,
+   "spin_largest_over_steady": 0.00865988545086093,
+   "exchange_core": {
+    "rms_difference_over_scale": 0.0001331176512726115,
+    "largest_over_scale": -0.022375000358222624,
+    "largest_run_over_scale": -0.021478928774029928,
+    "integral_over_steady": -0.029982011673862847,
+    "integral_run_over_steady": -0.029946531700792152
+   },
+   "exchange_wall": {
+    "rms_difference_over_scale": 0.0016451489098872284,
+    "largest_over_scale": -0.462623179325383,
+    "largest_run_over_scale": -0.47420511725659664,
+    "integral_over_steady": -0.19894644835801603,
+    "integral_run_over_steady": -0.20002454634017164
+   },
+   "dissipation_rotation": {
+    "rms_difference_over_scale": 0.0008378063352956224,
+    "largest_over_scale": 0.2656991244379603,
+    "largest_run_over_scale": 0.272135703041244,
+    "integral_over_steady": 0.0963718629835979,
+    "integral_run_over_steady": 0.0963872013429634
+   },
+   "dissipation_gradient": {
+    "rms_difference_over_scale": 0.0006279564645241864,
+    "largest_over_scale": 0.1966425415062065,
+    "largest_run_over_scale": 0.19971440904385515,
+    "integral_over_steady": 0.1350083852983719,
+    "integral_run_over_steady": 0.13597281698374336
+   }
+  }
+ },
+ {
+  "name": "j001_stop",
+  "phase": "stop",
+  "micro_inertia_factor": 1.0,
+  "samples": 56,
+  "time": 0.8399999999999997,
+  "time_in_gap_times": 4.199999999999998,
+  "velocity_rms_over_wall_speed": 0.001026824557756523,
+  "spin_rms_over_omega": 0.005323493215896177,
+  "spin_largest_over_omega": 3.5542940269822436,
+  "spin_last_rms_over_omega": 0.00056953773546247,
+  "energy": {
+   "steady_kinetic": 0.1693976537253365,
+   "kinetic_rms_over_steady": 0.0010635780642835747,
+   "spin_rms_over_steady": 1.4125007888898052e-05,
+   "spin_largest_over_steady": 0.006789694313360595,
+   "exchange_core": {
+    "rms_difference_over_scale": 7.116207984468259e-05,
+    "largest_over_scale": -0.014572172814768511,
+    "largest_run_over_scale": -0.014213511662903876,
+    "integral_over_steady": -0.0074647923316937355,
+    "integral_run_over_steady": -0.007452586117338654
+   },
+   "exchange_wall": {
+    "rms_difference_over_scale": 0.0001255528937836719,
+    "largest_over_scale": -0.32969351374610323,
+    "largest_run_over_scale": -0.3293282945143743,
+    "integral_over_steady": -0.06716531473871291,
+    "integral_run_over_steady": -0.06747616190197506
+   },
+   "dissipation_rotation": {
+    "rms_difference_over_scale": 0.0002059423852514416,
+    "largest_over_scale": 0.19776913348743994,
+    "largest_run_over_scale": 0.19624936354706837,
+    "integral_over_steady": 0.03529023428558978,
+    "integral_run_over_steady": 0.0350832938836173
+   },
+   "dissipation_gradient": {
+    "rms_difference_over_scale": 0.00022540302437108528,
+    "largest_over_scale": 0.15403528854299492,
+    "largest_run_over_scale": 0.15481284127245415,
+    "integral_over_steady": 0.0459682306647304,
+    "integral_run_over_steady": 0.04649448616423295
+   },
+   "decay_times_in_gap_times_run": {
+    "e-2": 0.6199584230445301,
+    "e-4": 1.4897978422797282,
+    "e-6": 2.359750044730141,
+    "e-8": 3.2285553825621136
+   },
+   "tail_rate_in_gap_times_run": 2.3028422401344684,
+   "decay_times_in_gap_times_reference": {
+    "e-2": 0.612801993534526,
+    "e-4": 1.4744834734908132,
+    "e-6": 2.3378006129719173,
+    "e-8": 3.2011222597673687
+   },
+   "tail_rate_in_gap_times_reference": 2.316633604173659,
+   "kinetic_end_over_start": 3.577169400254354e-05,
+   "exchange_core_positive_from_in_gap_times_run": null,
+   "exchange_core_returned_over_steady_run": 0.0,
+   "exchange_core_positive_from_in_gap_times_reference": null,
+   "exchange_core_returned_over_steady_reference": 0.0
+  }
  },
  {
   "name": "j010",
+  "phase": "start",
   "micro_inertia_factor": 10.0,
   "samples": 51,
   "time": 0.7649999999999998,
-  "velocity_rms_over_wall_speed": 0.004160591289929826,
-  "spin_rms_over_omega": 0.02115050028851418,
-  "spin_largest_over_omega": 2.9005640773475045,
-  "spin_last_rms_over_omega": 0.010386262183943812
+  "time_in_gap_times": 3.824999999999999,
+  "velocity_rms_over_wall_speed": 0.0017615534882395685,
+  "spin_rms_over_omega": 0.008082599981388877,
+  "spin_largest_over_omega": 2.9005464841121142,
+  "spin_last_rms_over_omega": 0.005101079918743116,
+  "energy": {
+   "steady_kinetic": 0.1693976537253365,
+   "kinetic_rms_over_steady": 0.004140992847936826,
+   "spin_rms_over_steady": 4.211035856119917e-05,
+   "spin_largest_over_steady": 0.055124141801634816,
+   "exchange_core": {
+    "rms_difference_over_scale": 0.0006325069081540431,
+    "largest_over_scale": -0.13731406612029518,
+    "largest_run_over_scale": -0.13542310556332848,
+    "integral_over_steady": -0.09755568923533404,
+    "integral_run_over_steady": -0.09744749612015847
+   },
+   "exchange_wall": {
+    "rms_difference_over_scale": 0.0023322503858051306,
+    "largest_over_scale": -0.7184245682469109,
+    "largest_run_over_scale": -0.7340802744815831,
+    "integral_over_steady": -0.235701238956073,
+    "integral_run_over_steady": -0.23731629915093844
+   },
+   "dissipation_rotation": {
+    "rms_difference_over_scale": 0.0014230070769551506,
+    "largest_over_scale": 0.6697578474318024,
+    "largest_run_over_scale": 0.6794130376299224,
+    "integral_over_steady": 0.16684447286176218,
+    "integral_run_over_steady": 0.16745187883019105
+   },
+   "dissipation_gradient": {
+    "rms_difference_over_scale": 0.0004091617950133469,
+    "largest_over_scale": 0.06447425731469027,
+    "largest_run_over_scale": 0.06546847289313512,
+    "integral_over_steady": 0.12174372140667065,
+    "integral_run_over_steady": 0.12258845174939702
+   }
+  }
+ },
+ {
+  "name": "j010_stop",
+  "phase": "stop",
+  "micro_inertia_factor": 10.0,
+  "samples": 62,
+  "time": 0.9299999999999997,
+  "time_in_gap_times": 4.649999999999999,
+  "velocity_rms_over_wall_speed": 0.0009116918104315304,
+  "spin_rms_over_omega": 0.00443735877365785,
+  "spin_largest_over_omega": 1.894618812492607,
+  "spin_last_rms_over_omega": 0.0007012979957722913,
+  "energy": {
+   "steady_kinetic": 0.1693976537253365,
+   "kinetic_rms_over_steady": 0.0009203408569824992,
+   "spin_rms_over_steady": 0.00010440757515737114,
+   "spin_largest_over_steady": 0.053956762879637896,
+   "exchange_core": {
+    "rms_difference_over_scale": 0.00031459898594410265,
+    "largest_over_scale": -0.03565179157910277,
+    "largest_run_over_scale": -0.03391561658544902,
+    "integral_over_steady": -0.004979649137738881,
+    "integral_run_over_steady": -0.004636879745497812
+   },
+   "exchange_wall": {
+    "rms_difference_over_scale": 0.0003977852514640824,
+    "largest_over_scale": -0.5208716306488415,
+    "largest_run_over_scale": -0.5224481322911596,
+    "integral_over_steady": -0.08212979998070075,
+    "integral_run_over_steady": -0.08274769487051553
+   },
+   "dissipation_rotation": {
+    "rms_difference_over_scale": 0.0002082075800193265,
+    "largest_over_scale": 0.5639256958999017,
+    "largest_run_over_scale": 0.5622107266487657,
+    "integral_over_steady": 0.09202408925155629,
+    "integral_run_over_steady": 0.09184545195927912
+   },
+   "dissipation_gradient": {
+    "rms_difference_over_scale": 0.00018950642101800243,
+    "largest_over_scale": 0.05252596086619409,
+    "largest_run_over_scale": 0.05313751060058021,
+    "integral_over_steady": 0.041360275782864546,
+    "integral_run_over_steady": 0.041882265841409194
+   },
+   "decay_times_in_gap_times_run": {
+    "e-2": 0.5565830233442666,
+    "e-4": 1.5026433362104692,
+    "e-6": 2.5262966567365397,
+    "e-8": 3.5598667971172735
+   },
+   "tail_rate_in_gap_times_run": 1.9341681675767084,
+   "decay_times_in_gap_times_reference": {
+    "e-2": 0.5501471835809026,
+    "e-4": 1.486802360644959,
+    "e-6": 2.5032903633237114,
+    "e-8": 3.5314129358096547
+   },
+   "tail_rate_in_gap_times_reference": 1.94356064750141,
+   "kinetic_end_over_start": 4.073486527970883e-05,
+   "exchange_core_positive_from_in_gap_times_run": 0.6374999999999997,
+   "exchange_core_returned_over_steady_run": 0.0036425809804096327,
+   "exchange_core_positive_from_in_gap_times_reference": 0.6374999999999997,
+   "exchange_core_returned_over_steady_reference": 0.00362737641627065
+  }
  },
  {
   "name": "j100",
+  "phase": "start",
   "micro_inertia_factor": 100.0,
+  "samples": 134,
+  "time": 2.0099999999999993,
+  "time_in_gap_times": 10.049999999999995,
+  "velocity_rms_over_wall_speed": 0.001061241656301553,
+  "spin_rms_over_omega": 0.0027992442888570878,
+  "spin_largest_over_omega": 1.7178235297586446,
+  "spin_last_rms_over_omega": 0.0023737567488864666,
+  "energy": {
+   "steady_kinetic": 0.1693976537253365,
+   "kinetic_rms_over_steady": 0.002628528956479516,
+   "spin_rms_over_steady": 0.0005123231714647647,
+   "spin_largest_over_steady": 0.449409693539777,
+   "exchange_core": {
+    "rms_difference_over_scale": 0.0006413351367792788,
+    "largest_over_scale": -0.2102077315879533,
+    "largest_run_over_scale": -0.20872852730014427,
+    "integral_over_steady": -0.7823246035963,
+    "integral_run_over_steady": -0.7809742908473145
+   },
+   "exchange_wall": {
+    "rms_difference_over_scale": 0.0018401218515456893,
+    "largest_over_scale": -0.852946155655863,
+    "largest_run_over_scale": -0.8709313386951343,
+    "integral_over_steady": -0.7452567673271473,
+    "integral_run_over_steady": -0.7458732745201976
+   },
+   "dissipation_rotation": {
+    "rms_difference_over_scale": 0.0011671489260149444,
+    "largest_over_scale": 0.9629819263394567,
+    "largest_run_over_scale": 0.974453654239335,
+    "integral_over_steady": 0.9287110618281793,
+    "integral_run_over_steady": 0.9280761623375752
+   },
+   "dissipation_gradient": {
+    "rms_difference_over_scale": 9.887395056513518e-05,
+    "largest_over_scale": 0.021208733121958225,
+    "largest_run_over_scale": 0.021161486187898104,
+    "integral_over_steady": 0.15134179425867667,
+    "integral_run_over_steady": 0.15175760291841955
+   }
+  }
+ },
+ {
+  "name": "j100_stop",
+  "phase": "stop",
+  "micro_inertia_factor": 100.0,
+  "samples": 117,
+  "time": 1.7549999999999994,
+  "time_in_gap_times": 8.774999999999997,
+  "velocity_rms_over_wall_speed": 0.0005691275264581413,
+  "spin_rms_over_omega": 0.0016744536894001741,
+  "spin_largest_over_omega": 1.8958925192216451,
+  "spin_last_rms_over_omega": 0.0006537573125584303,
+  "energy": {
+   "steady_kinetic": 0.1693976537253365,
+   "kinetic_rms_over_steady": 0.0005944683952466658,
+   "spin_rms_over_steady": 0.0001864653097583587,
+   "spin_largest_over_steady": 0.539567628796379,
+   "exchange_core": {
+    "rms_difference_over_scale": 0.0003657899286513733,
+    "largest_over_scale": -0.05282957980155197,
+    "largest_run_over_scale": -0.05061081312529326,
+    "integral_over_steady": 0.004451261349556524,
+    "integral_run_over_steady": 0.0053528633837092955
+   },
+   "exchange_wall": {
+    "rms_difference_over_scale": 0.0007022755490903227,
+    "largest_over_scale": -0.6222691226652004,
+    "largest_run_over_scale": -0.6259441039969039,
+    "integral_over_steady": -0.13617044338109577,
+    "integral_run_over_steady": -0.13804769177488968
+   },
+   "dissipation_rotation": {
+    "rms_difference_over_scale": 0.0002287442552834992,
+    "largest_over_scale": 0.8351274198539373,
+    "largest_run_over_scale": 0.8355789672804774,
+    "integral_over_steady": 0.598033344815794,
+    "integral_run_over_steady": 0.5988744682907071
+   },
+   "dissipation_gradient": {
+    "rms_difference_over_scale": 1.2166507725750608e-05,
+    "largest_over_scale": 0.02209436731181698,
+    "largest_run_over_scale": 0.022189370825110744,
+    "integral_over_steady": 0.046095115157456984,
+    "integral_run_over_steady": 0.04616029145272153
+   },
+   "decay_times_in_gap_times_run": {
+    "e-2": 0.4845902049582392,
+    "e-4": 1.2030326963270794,
+    "e-6": 2.2150408627955356,
+    "e-8": 5.103983482183816
+   },
+   "tail_rate_in_gap_times_run": 0.48128164494141984,
+   "decay_times_in_gap_times_reference": {
+    "e-2": 0.4797308274297346,
+    "e-4": 1.1916000419373727,
+    "e-6": 2.192715033016553,
+    "e-8": 5.052708541530826
+   },
+   "tail_rate_in_gap_times_reference": 0.4817923388446215,
+   "kinetic_end_over_start": 7.161950057030506e-05,
+   "exchange_core_positive_from_in_gap_times_run": 0.8999999999999997,
+   "exchange_core_returned_over_steady_run": 0.024189073690255136,
+   "exchange_core_positive_from_in_gap_times_reference": 0.8999999999999997,
+   "exchange_core_returned_over_steady_reference": 0.023971305765688088
+  }
+ },
+ {
+  "name": "newtonian",
+  "phase": "start",
+  "micro_inertia_factor": null,
   "samples": 51,
   "time": 0.7649999999999998,
-  "velocity_rms_over_wall_speed": 0.003388828446322303,
-  "spin_rms_over_omega": 0.007151784725174512,
-  "spin_largest_over_omega": 1.3347802996097644,
-  "spin_last_rms_over_omega": 0.007903486532799483
+  "time_in_gap_times": 3.824999999999999,
+  "velocity_rms_over_wall_speed": 0.0018422117811751212,
+  "spin_rms_over_omega": 0.0,
+  "spin_largest_over_omega": 0.0,
+  "spin_last_rms_over_omega": 0.0,
+  "energy": {
+   "steady_kinetic": 0.16667588238142012,
+   "kinetic_rms_over_steady": 0.0045315649738788336,
+   "spin_rms_over_steady": 0.0,
+   "spin_largest_over_steady": 0.0,
+   "exchange_core": {
+    "rms_difference_over_scale": 0.0,
+    "largest_over_scale": 0.0,
+    "largest_run_over_scale": 0.0,
+    "integral_over_steady": 0.0,
+    "integral_run_over_steady": 0.0
+   },
+   "exchange_wall": {
+    "rms_difference_over_scale": 0.0,
+    "largest_over_scale": 0.0,
+    "largest_run_over_scale": 0.0,
+    "integral_over_steady": 0.0,
+    "integral_run_over_steady": 0.0
+   },
+   "dissipation_rotation": {
+    "rms_difference_over_scale": 0.0,
+    "largest_over_scale": 0.0,
+    "largest_run_over_scale": 0.0,
+    "integral_over_steady": 0.0,
+    "integral_run_over_steady": 0.0
+   },
+   "dissipation_gradient": {
+    "rms_difference_over_scale": 0.0,
+    "largest_over_scale": 0.0,
+    "largest_run_over_scale": 0.0,
+    "integral_over_steady": 0.0,
+    "integral_run_over_steady": 0.0
+   }
+  }
+ },
+ {
+  "name": "newtonian_stop",
+  "phase": "stop",
+  "micro_inertia_factor": null,
+  "samples": 65,
+  "time": 0.9749999999999996,
+  "time_in_gap_times": 4.874999999999998,
+  "velocity_rms_over_wall_speed": 0.000930223233708785,
+  "spin_rms_over_omega": 0.0,
+  "spin_largest_over_omega": 0.0,
+  "spin_last_rms_over_omega": 0.0,
+  "energy": {
+   "steady_kinetic": 0.16667588238142012,
+   "kinetic_rms_over_steady": 0.0009699640733621406,
+   "spin_rms_over_steady": 0.0,
+   "spin_largest_over_steady": 0.0,
+   "exchange_core": {
+    "rms_difference_over_scale": 0.0,
+    "largest_over_scale": 0.0,
+    "largest_run_over_scale": 0.0,
+    "integral_over_steady": 0.0,
+    "integral_run_over_steady": 0.0
+   },
+   "exchange_wall": {
+    "rms_difference_over_scale": 0.0,
+    "largest_over_scale": 0.0,
+    "largest_run_over_scale": 0.0,
+    "integral_over_steady": 0.0,
+    "integral_run_over_steady": 0.0
+   },
+   "dissipation_rotation": {
+    "rms_difference_over_scale": 0.0,
+    "largest_over_scale": 0.0,
+    "largest_run_over_scale": 0.0,
+    "integral_over_steady": 0.0,
+    "integral_run_over_steady": 0.0
+   },
+   "dissipation_gradient": {
+    "rms_difference_over_scale": 0.0,
+    "largest_over_scale": 0.0,
+    "largest_run_over_scale": 0.0,
+    "integral_over_steady": 0.0,
+    "integral_run_over_steady": 0.0
+   },
+   "decay_times_in_gap_times_run": {
+    "e-2": 0.7661223220387967,
+    "e-4": 1.7824865626574848,
+    "e-6": 2.799046057985049,
+    "e-8": 3.814774362881218
+   },
+   "tail_rate_in_gap_times_run": 1.9695691781636944,
+   "decay_times_in_gap_times_reference": {
+    "e-2": 0.7582664658278494,
+    "e-4": 1.766247876055624,
+    "e-6": 2.7756499228129443,
+    "e-8": 3.78505559887038
+   },
+   "tail_rate_in_gap_times_reference": 1.9813639166036088,
+   "kinetic_end_over_start": 4.153158976728049e-05,
+   "exchange_core_positive_from_in_gap_times_run": null,
+   "exchange_core_returned_over_steady_run": 0.0,
+   "exchange_core_positive_from_in_gap_times_reference": null,
+   "exchange_core_returned_over_steady_reference": 0.0
+  }
  }
 ]

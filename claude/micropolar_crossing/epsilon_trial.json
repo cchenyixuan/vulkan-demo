@@ -1,0 +1,90 @@
+{
+ "note": "the trial of numerics.epsilon_squared_factor (claude/micropolar_mechanism_report.md, 0.1): the runs' records are logs/micropolar_mechanism/epsilon_trial/ (not tracked); every run with V7_DELTA_DENSITY=1",
+ "couette": [
+  {
+   "epsilon_squared_factor": 1e-06,
+   "run": "n100_l10",
+   "control": "n100_newtonian",
+   "time": 2.0099999999999993,
+   "change_exact": 0.0650160015546839,
+   "change_fit": 0.06624825463375883,
+   "fit_error_over_change": 0.018953073852726883,
+   "control_fit_deviation": 5.474842771469035e-05,
+   "fit_deviation": 0.0012118395335709575,
+   "velocity_rms_over_wall_speed": 0.0005172975788853419,
+   "spin_rms_over_omega": 0.0036962731589687873,
+   "radial_moment_over_omega": -2.1469216921112396e-06,
+   "torque_window_drift": 0.0002917291698176686
+  },
+  {
+   "epsilon_squared_factor": 0.00010000000000000002,
+   "run": "n100_l10_eps1e-4",
+   "control": "n100_newtonian_eps1e-4",
+   "time": 2.0099999999999993,
+   "change_exact": 0.0650160015546839,
+   "change_fit": 0.06650896655642913,
+   "fit_error_over_change": 0.022963039344852963,
+   "control_fit_deviation": -3.209184204433502e-05,
+   "fit_deviation": 0.00136968718058883,
+   "velocity_rms_over_wall_speed": 0.0005032980270116117,
+   "spin_rms_over_omega": 0.0036269621382794327,
+   "radial_moment_over_omega": -2.2381430654411793e-06,
+   "torque_window_drift": 0.0002537543691455257
+  }
+ ],
+ "dipole": [
+  {
+   "epsilon_squared_factor": 1e-06,
+   "run": "control_n250",
+   "end_time": 0.5,
+   "enstrophy_largest": 857.0481664610721,
+   "enstrophy_largest_time": 0.38,
+   "kinetic_energy_end": 1.0096298786573268,
+   "largest_speed": 12.186976628767487,
+   "particles_outside_box": 0
+  },
+  {
+   "epsilon_squared_factor": 1e-06,
+   "run": "mp_l50_n250",
+   "end_time": 0.5,
+   "enstrophy_largest": 734.750713762542,
+   "enstrophy_largest_time": 0.38,
+   "kinetic_energy_end": 0.9726327877138715,
+   "largest_speed": 12.137720055078631,
+   "particles_outside_box": 0
+  },
+  {
+   "epsilon_squared_factor": 0.00010000000000000002,
+   "run": "control_n250_eps1e-4",
+   "end_time": 0.5,
+   "enstrophy_largest": 858.5858284178083,
+   "enstrophy_largest_time": 0.38,
+   "kinetic_energy_end": 1.0094133525952136,
+   "largest_speed": 12.201980842936132,
+   "particles_outside_box": 0
+  },
+  {
+   "epsilon_squared_factor": 0.00010000000000000002,
+   "run": "mp_l50_n250_eps1e-4",
+   "end_time": 0.5,
+   "enstrophy_largest": 736.5842789641641,
+   "enstrophy_largest_time": 0.38,
+   "kinetic_energy_end": 0.9733010503747318,
+   "largest_speed": 12.136707723548836,
+   "particles_outside_box": 0
+  }
+ ],
+ "bearing": [
+  {
+   "epsilon_squared_factor": 1e-06,
+   "run": "e06_n100_m5",
+   "time": 0.6014999999999998,
+   "gap_viscous_times": 3.0075,
+   "load": 51758.55677046621,
+   "torque": -10229.926277571509,
+   "load_against_spectral": -0.00668638494417273,
+   "torque_against_spectral": 0.0004045712408677904,
+   "force_x_over_load": -0.00595122854015947
+  }
+ ]
+}

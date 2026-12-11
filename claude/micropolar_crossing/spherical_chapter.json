@@ -17,15 +17,17 @@
    "far_viscosity": 0.05,
    "micro_inertia": 0.015625,
    "viscosity_rotation": 0.001171875,
+   "epsilon_squared_factor": 9.999999999999997e-07,
    "viscosity": 0.08,
    "viscosity_transfer": -0.02,
-   "coupling": 0.06
+   "coupling": 0.06,
+   "density_storage": "delta"
   },
   "devices": [
-   0
+   1
   ],
   "uuids": [
-   "a85cce699d0fb7294c33d0a5981a4666"
+   "ae137c668a40f5acaab90a83f7cda175"
   ],
   "cuts": [],
   "particles": 1875850,
@@ -34,18 +36,18 @@
   "window_start": 12.000000000000002,
   "window_samples": 13,
   "exact_torque": -41.26542945824879,
-  "torque": -41.089073959010335,
-  "torque_radius_spread": 0.004130050709032497,
-  "torque_deviation": -0.004273686268475352,
-  "velocity_rms_error_over_wall_speed": 0.0009543428001433915,
-  "spin_rms_error_over_omega": 0.001894643936945817,
-  "spin_exact_largest_over_omega": 0.29586810009307674,
-  "meridional_rms_over_wall_speed": 0.0009088184581575686,
-  "steps_per_second": 22.048816463299122,
-  "elapsed_seconds": 2907.848040700017,
+  "torque": -41.07088842402435,
+  "torque_radius_spread": 0.00459835662684278,
+  "torque_deviation": -0.00471438288122672,
+  "velocity_rms_error_over_wall_speed": 0.0011113609028584603,
+  "spin_rms_error_over_omega": 0.0018390822132274903,
+  "spin_exact_largest_over_omega": 0.2958686875191803,
+  "meridional_rms_over_wall_speed": 0.0009003377752334595,
+  "steps_per_second": 40.94356109077728,
+  "elapsed_seconds": 1566.647086400073,
   "torque_change_exact": 0.1493294884907861,
   "control": "r10_newtonian",
-  "torque_change": 0.14994770322210704
+  "torque_change": 0.14993029429699356
  },
  "r10_m2_follow": {
   "name": "r10_m2_follow",
@@ -65,15 +67,17 @@
    "far_viscosity": 0.05,
    "micro_inertia": 0.015625,
    "viscosity_rotation": 0.001171875,
+   "epsilon_squared_factor": 9.999999999999997e-07,
    "viscosity": 0.08,
    "viscosity_transfer": -0.02,
-   "coupling": 0.06
+   "coupling": 0.06,
+   "density_storage": "delta"
   },
   "devices": [
-   0
+   1
   ],
   "uuids": [
-   "fb83f0dafd9e1d38dc05e7ae643e22a8"
+   "ae137c668a40f5acaab90a83f7cda175"
   ],
   "cuts": [],
   "particles": 1875850,
@@ -82,18 +86,18 @@
   "window_start": 12.000000000000002,
   "window_samples": 13,
   "exact_torque": -50.4324405171035,
-  "torque": -50.36625991836395,
-  "torque_radius_spread": 0.005501715366331009,
-  "torque_deviation": -0.0013122624656068949,
-  "velocity_rms_error_over_wall_speed": 0.0002175518701873656,
-  "spin_rms_error_over_omega": 0.0027369785703775713,
-  "spin_exact_largest_over_omega": 0.9706197539204579,
-  "meridional_rms_over_wall_speed": 0.0011020775848249737,
-  "steps_per_second": 34.54122977996887,
-  "elapsed_seconds": 1859.8986309000757,
+  "torque": -50.32008318391602,
+  "torque_radius_spread": 0.00520798008098771,
+  "torque_deviation": -0.0022278781680092896,
+  "velocity_rms_error_over_wall_speed": 0.0006027594669027068,
+  "spin_rms_error_over_omega": 0.0021837838759011753,
+  "spin_exact_largest_over_omega": 0.9706305669527167,
+  "meridional_rms_over_wall_speed": 0.001077409700650239,
+  "steps_per_second": 40.584327480472396,
+  "elapsed_seconds": 1580.4808427998796,
   "torque_change_exact": 0.40465013508487546,
   "control": "r10_newtonian",
-  "torque_change": 0.40958554993935214
+  "torque_change": 0.40889545576233366
  },
  "r10_m2_k2": {
   "name": "r10_m2_k2",
@@ -113,9 +117,11 @@
    "far_viscosity": 0.05,
    "micro_inertia": 0.015625,
    "viscosity_rotation": 0.001171875,
+   "epsilon_squared_factor": 9.999999999999997e-07,
    "viscosity": 0.08,
    "viscosity_transfer": -0.02,
-   "coupling": 0.06
+   "coupling": 0.06,
+   "density_storage": "delta"
   },
   "devices": [
    0,
@@ -134,18 +140,18 @@
   "window_start": 12.000000000000002,
   "window_samples": 13,
   "exact_torque": -41.26542945824879,
-  "torque": -41.0883407549301,
-  "torque_radius_spread": 0.005331475104466351,
-  "torque_deviation": -0.004291454266769801,
-  "velocity_rms_error_over_wall_speed": 0.0009387988697019296,
-  "spin_rms_error_over_omega": 0.0018938008802601937,
-  "spin_exact_largest_over_omega": 0.295868550107558,
-  "meridional_rms_over_wall_speed": 0.0009100016928667972,
-  "steps_per_second": 20.902794280856615,
-  "elapsed_seconds": 3082.219653500011,
+  "torque": -41.063809261350606,
+  "torque_radius_spread": 0.005154523999206236,
+  "torque_deviation": -0.004885934777491552,
+  "velocity_rms_error_over_wall_speed": 0.0011191178815274589,
+  "spin_rms_error_over_omega": 0.0018407605740355213,
+  "spin_exact_largest_over_omega": 0.2958681254537398,
+  "meridional_rms_over_wall_speed": 0.0008987588696932029,
+  "steps_per_second": 46.921911546558924,
+  "elapsed_seconds": 1375.7016200996004,
   "torque_change_exact": 0.1493294884907861,
   "control": "r10_newtonian",
-  "torque_change": 0.14992718325738608
+  "torque_change": 0.14973208715005404
  },
  "r10_newtonian": {
   "name": "r10_newtonian",
@@ -165,15 +171,17 @@
    "far_viscosity": 0.05,
    "micro_inertia": 0.015625,
    "viscosity_rotation": 0.001171875,
+   "epsilon_squared_factor": 9.999999999999997e-07,
    "viscosity": 0.05,
    "viscosity_transfer": -0.05,
-   "coupling": 0.0
+   "coupling": 0.0,
+   "density_storage": "delta"
   },
   "devices": [
-   0
+   1
   ],
   "uuids": [
-   "a85cce699d0fb7294c33d0a5981a4666"
+   "ae137c668a40f5acaab90a83f7cda175"
   ],
   "cuts": [],
   "particles": 1875850,
@@ -182,14 +190,14 @@
   "window_start": 12.000000000000002,
   "window_samples": 13,
   "exact_torque": -35.903916041026214,
-  "torque": -35.73125442477115,
-  "torque_radius_spread": 0.003985708072210014,
-  "torque_deviation": -0.0048089911991151535,
-  "velocity_rms_error_over_wall_speed": 0.0010655942003806914,
+  "torque": -35.71598089702726,
+  "torque_radius_spread": 0.003727361844625298,
+  "torque_deviation": -0.005234391250921178,
+  "velocity_rms_error_over_wall_speed": 0.0011340757128134606,
   "spin_rms_error_over_omega": 0.0,
   "spin_exact_largest_over_omega": 0.0,
-  "meridional_rms_over_wall_speed": 0.0011841895595034694,
-  "steps_per_second": 21.98025321677446,
-  "elapsed_seconds": 2914.515421900025
+  "meridional_rms_over_wall_speed": 0.0011695152607648267,
+  "steps_per_second": 40.95663022738774,
+  "elapsed_seconds": 1569.5435550000984
  }
 }

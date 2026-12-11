@@ -1,7 +1,7 @@
 """
 Figure 09 - where a micropolar fluid differs from a Newtonian one: the relative change D of the torque between
-concentric cylinders (R1 = 4 g, R2 = 5 g, w_b = 0) over the coupling number N = sqrt(kappa / (2 mu + kappa)) and
-m = g / (2 l), from the closed form, with the runs on it.
+concentric cylinders (R1 = 4 g, R2 = 5 g, w_b = 0) over the coupling number N_c = sqrt(kappa / (2 mu + kappa)) and
+m_l = g / (2 l), from the closed form, with the runs on it.
 
 D = T / T_N - 1: the torque on the turning cylinder over that of the Newtonian fluid of viscosity mu + kappa / 2,
 minus one.
@@ -10,7 +10,7 @@ minus one.
       twelve runs, one symbol per kappa / mu, the same as in (b)
   (b) D against m along the three columns of (a): closed form (lines) and what the runs give (symbols)
 
-Runs: experiment/wall_crossing/micropolar_couette.py (logs/micropolar/couette/<run>/summary.json); D of a run =
+Runs: experiment/wall_crossing/micropolar_couette.py (logs/micropolar_mechanism/couette/<run>/summary.json); D of a run =
 its torque from the profile fit over that of the Newtonian control of the same resolution, minus one. The numbers
 the figure draws are kept as data/fig_09_effect_map.json.
 
@@ -126,7 +126,7 @@ def main() -> None:
     plain_ticks(map_axis.yaxis, [1, 2, 5, 10, 20])
     map_axis.set_xlim(numbers[0], numbers[-1])
     map_axis.set_ylim(lengths[0], lengths[-1])
-    map_axis.set_xlabel(style.math(r"N = \sqrt{\kappa\,/\,(2\mu + \kappa)}"))
+    map_axis.set_xlabel(style.math(r"N_c = \sqrt{\kappa\,/\,(2\mu + \kappa)}"))
     map_axis.set_ylabel(style.math(style.GAP_OVER_TWO_LENGTHS))
     upper = map_axis.secondary_xaxis("top", functions=(lambda value: value, lambda value: value))
     marks = [0.1, 0.5, 1.0, 3.0, 10.0]

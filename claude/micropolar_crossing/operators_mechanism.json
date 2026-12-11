@@ -1,0 +1,78 @@
+[
+ {
+  "case": "units_2d",
+  "dimension": 2,
+  "particles": 23552,
+  "particles_within_h_of_a_wall": 4674,
+  "omega": 2.0,
+  "coupling_over_nu": 0.75,
+  "length_over_dx": 5.0,
+  "curl_v_error_over_2_omega": {
+   "largest": 0.000895945231119688,
+   "rms": 0.000884957985842169,
+   "largest_near_wall": 0.000895945231119688,
+   "rms_near_wall": 0.0008856018300985126,
+   "largest_away_from_walls": 0.0008945465087889515,
+   "rms_away_from_walls": 0.0008847985042209718
+  },
+  "curl_w_exact": [
+   -1.2,
+   -1.8,
+   0.0
+  ],
+  "curl_w_error_over_exact": {
+   "largest": 0.0008989969889324398,
+   "rms": 0.0008849842894476724,
+   "largest_near_wall": 0.0008989969889324398,
+   "rms_near_wall": 0.0008856210028070478,
+   "largest_away_from_walls": 0.000894795628851496,
+   "rms_away_from_walls": 0.0008848265749599276
+  },
+  "laplacian_w_times_h_over_gradient": {
+   "largest": 0.03466818550351068,
+   "rms": 0.004138823467916383,
+   "largest_near_wall": 0.03158761175497382,
+   "rms_near_wall": 0.0064484405424501045,
+   "largest_away_from_walls": 0.03466818550351068,
+   "rms_away_from_walls": 0.0033280120282124597
+  }
+ },
+ {
+  "case": "units_3d",
+  "dimension": 3,
+  "particles": 234330,
+  "particles_within_h_of_a_wall": 96456,
+  "omega": 0.2,
+  "coupling_over_nu": 0.75,
+  "length_over_dx": 5.0,
+  "curl_v_error_over_2_omega": {
+   "largest": 0.000928426955094125,
+   "rms": 0.000923074413139991,
+   "largest_near_wall": 0.000928426955094125,
+   "rms_near_wall": 0.0009227658690745306,
+   "largest_away_from_walls": 0.0009274954947952535,
+   "rms_away_from_walls": 0.0009232902078129489
+  },
+  "curl_w_exact": [
+   -0.35280230052578954,
+   -0.16744539468244382,
+   0.028215152489872303
+  ],
+  "curl_w_error_over_exact": {
+   "largest": 0.0009304678368646784,
+   "rms": 0.0009230630082565087,
+   "largest_near_wall": 0.0009304678368646784,
+   "rms_near_wall": 0.0009227625485209905,
+   "largest_away_from_walls": 0.0009279192354771598,
+   "rms_away_from_walls": 0.0009232731503395125
+  },
+  "laplacian_w_times_h_over_gradient": {
+   "largest": 0.024464045814232994,
+   "rms": 0.0040214363922303886,
+   "largest_near_wall": 0.024464045814232994,
+   "rms_near_wall": 0.004729912762981409,
+   "largest_away_from_walls": 0.015404583658847797,
+   "rms_away_from_walls": 0.0034401123662589914
+  }
+ }
+]

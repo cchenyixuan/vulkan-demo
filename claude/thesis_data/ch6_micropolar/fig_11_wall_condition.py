@@ -2,9 +2,9 @@
 Figure 11 - the wall condition of the micro-rotation on a turning wall: w_b = 0 against w_b = Omega (the wall's
 angular velocity; micro_rotation: follow), in the three geometries of the chapter.
 
-  (a) the journal bearing (eccentricity ratio 0.6, m = 5): w on the circle at 0.3 of the narrowest gap from the
+  (a) the journal bearing (eccentricity ratio 0.6, m_l = 5): w on the circle at 0.3 of the narrowest gap from the
       journal
-  (b) the concentric spheres (m = 2): the radial functions A = w_r / cos and B = w_theta / sin
+  (b) the concentric spheres (m_l = 2): the radial functions A = w_r / cos and B = w_theta / sin
   (c) the change of the torque (and of the bearing's load) against the Newtonian fluid: reference (bars), runs
       (markers)
 
@@ -110,7 +110,10 @@ def main() -> None:
     bearing_axis.set_xlim(-1.0, 1.0)
     bearing_axis.set_xlabel(style.math(r"\theta\,/\,\pi"))
     bearing_axis.set_ylabel(style.math(style.SPIN))
-    bearing_axis.legend(loc="upper center", handletextpad=0.2, borderaxespad=0.5)
+    low, high = bearing_axis.get_ylim()
+    bearing_axis.set_ylim(low, high + 0.62 * (high - low))          # room for the key above the curves
+    bearing_axis.legend(loc="upper center", handletextpad=0.2, borderaxespad=0.5, labelspacing=0.3,
+                        title="lines: references\nsymbols: the runs", title_fontsize=style.FONT_SIZE - 1.5)
 
     gap = spherical.GAP
     for key in ("zero", "follow"):
@@ -141,10 +144,19 @@ def main() -> None:
     change_axis.set_xticklabels(labels, fontsize=style.FONT_SIZE - 2.0)
     change_axis.tick_params(axis="x", length=0.0)
     change_axis.set_xlim(-0.6, len(order) - 0.4)
-    change_axis.set_ylabel("change (%)")
+    change_axis.set_ylabel("change vs. Newtonian (%)")
+    key = [(plt.Rectangle((0, 0), 1, 1, facecolor=style.GRID, edgecolor=style.INK, linewidth=0.6),
+            "reference, " + names["zero"]),
+           (plt.Rectangle((0, 0), 1, 1, facecolor="white", edgecolor=style.INK, linewidth=0.6),
+            "reference, " + names["follow"]),
+           (plt.Line2D([], [], **{**style.run_markers(1), "markersize": 4.2}), "run, " + names["zero"]),
+           (plt.Line2D([], [], **{**style.run_markers(1, filled=False), "markersize": 4.2}), "run, " + names["follow"])]
+    change_axis.legend([handle for handle, _ in key], [label for _, label in key], loc="upper left",
+                       handletextpad=0.4, borderaxespad=0.5, labelspacing=0.25, handlelength=1.2,
+                       fontsize=style.FONT_SIZE - 2.0)
     for axis, letter in zip((bearing_axis, sphere_axis, change_axis), "abc"):
         style.panel_letter(axis, letter)
-    figure.subplots_adjust(left=0.08, right=0.99, bottom=0.2, top=0.91, wspace=0.4)
+    figure.subplots_adjust(left=0.08, right=0.99, bottom=0.2, top=0.91, wspace=0.44)
     style.save(figure, STEM)
     for row in data["changes"]:
         print(f"  {row['geometry']:>18}, {row['condition']:>6}: run {100 * row['run']:+.2f} %, reference "

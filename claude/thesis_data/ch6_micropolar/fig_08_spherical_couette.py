@@ -1,6 +1,6 @@
 """
 Figure 08 - the 3-D example: a micropolar fluid between two concentric spheres, the inner one turning about z
-(R2 = 2 R1, Re = 1, kappa / mu = 3, m = g / (2 l) = 2, w = 0 on both spheres), 1.9 million particles, against the
+(R2 = 2 R1, Re = 1, kappa / mu = 3, m_l = g / (2 l) = 2, w = 0 on both spheres), 1.9 million particles, against the
 radial boundary-value solution of the creeping flow.
 
   (a) the gap cut open: the magnitude of the micro-rotation on two meridional planes
@@ -11,7 +11,7 @@ Colours: the run's averages over the azimuth and the last fifth of the time (bin
 theta). Black lines in (b), (c): the reference's contours at the colour bar's ticks; yellow dashes: the run's own.
 (d): lines = reference, markers = runs (open = the Newtonian control).
 
-Runs: experiment/wall_crossing/micropolar_spherical_couette.py (logs/micropolar/spherical/<run>/). What the figure
+Runs: experiment/wall_crossing/micropolar_spherical_couette.py (logs/micropolar_mechanism/spherical/<run>/). What the figure
 draws is kept as data/fig_08_spherical_couette.npz.
 
 Run from the repository root:  python claude/thesis_data/ch6_micropolar/fig_08_spherical_couette.py
@@ -223,7 +223,9 @@ def main() -> None:
     profile_axis.set_xlim(0.0, 1.0)
     profile_axis.set_xlabel(style.math(style.RADIUS_IN_GAP))
     profile_axis.set_ylabel(style.math(r"f\,/\,(\Omega R_1),\ A\,/\,\Omega,\ B\,/\,\Omega"))
-    profile_axis.legend(loc="upper right", ncol=2, handletextpad=0.3, columnspacing=1.2, borderaxespad=0.6)
+    profile_axis.legend(loc="upper right", ncol=2, handletextpad=0.3, columnspacing=1.2, borderaxespad=0.6,
+                        title="lines: radial problem (dotted: Newtonian); symbols: the runs",
+                        title_fontsize=style.FONT_SIZE - 1.0)
     style.panel_letter(profile_axis, "d")
     style.save(figure, STEM)
     print(f"  {RUN}: torque {100 * float(data['run_torque_deviation']):+.2f} % of the reference, control "

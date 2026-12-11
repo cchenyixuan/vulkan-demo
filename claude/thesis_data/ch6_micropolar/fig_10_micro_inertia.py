@@ -1,12 +1,12 @@
 """
-Figure 10 - the micro-inertia in a transient: the start-up of the Couette flow of figure 01 (m = 5, w_b = 0) from
-rest for Theta = j l^2, j = 1, 10, 100, against the time-dependent radial problem.
+Figure 10 - the micro-inertia in a transient: the start-up of the Couette flow of figure 01 (m_l = 5, w_b = 0) from
+rest for the micro-inertia j = l^2, 10 l^2, 100 l^2, against the time-dependent radial problem.
 
-  (a) w(r) at four times, j = 1 (the micro-rotation follows the vorticity)
-  (b) the same times, j = 100 (it lags)
+  (a) w(r) at four times, j = l^2 (the micro-rotation follows the vorticity)
+  (b) the same times, j = 100 l^2 (it lags)
   (c) w in the middle of the gap against time for the three values, with the steady value
 
-Runs and reference: experiment/wall_crossing/micropolar_startup.py (logs/micropolar/startup/<run>/). What the figure
+Runs and reference: experiment/wall_crossing/micropolar_startup.py (logs/micropolar_mechanism/startup/<run>/). What the figure
 draws is kept as data/fig_10_micro_inertia.npz.
 
 Run from the repository root:  python claude/thesis_data/ch6_micropolar/fig_10_micro_inertia.py
@@ -28,7 +28,7 @@ GAP = couette.OUTER - couette.INNER
 
 
 def factor_label(factor) -> str:
-    return style.math(r"\Theta = \ell^{2}" if float(factor) == 1.0 else rf"\Theta = {float(factor):g}\,\ell^{{2}}")
+    return style.math(r"j = \ell^{2}" if float(factor) == 1.0 else rf"j = {float(factor):g}\,\ell^{{2}}")
 
 
 def export() -> dict:
@@ -92,6 +92,8 @@ def main() -> None:
     history_axis.set_xlabel(style.math(r"t\,U\,/\,g"))
     history_axis.set_ylabel(style.math(r"w\,/\,\Omega") + " at mid-gap")
     history_axis.legend(loc="lower right", bbox_to_anchor=(1.0, 0.1), handletextpad=0.2, borderaxespad=0.5)
+    history_axis.text(0.97, 0.96, "lines: radial problem\nsymbols: the runs", transform=history_axis.transAxes,
+                      ha="right", va="top", fontsize=style.FONT_SIZE - 1.5, linespacing=1.3)
     for axis, letter in zip(axes, "abc"):
         style.panel_letter(axis, letter)
     figure.subplots_adjust(left=0.075, right=0.99, bottom=0.17, top=0.9, wspace=0.08)

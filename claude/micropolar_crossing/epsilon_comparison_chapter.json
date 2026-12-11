@@ -1,0 +1,762 @@
+{
+ "old": "tag ch6-eps005: epsilon_squared_factor 0.0025",
+ "new": "epsilon_squared_factor 1e-6, V7_DELTA_DENSITY=1",
+ "rows": [
+  {
+   "case": "Couette n050_l05",
+   "quantity": "fit torque against exact",
+   "old": 0.34992097601966865,
+   "new": 0.21840296432782402,
+   "unit": "%"
+  },
+  {
+   "case": "Couette n050_l05",
+   "quantity": "error of D (fit) over D",
+   "old": 5.965329784583782,
+   "new": 3.9801849820336717,
+   "unit": "%"
+  },
+  {
+   "case": "Couette n050_l05",
+   "quantity": "w rms over Omega",
+   "old": 0.008888134115018749,
+   "new": 0.008028304710120292,
+   "unit": ""
+  },
+  {
+   "case": "Couette n100_l10",
+   "quantity": "fit torque against exact",
+   "old": 0.24397584467290567,
+   "new": 0.11369690666132026,
+   "unit": "%"
+  },
+  {
+   "case": "Couette n100_l10",
+   "quantity": "error of D (fit) over D",
+   "old": 4.06595208545051,
+   "new": 1.9777574830473044,
+   "unit": "%"
+  },
+  {
+   "case": "Couette n100_l10",
+   "quantity": "w rms over Omega",
+   "old": 0.004614715834838766,
+   "new": 0.0036288517175255795,
+   "unit": ""
+  },
+  {
+   "case": "Couette n200_l20",
+   "quantity": "fit torque against exact",
+   "old": 0.21937006343168974,
+   "new": 0.09523198353258433,
+   "unit": "%"
+  },
+  {
+   "case": "Couette n200_l20",
+   "quantity": "error of D (fit) over D",
+   "old": 3.4973969176516873,
+   "new": 1.3867480757629014,
+   "unit": "%"
+  },
+  {
+   "case": "Couette n200_l20",
+   "quantity": "w rms over Omega",
+   "old": 0.0038344845154974173,
+   "new": 0.0029415168781908615,
+   "unit": ""
+  },
+  {
+   "case": "Couette n100_l25",
+   "quantity": "fit torque against exact",
+   "old": 0.5700056964793143,
+   "new": 0.2260552456404774,
+   "unit": "%"
+  },
+  {
+   "case": "Couette n100_l25",
+   "quantity": "error of D (fit) over D",
+   "old": 3.8106286719363487,
+   "new": 1.5468081305955057,
+   "unit": "%"
+  },
+  {
+   "case": "Couette n100_l25",
+   "quantity": "w rms over Omega",
+   "old": 0.008063233560362777,
+   "new": 0.0012282010830297516,
+   "unit": ""
+  },
+  {
+   "case": "Couette n200_l10",
+   "quantity": "fit torque against exact",
+   "old": 0.12791412656480983,
+   "new": 0.06490350831664937,
+   "unit": "%"
+  },
+  {
+   "case": "Couette n200_l10",
+   "quantity": "error of D (fit) over D",
+   "old": 4.033160489132976,
+   "new": 1.7953203641602995,
+   "unit": "%"
+  },
+  {
+   "case": "Couette n200_l10",
+   "quantity": "w rms over Omega",
+   "old": 0.0050984524381979335,
+   "new": 0.005698243189475008,
+   "unit": ""
+  },
+  {
+   "case": "Couette n100_l10_follow",
+   "quantity": "fit torque against exact",
+   "old": 0.28576289157364876,
+   "new": 0.16482491579044023,
+   "unit": "%"
+  },
+  {
+   "case": "Couette n100_l10_follow",
+   "quantity": "error of D (fit) over D",
+   "old": 3.6925225503570083,
+   "new": 2.1883417217577734,
+   "unit": "%"
+  },
+  {
+   "case": "Couette n100_l10_follow",
+   "quantity": "w rms over Omega",
+   "old": 0.005528829009999654,
+   "new": 0.0038101688284559064,
+   "unit": ""
+  },
+  {
+   "case": "Couette n050_newtonian",
+   "quantity": "fit torque against exact",
+   "old": -0.014192656933864622,
+   "new": -0.024515707228289774,
+   "unit": "%"
+  },
+  {
+   "case": "Couette n100_newtonian",
+   "quantity": "fit torque against exact",
+   "old": -0.00422772283726891,
+   "new": -0.007030709548105918,
+   "unit": "%"
+  },
+  {
+   "case": "Couette n200_newtonian",
+   "quantity": "fit torque against exact",
+   "old": 0.00585207876673266,
+   "new": 0.01056626813340511,
+   "unit": "%"
+  },
+  {
+   "case": "Couette n200_l50",
+   "quantity": "fit torque against exact",
+   "old": 0.5932017850420745,
+   "new": 0.21635457248949663,
+   "unit": "%"
+  },
+  {
+   "case": "Couette n200_l50",
+   "quantity": "error of D (fit) over D",
+   "old": 3.8972758565521968,
+   "new": 1.3654148067243619,
+   "unit": "%"
+  },
+  {
+   "case": "Couette n200_l50",
+   "quantity": "w rms over Omega",
+   "old": 0.00788266782725253,
+   "new": 0.00088540511598483,
+   "unit": ""
+  },
+  {
+   "case": "Couette n100_l50",
+   "quantity": "fit torque against exact",
+   "old": 1.1342760447934808,
+   "new": 0.46161110721700815,
+   "unit": "%"
+  },
+  {
+   "case": "Couette n100_l50",
+   "quantity": "error of D (fit) over D",
+   "old": 4.673377916395302,
+   "new": 1.923754468890169,
+   "unit": "%"
+  },
+  {
+   "case": "Couette n100_l50",
+   "quantity": "w rms over Omega",
+   "old": 0.008506874981559342,
+   "new": 0.0005983515357671553,
+   "unit": ""
+  },
+  {
+   "case": "Couette n100_l05",
+   "quantity": "fit torque against exact",
+   "old": 0.17794126122050447,
+   "new": 0.15012042895647948,
+   "unit": "%"
+  },
+  {
+   "case": "Couette n100_l05",
+   "quantity": "error of D (fit) over D",
+   "old": 6.019813883383268,
+   "new": 5.193239282465361,
+   "unit": "%"
+  },
+  {
+   "case": "Couette n100_l05",
+   "quantity": "w rms over Omega",
+   "old": 0.007357042787729788,
+   "new": 0.007838108407224553,
+   "unit": ""
+  },
+  {
+   "case": "Couette n100_l50_k1",
+   "quantity": "fit torque against exact",
+   "old": 0.8221581361559149,
+   "new": 0.3999424608894131,
+   "unit": "%"
+  },
+  {
+   "case": "Couette n100_l50_k1",
+   "quantity": "error of D (fit) over D",
+   "old": 5.187808982004435,
+   "new": 2.554930278207069,
+   "unit": "%"
+  },
+  {
+   "case": "Couette n100_l50_k1",
+   "quantity": "w rms over Omega",
+   "old": 0.00781608037575047,
+   "new": 0.0005194657880410512,
+   "unit": ""
+  },
+  {
+   "case": "Couette n100_l25_k1",
+   "quantity": "fit torque against exact",
+   "old": 0.3897759556903635,
+   "new": 0.11983152145480513,
+   "unit": "%"
+  },
+  {
+   "case": "Couette n100_l25_k1",
+   "quantity": "error of D (fit) over D",
+   "old": 3.9698284908698818,
+   "new": 1.278250544165869,
+   "unit": "%"
+  },
+  {
+   "case": "Couette n100_l25_k1",
+   "quantity": "w rms over Omega",
+   "old": 0.007892057613615652,
+   "new": 0.001106763999092075,
+   "unit": ""
+  },
+  {
+   "case": "Couette n100_l10_k1",
+   "quantity": "fit torque against exact",
+   "old": 0.14356473097549838,
+   "new": 0.06667147817451813,
+   "unit": "%"
+  },
+  {
+   "case": "Couette n100_l10_k1",
+   "quantity": "error of D (fit) over D",
+   "old": 3.6498428047567364,
+   "new": 1.820180484307059,
+   "unit": "%"
+  },
+  {
+   "case": "Couette n100_l10_k1",
+   "quantity": "w rms over Omega",
+   "old": 0.004477114148135333,
+   "new": 0.0031785023121856442,
+   "unit": ""
+  },
+  {
+   "case": "Couette n100_l05_k1",
+   "quantity": "fit torque against exact",
+   "old": 0.11027930671685393,
+   "new": 0.07580541623277703,
+   "unit": "%"
+  },
+  {
+   "case": "Couette n100_l05_k1",
+   "quantity": "error of D (fit) over D",
+   "old": 5.690089402925007,
+   "new": 4.116412555509682,
+   "unit": "%"
+  },
+  {
+   "case": "Couette n100_l05_k1",
+   "quantity": "w rms over Omega",
+   "old": 0.006647627342118867,
+   "new": 0.006761498234445902,
+   "unit": ""
+  },
+  {
+   "case": "Couette n100_l50_k05",
+   "quantity": "fit torque against exact",
+   "old": 0.5916553616978293,
+   "new": 0.2839665595859131,
+   "unit": "%"
+  },
+  {
+   "case": "Couette n100_l50_k05",
+   "quantity": "error of D (fit) over D",
+   "old": 5.682941033506503,
+   "new": 2.7753207317679833,
+   "unit": "%"
+  },
+  {
+   "case": "Couette n100_l50_k05",
+   "quantity": "w rms over Omega",
+   "old": 0.0072987240287560266,
+   "new": 0.0004577518510587037,
+   "unit": ""
+  },
+  {
+   "case": "Couette n100_l25_k05",
+   "quantity": "fit torque against exact",
+   "old": 0.27865650651983653,
+   "new": 0.14200461667257525,
+   "unit": "%"
+  },
+  {
+   "case": "Couette n100_l25_k05",
+   "quantity": "error of D (fit) over D",
+   "old": 4.3097386558606035,
+   "new": 2.2706154843060977,
+   "unit": "%"
+  },
+  {
+   "case": "Couette n100_l25_k05",
+   "quantity": "w rms over Omega",
+   "old": 0.007768468139358269,
+   "new": 0.0009972511200621163,
+   "unit": ""
+  },
+  {
+   "case": "Couette n100_l10_k05",
+   "quantity": "fit torque against exact",
+   "old": 0.08312991749739318,
+   "new": 0.06000551782183727,
+   "unit": "%"
+  },
+  {
+   "case": "Couette n100_l10_k05",
+   "quantity": "error of D (fit) over D",
+   "old": 3.246825546716737,
+   "new": 2.4916084731029313,
+   "unit": "%"
+  },
+  {
+   "case": "Couette n100_l10_k05",
+   "quantity": "w rms over Omega",
+   "old": 0.004676813047415162,
+   "new": 0.0031600964490088334,
+   "unit": ""
+  },
+  {
+   "case": "Couette n100_l05_k05",
+   "quantity": "fit torque against exact",
+   "old": 0.0652626077736862,
+   "new": 0.05575862407001253,
+   "unit": "%"
+  },
+  {
+   "case": "Couette n100_l05_k05",
+   "quantity": "error of D (fit) over D",
+   "old": 5.188308273067509,
+   "new": 4.688127803546123,
+   "unit": "%"
+  },
+  {
+   "case": "Couette n100_l05_k05",
+   "quantity": "w rms over Omega",
+   "old": 0.006866110633255741,
+   "new": 0.006489609029698147,
+   "unit": ""
+  },
+  {
+   "case": "start-up j001",
+   "quantity": "v rms over U",
+   "old": 0.004470431161427505,
+   "new": 0.001859421890067119,
+   "unit": ""
+  },
+  {
+   "case": "start-up j001",
+   "quantity": "w rms over Omega",
+   "old": 0.025741785483088996,
+   "new": 0.010649754199692146,
+   "unit": ""
+  },
+  {
+   "case": "start-up j010",
+   "quantity": "v rms over U",
+   "old": 0.004160591289929826,
+   "new": 0.0017615534882395685,
+   "unit": ""
+  },
+  {
+   "case": "start-up j010",
+   "quantity": "w rms over Omega",
+   "old": 0.02115050028851418,
+   "new": 0.008082599981388877,
+   "unit": ""
+  },
+  {
+   "case": "start-up j100",
+   "quantity": "v rms over U",
+   "old": 0.003388828446322303,
+   "new": 0.001061241656301553,
+   "unit": ""
+  },
+  {
+   "case": "start-up j100",
+   "quantity": "w rms over Omega",
+   "old": 0.007151784725174512,
+   "new": 0.0027992442888570878,
+   "unit": ""
+  },
+  {
+   "case": "cavity mp_n250",
+   "quantity": "u_min against the reference",
+   "old": 0.5376682163204638,
+   "new": -0.4073239717896304,
+   "unit": "%"
+  },
+  {
+   "case": "cavity mp_n250",
+   "quantity": "v_max against the reference",
+   "old": 0.6856705002923791,
+   "new": -0.5635623760393726,
+   "unit": "%"
+  },
+  {
+   "case": "cavity mp_n250",
+   "quantity": "v_min against the reference",
+   "old": 0.5737545649079356,
+   "new": -0.203330645172628,
+   "unit": "%"
+  },
+  {
+   "case": "cavity mp_n250",
+   "quantity": "u rms difference (U)",
+   "old": 0.0028940175562969734,
+   "new": 0.0007893226025404188,
+   "unit": ""
+  },
+  {
+   "case": "cavity mp_n250",
+   "quantity": "v rms difference (U)",
+   "old": 0.0025788734067061234,
+   "new": 0.0007125434192578354,
+   "unit": ""
+  },
+  {
+   "case": "cavity mp_n250_k2",
+   "quantity": "u_min against the reference",
+   "old": 0.5379935334865582,
+   "new": -0.3731655103692999,
+   "unit": "%"
+  },
+  {
+   "case": "cavity mp_n250_k2",
+   "quantity": "v_max against the reference",
+   "old": 0.7052928656342328,
+   "new": -0.4889341078558429,
+   "unit": "%"
+  },
+  {
+   "case": "cavity mp_n250_k2",
+   "quantity": "v_min against the reference",
+   "old": 0.5531608105244112,
+   "new": -0.2957085838619977,
+   "unit": "%"
+  },
+  {
+   "case": "cavity mp_n250_k2",
+   "quantity": "u rms difference (U)",
+   "old": 0.0028488098030735104,
+   "new": 0.0007379281569805653,
+   "unit": ""
+  },
+  {
+   "case": "cavity mp_n250_k2",
+   "quantity": "v rms difference (U)",
+   "old": 0.0025283131530714773,
+   "new": 0.000708847470101268,
+   "unit": ""
+  },
+  {
+   "case": "cavity newtonian_n250",
+   "quantity": "u_min against the reference",
+   "old": -0.17515548139830361,
+   "new": -0.5620925320807935,
+   "unit": "%"
+  },
+  {
+   "case": "cavity newtonian_n250",
+   "quantity": "v_max against the reference",
+   "old": -0.16937529840590493,
+   "new": -0.7383376750922932,
+   "unit": "%"
+  },
+  {
+   "case": "cavity newtonian_n250",
+   "quantity": "v_min against the reference",
+   "old": -0.006730676614075115,
+   "new": -0.4944825576894907,
+   "unit": "%"
+  },
+  {
+   "case": "cavity newtonian_n250",
+   "quantity": "u rms difference (U)",
+   "old": 0.0022572243774283554,
+   "new": 0.0010709788715950062,
+   "unit": ""
+  },
+  {
+   "case": "cavity newtonian_n250",
+   "quantity": "v rms difference (U)",
+   "old": 0.001903198914019583,
+   "new": 0.0010935011231487197,
+   "unit": ""
+  },
+  {
+   "case": "spheres r10_m2",
+   "quantity": "torque against the reference",
+   "old": -0.4273686268475352,
+   "new": -0.47143828812267197,
+   "unit": "%"
+  },
+  {
+   "case": "spheres r10_m2",
+   "quantity": "torque change (reference +14.93 %)",
+   "old": 14.994770322210705,
+   "new": 14.993029429699355,
+   "unit": "%"
+  },
+  {
+   "case": "spheres r10_m2",
+   "quantity": "v_phi rms over U",
+   "old": 0.0009543428001433915,
+   "new": 0.0011113609028584603,
+   "unit": ""
+  },
+  {
+   "case": "spheres r10_m2",
+   "quantity": "w rms over Omega",
+   "old": 0.001894643936945817,
+   "new": 0.0018390822132274903,
+   "unit": ""
+  },
+  {
+   "case": "spheres r10_m2_follow",
+   "quantity": "torque against the reference",
+   "old": -0.13122624656068949,
+   "new": -0.22278781680092896,
+   "unit": "%"
+  },
+  {
+   "case": "spheres r10_m2_follow",
+   "quantity": "torque change (reference +40.47 %)",
+   "old": 40.958554993935216,
+   "new": 40.88954557623337,
+   "unit": "%"
+  },
+  {
+   "case": "spheres r10_m2_follow",
+   "quantity": "v_phi rms over U",
+   "old": 0.0002175518701873656,
+   "new": 0.0006027594669027068,
+   "unit": ""
+  },
+  {
+   "case": "spheres r10_m2_follow",
+   "quantity": "w rms over Omega",
+   "old": 0.0027369785703775713,
+   "new": 0.0021837838759011753,
+   "unit": ""
+  },
+  {
+   "case": "spheres r10_m2_k2",
+   "quantity": "torque against the reference",
+   "old": -0.4291454266769801,
+   "new": -0.4885934777491552,
+   "unit": "%"
+  },
+  {
+   "case": "spheres r10_m2_k2",
+   "quantity": "torque change (reference +14.93 %)",
+   "old": 14.992718325738608,
+   "new": 14.973208715005404,
+   "unit": "%"
+  },
+  {
+   "case": "spheres r10_m2_k2",
+   "quantity": "v_phi rms over U",
+   "old": 0.0009387988697019296,
+   "new": 0.0011191178815274589,
+   "unit": ""
+  },
+  {
+   "case": "spheres r10_m2_k2",
+   "quantity": "w rms over Omega",
+   "old": 0.0018938008802601937,
+   "new": 0.0018407605740355213,
+   "unit": ""
+  },
+  {
+   "case": "spheres r10_newtonian",
+   "quantity": "torque against the reference",
+   "old": -0.48089911991151535,
+   "new": -0.5234391250921178,
+   "unit": "%"
+  },
+  {
+   "case": "spheres r10_newtonian",
+   "quantity": "v_phi rms over U",
+   "old": 0.0010655942003806914,
+   "new": 0.0011340757128134606,
+   "unit": ""
+  },
+  {
+   "case": "bearing e00_n100_m5",
+   "quantity": "torque against the reference",
+   "old": 0.12268809824358407,
+   "new": 0.08313432461508619,
+   "unit": "%"
+  },
+  {
+   "case": "bearing e06_n100_m10",
+   "quantity": "load against the reference",
+   "old": -3.3370341374507007,
+   "new": -0.5654297121026941,
+   "unit": "%"
+  },
+  {
+   "case": "bearing e06_n100_m10",
+   "quantity": "torque against the reference",
+   "old": 0.27487965026702366,
+   "new": 0.23538871348107726,
+   "unit": "%"
+  },
+  {
+   "case": "bearing e06_n100_m10",
+   "quantity": "load change against the control",
+   "old": 10.78417976875694,
+   "new": 11.823065289355995,
+   "unit": "%"
+  },
+  {
+   "case": "bearing e06_n100_m10",
+   "quantity": "torque change against the control",
+   "old": 7.487699377212675,
+   "new": 7.436827525602263,
+   "unit": "%"
+  },
+  {
+   "case": "bearing e06_n100_m2",
+   "quantity": "load against the reference",
+   "old": -2.992051741806334,
+   "new": -0.6969716189382247,
+   "unit": "%"
+  },
+  {
+   "case": "bearing e06_n100_m2",
+   "quantity": "torque against the reference",
+   "old": -0.13092592950009196,
+   "new": -0.026082106060587584,
+   "unit": "%"
+  },
+  {
+   "case": "bearing e06_n100_m2",
+   "quantity": "load change against the control",
+   "old": 38.639688096703686,
+   "new": 39.25766467818064,
+   "unit": "%"
+  },
+  {
+   "case": "bearing e06_n100_m2",
+   "quantity": "torque change against the control",
+   "old": 30.75140474739293,
+   "new": 30.87826552643285,
+   "unit": "%"
+  },
+  {
+   "case": "bearing e06_n100_m5",
+   "quantity": "load against the reference",
+   "old": -3.2754035145363236,
+   "new": -0.668638494417273,
+   "unit": "%"
+  },
+  {
+   "case": "bearing e06_n100_m5",
+   "quantity": "torque against the reference",
+   "old": 0.05601641382755318,
+   "new": 0.04045712408677904,
+   "unit": "%"
+  },
+  {
+   "case": "bearing e06_n100_m5",
+   "quantity": "load change against the control",
+   "old": 20.44036453793232,
+   "new": 21.366236337902713,
+   "unit": "%"
+  },
+  {
+   "case": "bearing e06_n100_m5",
+   "quantity": "torque change against the control",
+   "old": 14.437603842185688,
+   "new": 14.41071345481799,
+   "unit": "%"
+  },
+  {
+   "case": "bearing e06_n100_m5_follow",
+   "quantity": "load against the reference",
+   "old": -3.2304749858446113,
+   "new": -0.6407750666640899,
+   "unit": "%"
+  },
+  {
+   "case": "bearing e06_n100_m5_follow",
+   "quantity": "torque against the reference",
+   "old": 0.060287046662477195,
+   "new": 0.0597465090648841,
+   "unit": "%"
+  },
+  {
+   "case": "bearing e06_n100_m5_follow",
+   "quantity": "load change against the control",
+   "old": 22.741476560959796,
+   "new": 23.66229170089231,
+   "unit": "%"
+  },
+  {
+   "case": "bearing e06_n100_m5_follow",
+   "quantity": "torque change against the control",
+   "old": 16.588765650325943,
+   "new": 16.578868796496636,
+   "unit": "%"
+  },
+  {
+   "case": "bearing e06_n100_newtonian",
+   "quantity": "load against the reference",
+   "old": -2.4734109943676086,
+   "new": -0.6090884577368061,
+   "unit": "%"
+  },
+  {
+   "case": "bearing e06_n100_newtonian",
+   "quantity": "torque against the reference",
+   "old": -0.0458239183020015,
+   "new": -0.03787841239626388,
+   "unit": "%"
+  }
+ ]
+}

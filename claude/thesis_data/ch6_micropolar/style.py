@@ -43,7 +43,12 @@ SPIN = r"w\,/\,\Omega"
 PRESSURE = r"p\,/\,(\rho U^2)"
 EXCESS_SPIN = r"(w - \frac{1}{2}\,\nabla\!\times\!\mathbf{v})\,/\,\Omega"
 TORQUE_CHANGE = "D"
-GAP_OVER_TWO_LENGTHS = rf"m = {GAP}\,/\,(2\ell)"
+LENGTH_RATIO = r"m_\ell"                     # the gap over two micropolar lengths
+GAP_OVER_TWO_LENGTHS = rf"{LENGTH_RATIO} = {GAP}\,/\,(2\ell)"
+MICRO_INERTIA = "j"
+ENSTROPHY = "Z"
+COUPLING_NUMBER = r"N_c"
+NEWTONIAN_VISCOSITY = r"(\mu + \kappa/2)"     # the viscosity of the Newtonian control
 LENGTH_IN_SPACINGS = rf"\ell\,/\,{SPACING}"
 CAVITY_U = r"u\,/\,U"
 CAVITY_V = r"v\,/\,U"

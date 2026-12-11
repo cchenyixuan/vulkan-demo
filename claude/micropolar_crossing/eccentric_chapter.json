@@ -19,81 +19,16 @@
    "far_viscosity": 0.19999999999999996,
    "micro_inertia": 0.00039999999999999986,
    "viscosity_rotation": 0.00011999999999999992,
+   "epsilon_squared_factor": 1e-06,
    "viscosity": 0.31999999999999995,
    "viscosity_transfer": -0.07999999999999999,
    "coupling": 0.23999999999999996
   },
   "devices": [
-   0
+   1
   ],
   "uuids": [
-   "fb83f0dafd9e1d38dc05e7ae643e22a8"
-  ],
-  "particles": 279896,
-  "steps": 401000,
-  "time": 0.6014999999999998,
-  "window_samples": 6,
-  "exact_stokes": {
-   "force_y": 0.0,
-   "torque": -5585.053606381855
-  },
-  "force_x": -1.8944071997106227,
-  "force_y": 0.19394163470231435,
-  "torque": -5958.6432989453515,
-  "force_y_by_circle": [
-   1.850955791679134,
-   1.9059228281807836,
-   -3.175053715752975
-  ],
-  "torque_by_circle": [
-   -5953.157804440186,
-   -5959.584083305434,
-   -5963.188009090435
-  ],
-  "force_y_circle_spread": 26.198482609124497,
-  "torque_circle_spread": 0.0016833034211033546,
-  "force_y_window_drift": -1.1257639747114572,
-  "torque_window_drift": 0.000818202403585681,
-  "pressure_force_y_last": -0.1295447131216302,
-  "couple_torque_last": 0.17705250410382586,
-  "steps_per_second": 659.9910536748058,
-  "elapsed_seconds": 608.2395294001326,
-  "thin_film": {
-   "load_change": null,
-   "torque_change": 0.08107312241908193
-  },
-  "closed_form_torque": -5948.171460337373,
-  "torque_deviation": 0.001760513912183681
- },
- "e00_n100_m5_delta": {
-  "name": "e00_n100_m5_delta",
-  "run": "e00_n100_m5",
-  "parameters": {
-   "name": "e00_n100_m5",
-   "eccentricity": 0.0,
-   "offset": 0.0,
-   "resolution": 100,
-   "kind": "micropolar",
-   "half_gap_over_length": 5,
-   "length": 0.019999999999999997,
-   "micro_rotation": "zero",
-   "spacing": 0.0019999999999999996,
-   "support": 0.009999999999999998,
-   "timestep": 1.4999999999999994e-06,
-   "cfl": 0.029999999999999992,
-   "sound": 200.0,
-   "far_viscosity": 0.19999999999999996,
-   "micro_inertia": 0.00039999999999999986,
-   "viscosity_rotation": 0.00011999999999999992,
-   "viscosity": 0.31999999999999995,
-   "viscosity_transfer": -0.07999999999999999,
-   "coupling": 0.23999999999999996
-  },
-  "devices": [
-   0
-  ],
-  "uuids": [
-   "fb83f0dafd9e1d38dc05e7ae643e22a8"
+   "ae137c668a40f5acaab90a83f7cda175"
   ],
   "density_storage": "delta",
   "particles": 279896,
@@ -104,160 +39,36 @@
    "force_y": 0.0,
    "torque": -5585.053606381855
   },
-  "force_x": -4.321695199812684,
-  "force_y": -14.079328025226927,
-  "torque": -5955.469158782329,
+  "force_x": -31.378559072995454,
+  "force_y": -24.181646623756407,
+  "torque": -5953.116432507872,
   "force_y_by_circle": [
-   -11.199386541037372,
-   -16.210682706763222,
-   -14.82791482788018
+   -22.260328690435486,
+   -24.69451229991263,
+   -25.590098880921108
   ],
   "torque_by_circle": [
-   -5950.990784194924,
-   -5958.940886919522,
-   -5956.475805232541
+   -5947.407527863382,
+   -5951.397765685007,
+   -5960.5440039752275
   ],
-  "force_y_circle_spread": 0.3559329079304607,
-  "torque_circle_spread": 0.001334924673881336,
-  "force_y_window_drift": -0.8381652102086761,
-  "torque_window_drift": 0.00013135944257368403,
-  "pressure_force_y_last": -16.01235522397715,
-  "couple_torque_last": 0.18444085598794446,
-  "steps_per_second": 644.9962989099193,
-  "elapsed_seconds": 622.3861135998741,
+  "force_y_circle_spread": 0.13769824041735879,
+  "torque_circle_spread": 0.002206655330998068,
+  "force_y_window_drift": -1.1924380150206226,
+  "torque_window_drift": 0.0011150600029155042,
+  "pressure_force_y_last": -41.35276217956243,
+  "couple_torque_last": 0.18410782195165978,
+  "steps_per_second": 1013.9272641927715,
+  "elapsed_seconds": 396.0777557999827,
   "thin_film": {
    "load_change": null,
    "torque_change": 0.08107312241908193
   },
   "closed_form_torque": -5948.171460337373,
-  "torque_deviation": 0.0012268809824358407
+  "torque_deviation": 0.0008313432461508619
  },
- "e06_n050_newtonian": {
-  "name": "e06_n050_newtonian",
-  "run": "e06_n050_newtonian",
-  "parameters": {
-   "name": "e06_n050_newtonian",
-   "eccentricity": 0.6,
-   "offset": 0.11999999999999997,
-   "resolution": 50,
-   "kind": "newtonian",
-   "half_gap_over_length": null,
-   "length": null,
-   "micro_rotation": "zero",
-   "spacing": 0.003999999999999999,
-   "support": 0.019999999999999997,
-   "timestep": 5.999999999999998e-06,
-   "cfl": 0.059999999999999984,
-   "sound": 200.0,
-   "far_viscosity": 0.19999999999999996,
-   "micro_inertia": 0.00039999999999999986,
-   "viscosity_rotation": 0.00011999999999999992,
-   "viscosity": 0.19999999999999996,
-   "viscosity_transfer": -0.19999999999999996,
-   "coupling": 0.0
-  },
-  "devices": [
-   1
-  ],
-  "uuids": [
-   "ae137c668a40f5acaab90a83f7cda175"
-  ],
-  "particles": 69256,
-  "steps": 101000,
-  "time": 0.6059999999999998,
-  "window_samples": 2,
-  "exact_stokes": {
-   "force_y": 42907.93361357712,
-   "torque": -8944.794041159203
-  },
-  "force_x": -379.45356307941006,
-  "force_y": 41704.42416897525,
-  "torque": -8940.09232746702,
-  "force_y_by_circle": [
-   41731.94466381699,
-   41705.29206330221,
-   41676.03577980655
-  ],
-  "torque_by_circle": [
-   -8934.913067861848,
-   -8939.565542516953,
-   -8945.79837202226
-  ],
-  "force_y_circle_spread": 0.0013405983927247097,
-  "torque_circle_spread": 0.0012175829691343468,
-  "force_y_window_drift": 9.689529442354556e-05,
-  "torque_window_drift": 0.0003299003213688941,
-  "pressure_force_y_last": 42423.49069576778,
-  "couple_torque_last": 0.0,
-  "steps_per_second": 1950.7991835104087,
-  "elapsed_seconds": 54.96886340016499,
-  "force_y_deviation": -0.028048646095160557,
-  "torque_deviation": -0.0005256368867240235
- },
- "e06_n050_newtonian_delta": {
-  "name": "e06_n050_newtonian_delta",
-  "run": "e06_n050_newtonian",
-  "parameters": {
-   "name": "e06_n050_newtonian",
-   "eccentricity": 0.6,
-   "offset": 0.11999999999999997,
-   "resolution": 50,
-   "kind": "newtonian",
-   "half_gap_over_length": null,
-   "length": null,
-   "micro_rotation": "zero",
-   "spacing": 0.003999999999999999,
-   "support": 0.019999999999999997,
-   "timestep": 5.999999999999998e-06,
-   "cfl": 0.059999999999999984,
-   "sound": 200.0,
-   "far_viscosity": 0.19999999999999996,
-   "micro_inertia": 0.00039999999999999986,
-   "viscosity_rotation": 0.00011999999999999992,
-   "viscosity": 0.19999999999999996,
-   "viscosity_transfer": -0.19999999999999996,
-   "coupling": 0.0
-  },
-  "devices": [
-   1
-  ],
-  "uuids": [
-   "ae137c668a40f5acaab90a83f7cda175"
-  ],
-  "particles": 69256,
-  "steps": 101000,
-  "time": 0.6059999999999998,
-  "window_samples": 2,
-  "exact_stokes": {
-   "force_y": 42907.93361357712,
-   "torque": -8944.794041159203
-  },
-  "force_x": -176.9290665722635,
-  "force_y": 41720.643604156554,
-  "torque": -8937.069774720514,
-  "force_y_by_circle": [
-   41741.36872157119,
-   41718.72997336269,
-   41701.832117535785
-  ],
-  "torque_by_circle": [
-   -8934.378270281508,
-   -8936.620798980353,
-   -8940.210254899685
-  ],
-  "force_y_circle_spread": 0.0009476508658525741,
-  "torque_circle_spread": 0.0006525611598863264,
-  "force_y_window_drift": -0.00014473190300281883,
-  "torque_window_drift": -0.0001718045163668883,
-  "pressure_force_y_last": 42435.86672622445,
-  "couple_torque_last": 0.0,
-  "steps_per_second": 983.5480773742136,
-  "elapsed_seconds": 105.85491909994744,
-  "force_y_deviation": -0.027670640588594586,
-  "torque_deviation": -0.0008635488311017347
- },
- "e06_n100_m10_delta": {
-  "name": "e06_n100_m10_delta",
+ "e06_n100_m10": {
+  "name": "e06_n100_m10",
   "run": "e06_n100_m10",
   "parameters": {
    "name": "e06_n100_m10",
@@ -276,15 +87,16 @@
    "far_viscosity": 0.19999999999999996,
    "micro_inertia": 9.999999999999996e-05,
    "viscosity_rotation": 2.999999999999998e-05,
+   "epsilon_squared_factor": 1e-06,
    "viscosity": 0.31999999999999995,
    "viscosity_transfer": -0.07999999999999999,
    "coupling": 0.23999999999999996
   },
   "devices": [
-   0
+   1
   ],
   "uuids": [
-   "fb83f0dafd9e1d38dc05e7ae643e22a8"
+   "ae137c668a40f5acaab90a83f7cda175"
   ],
   "density_storage": "delta",
   "particles": 279896,
@@ -295,43 +107,43 @@
    "force_y": 42907.93361357712,
    "torque": -8944.794041159203
   },
-  "force_x": -265.4732484214807,
-  "force_y": 46359.46138940551,
-  "torque": -9610.147563809513,
+  "force_x": -280.05446761527196,
+  "force_y": 47688.72008943685,
+  "torque": -9606.362829973186,
   "force_y_by_circle": [
-   46393.75263913613,
-   46359.91960964903,
-   46324.71191943137
+   47697.48465388428,
+   47687.87180662685,
+   47680.803807799435
   ],
   "torque_by_circle": [
-   -9596.465348691241,
-   -9616.493232766772,
-   -9617.484109970528
+   -9590.458485456622,
+   -9613.404311699896,
+   -9615.225692763039
   ],
-  "force_y_circle_spread": 0.001489247666724155,
-  "torque_circle_spread": 0.0021871424075152334,
-  "force_y_window_drift": 0.00012740171221198494,
-  "torque_window_drift": -0.0006781322566738323,
-  "pressure_force_y_last": 47215.19952473243,
-  "couple_torque_last": -1.8911347194970656,
-  "steps_per_second": 671.8282036917632,
-  "elapsed_seconds": 600.7654860001057,
+  "force_y_circle_spread": 0.00034978598824971847,
+  "torque_circle_spread": 0.0025782086045240448,
+  "force_y_window_drift": -0.0016459929936522165,
+  "torque_window_drift": -0.0007786343660424385,
+  "pressure_force_y_last": 48523.32389517113,
+  "couple_torque_last": -1.9036578893939151,
+  "steps_per_second": 1004.7550337666912,
+  "elapsed_seconds": 402.6337497001514,
   "thin_film": {
    "load_change": 0.11837243889102611,
    "torque_change": 0.08036123015275654
   },
   "reference_force_y": 47959.89961173623,
   "reference_torque": -9583.80363788741,
-  "force_y_deviation": -0.03337034137450701,
-  "torque_deviation": 0.0027487965026702366,
+  "force_y_deviation": -0.005654297121026941,
+  "torque_deviation": 0.0023538871348107726,
   "reference_load_change": 0.11773967126118001,
   "reference_torque_change": 0.07143927448612275,
-  "control": "e06_n100_newtonian_delta",
-  "load_change": 0.10784179768756941,
-  "torque_change": 0.07487699377212675
+  "control": "e06_n100_newtonian",
+  "load_change": 0.11823065289355994,
+  "torque_change": 0.07436827525602263
  },
- "e06_n100_m2_delta": {
-  "name": "e06_n100_m2_delta",
+ "e06_n100_m2": {
+  "name": "e06_n100_m2",
   "run": "e06_n100_m2",
   "parameters": {
    "name": "e06_n100_m2",
@@ -350,15 +162,16 @@
    "far_viscosity": 0.19999999999999996,
    "micro_inertia": 0.0024999999999999988,
    "viscosity_rotation": 0.0007499999999999995,
+   "epsilon_squared_factor": 1e-06,
    "viscosity": 0.31999999999999995,
    "viscosity_transfer": -0.07999999999999999,
    "coupling": 0.23999999999999996
   },
   "devices": [
-   0
+   1
   ],
   "uuids": [
-   "fb83f0dafd9e1d38dc05e7ae643e22a8"
+   "ae137c668a40f5acaab90a83f7cda175"
   ],
   "density_storage": "delta",
   "particles": 279896,
@@ -369,40 +182,40 @@
    "force_y": 42907.93361357712,
    "torque": -8944.794041159203
   },
-  "force_x": -352.57200955886947,
-  "force_y": 58016.05681221062,
-  "torque": -11690.084549937026,
+  "force_x": -376.45003557204353,
+  "force_y": 59388.64020550639,
+  "torque": -11702.356949295423,
   "force_y_by_circle": [
-   58049.94298198947,
-   58012.62876964411,
-   57985.59868499829
+   59397.045923369566,
+   59389.69956443086,
+   59379.17512871875
   ],
   "torque_by_circle": [
-   -11676.751087241964,
-   -11691.999941487886,
-   -11701.502621081228
+   -11696.855837089395,
+   -11701.523495274452,
+   -11708.691515522418
   ],
-  "force_y_circle_spread": 0.001109077392134005,
-  "torque_circle_spread": 0.0021173100787707662,
-  "force_y_window_drift": -0.0018549383523723817,
-  "torque_window_drift": -0.00048130072888001157,
-  "pressure_force_y_last": 59349.77977107964,
-  "couple_torque_last": -90.62406988964982,
-  "steps_per_second": 700.1808466378815,
-  "elapsed_seconds": 575.9199341000058,
+  "force_y_circle_spread": 0.0003009126760433529,
+  "torque_circle_spread": 0.0010113927035643214,
+  "force_y_window_drift": -0.00035017638907335334,
+  "torque_window_drift": -0.00021593003605228846,
+  "pressure_force_y_last": 60763.3678537714,
+  "couple_torque_last": -89.99390409443863,
+  "steps_per_second": 1014.2464698810386,
+  "elapsed_seconds": 398.69480339996517,
   "thin_film": {
    "load_change": 0.406023113790831,
    "torque_change": 0.3418829048002303
   },
   "reference_force_y": 59805.46733943562,
   "reference_torque": -11705.409966737774,
-  "force_y_deviation": -0.02992051741806334,
-  "torque_deviation": -0.0013092592950009196,
+  "force_y_deviation": -0.006969716189382247,
+  "torque_deviation": -0.00026082106060587584,
   "reference_load_change": 0.3938090768489422,
   "reference_torque_change": 0.308628226974895,
-  "control": "e06_n100_newtonian_delta",
-  "load_change": 0.38639688096703684,
-  "torque_change": 0.3075140474739293
+  "control": "e06_n100_newtonian",
+  "load_change": 0.39257664678180637,
+  "torque_change": 0.30878265526432846
  },
  "e06_n100_m5": {
   "name": "e06_n100_m5",
@@ -424,88 +237,16 @@
    "far_viscosity": 0.19999999999999996,
    "micro_inertia": 0.00039999999999999986,
    "viscosity_rotation": 0.00011999999999999992,
+   "epsilon_squared_factor": 1e-06,
    "viscosity": 0.31999999999999995,
    "viscosity_transfer": -0.07999999999999999,
    "coupling": 0.23999999999999996
   },
   "devices": [
-   0
+   1
   ],
   "uuids": [
-   "fb83f0dafd9e1d38dc05e7ae643e22a8"
-  ],
-  "particles": 279896,
-  "steps": 401000,
-  "time": 0.6014999999999998,
-  "window_samples": 6,
-  "exact_stokes": {
-   "force_y": 42907.93361357712,
-   "torque": -8944.794041159203
-  },
-  "force_x": -1462.9150934676143,
-  "force_y": 50770.11124160289,
-  "torque": -10249.831653177356,
-  "force_y_by_circle": [
-   50803.77482080495,
-   50769.34060977885,
-   50737.2182942249
-  ],
-  "torque_by_circle": [
-   -10231.777321138765,
-   -10255.634033289212,
-   -10262.0836051041
-  ],
-  "force_y_circle_spread": 0.0013109391520402132,
-  "torque_circle_spread": 0.0029567591928147496,
-  "force_y_window_drift": -0.0024680195465748445,
-  "torque_window_drift": 0.0006557631014094376,
-  "pressure_force_y_last": 51749.57375148594,
-  "couple_torque_last": -15.221044285753797,
-  "steps_per_second": 660.268897821545,
-  "elapsed_seconds": 608.1893358000088,
-  "thin_film": {
-   "load_change": 0.21809644120256855,
-   "torque_change": 0.1601538146369026
-  },
-  "reference_force_y": 52106.96398997533,
-  "reference_torque": -10225.789217338997,
-  "force_y_deviation": -0.02565593245136355,
-  "torque_deviation": 0.002351156994082393,
-  "reference_load_change": 0.21438996478468053,
-  "reference_torque_change": 0.1432112545336801,
-  "control": "e06_n100_newtonian",
-  "load_change": 0.2250936805217727,
-  "torque_change": 0.14931615683295085
- },
- "e06_n100_m5_delta": {
-  "name": "e06_n100_m5_delta",
-  "run": "e06_n100_m5",
-  "parameters": {
-   "name": "e06_n100_m5",
-   "eccentricity": 0.6,
-   "offset": 0.11999999999999997,
-   "resolution": 100,
-   "kind": "micropolar",
-   "half_gap_over_length": 5,
-   "length": 0.019999999999999997,
-   "micro_rotation": "zero",
-   "spacing": 0.0019999999999999996,
-   "support": 0.009999999999999998,
-   "timestep": 1.4999999999999994e-06,
-   "cfl": 0.029999999999999992,
-   "sound": 200.0,
-   "far_viscosity": 0.19999999999999996,
-   "micro_inertia": 0.00039999999999999986,
-   "viscosity_rotation": 0.00011999999999999992,
-   "viscosity": 0.31999999999999995,
-   "viscosity_transfer": -0.07999999999999999,
-   "coupling": 0.23999999999999996
-  },
-  "devices": [
-   0
-  ],
-  "uuids": [
-   "fb83f0dafd9e1d38dc05e7ae643e22a8"
+   "ae137c668a40f5acaab90a83f7cda175"
   ],
   "density_storage": "delta",
   "particles": 279896,
@@ -516,43 +257,43 @@
    "force_y": 42907.93361357712,
    "torque": -8944.794041159203
   },
-  "force_x": -266.3421580511881,
-  "force_y": 50400.2506601295,
-  "torque": -10231.517337744115,
+  "force_x": -308.0270002498627,
+  "force_y": 51758.55677046621,
+  "torque": -10229.926277571509,
   "force_y_by_circle": [
-   50430.15027504181,
-   50397.5134765748,
-   50373.08822877192
+   51766.55655057773,
+   51759.343398042925,
+   51749.770362777956
   ],
   "torque_by_circle": [
-   -10212.314566185218,
-   -10241.33026944196,
-   -10240.90717760517
+   -10225.910806343885,
+   -10231.401459797919,
+   -10232.466566572715
   ],
-  "force_y_circle_spread": 0.0011321778269453467,
-  "torque_circle_spread": 0.002835913999744997,
-  "force_y_window_drift": -0.0008316732850778765,
-  "torque_window_drift": -0.0010050031632056918,
-  "pressure_force_y_last": 51443.70188055796,
-  "couple_torque_last": -15.136121294809309,
-  "steps_per_second": 700.6518706877314,
-  "elapsed_seconds": 573.2174557000399,
+  "force_y_circle_spread": 0.00032431715347498746,
+  "torque_circle_spread": 0.0006408413952310755,
+  "force_y_window_drift": 0.00045295936337144883,
+  "torque_window_drift": -3.1531839578270235e-05,
+  "pressure_force_y_last": 52820.445823974056,
+  "couple_torque_last": -15.139812958994584,
+  "steps_per_second": 1352.5751802819411,
+  "elapsed_seconds": 299.3995175999589,
   "thin_film": {
    "load_change": 0.21809644120256855,
    "torque_change": 0.1601538146369026
   },
   "reference_force_y": 52106.96398997533,
   "reference_torque": -10225.789217338997,
-  "force_y_deviation": -0.032754035145363236,
-  "torque_deviation": 0.0005601641382755318,
+  "force_y_deviation": -0.00668638494417273,
+  "torque_deviation": 0.0004045712408677904,
   "reference_load_change": 0.21438996478468053,
   "reference_torque_change": 0.1432112545336801,
-  "control": "e06_n100_newtonian_delta",
-  "load_change": 0.2044036453793232,
-  "torque_change": 0.14437603842185687
+  "control": "e06_n100_newtonian",
+  "load_change": 0.2136623633790271,
+  "torque_change": 0.14410713454817992
  },
- "e06_n100_m5_follow_delta": {
-  "name": "e06_n100_m5_follow_delta",
+ "e06_n100_m5_follow": {
+  "name": "e06_n100_m5_follow",
   "run": "e06_n100_m5_follow",
   "parameters": {
    "name": "e06_n100_m5_follow",
@@ -571,15 +312,16 @@
    "far_viscosity": 0.19999999999999996,
    "micro_inertia": 0.00039999999999999986,
    "viscosity_rotation": 0.00011999999999999992,
+   "epsilon_squared_factor": 1e-06,
    "viscosity": 0.31999999999999995,
    "viscosity_transfer": -0.07999999999999999,
    "coupling": 0.23999999999999996
   },
   "devices": [
-   0
+   1
   ],
   "uuids": [
-   "fb83f0dafd9e1d38dc05e7ae643e22a8"
+   "ae137c668a40f5acaab90a83f7cda175"
   ],
   "density_storage": "delta",
   "particles": 279896,
@@ -590,40 +332,40 @@
    "force_y": 42907.93361357712,
    "torque": -8944.794041159203
   },
-  "force_x": -332.25068237595883,
-  "force_y": 51363.18881796858,
-  "torque": -10423.84615796856,
+  "force_x": -287.38710910900915,
+  "force_y": 52737.74600331479,
+  "torque": -10423.789847109116,
   "force_y_by_circle": [
-   51392.52228064864,
-   51361.10431508632,
-   51335.9398581708
+   52744.25114976083,
+   52740.43711892995,
+   52728.54974125357
   ],
   "torque_by_circle": [
-   -10403.175978278181,
-   -10434.788928535278,
-   -10433.57356709222
+   -10411.260107896469,
+   -10428.708255409663,
+   -10431.401178021217
   ],
-  "force_y_circle_spread": 0.0011016142840813321,
-  "torque_circle_spread": 0.003032752956827737,
-  "force_y_window_drift": -0.0014141314160495907,
-  "torque_window_drift": -0.0007234942318071748,
-  "pressure_force_y_last": 52385.39904912245,
-  "couple_torque_last": -21.927408485158878,
-  "steps_per_second": 644.7838307248537,
-  "elapsed_seconds": 622.6087629999965,
+  "force_y_circle_spread": 0.00029772619607731904,
+  "torque_circle_spread": 0.0019322214300333015,
+  "force_y_window_drift": 0.0008908664589100817,
+  "torque_window_drift": 0.000204699609596309,
+  "pressure_force_y_last": 53826.39780590171,
+  "couple_torque_last": -21.965219902323938,
+  "steps_per_second": 1005.4902367157486,
+  "elapsed_seconds": 399.38835139991716,
   "thin_film": {
    "load_change": 0.21809644120256855,
    "torque_change": 0.1601538146369026
   },
   "reference_force_y": 53077.85566835757,
   "reference_torque": -10417.565715264705,
-  "force_y_deviation": -0.03230474985844611,
-  "torque_deviation": 0.000602870466624772,
+  "force_y_deviation": -0.006407750666640899,
+  "torque_deviation": 0.000597465090648841,
   "reference_load_change": 0.23701728790692544,
   "reference_torque_change": 0.1646512672431124,
-  "control": "e06_n100_newtonian_delta",
-  "load_change": 0.22741476560959795,
-  "torque_change": 0.16588765650325943
+  "control": "e06_n100_newtonian",
+  "load_change": 0.23662291700892313,
+  "torque_change": 0.16578868796496637
  },
  "e06_n100_newtonian": {
   "name": "e06_n100_newtonian",
@@ -645,77 +387,16 @@
    "far_viscosity": 0.19999999999999996,
    "micro_inertia": 0.00039999999999999986,
    "viscosity_rotation": 0.00011999999999999992,
+   "epsilon_squared_factor": 1e-06,
    "viscosity": 0.19999999999999996,
    "viscosity_transfer": -0.19999999999999996,
    "coupling": 0.0
   },
   "devices": [
-   0
+   1
   ],
   "uuids": [
-   "fb83f0dafd9e1d38dc05e7ae643e22a8"
-  ],
-  "particles": 279896,
-  "steps": 401000,
-  "time": 0.6014999999999998,
-  "window_samples": 6,
-  "exact_stokes": {
-   "force_y": 42907.93361357712,
-   "torque": -8944.794041159203
-  },
-  "force_x": -1231.4801159920314,
-  "force_y": 41441.81955128499,
-  "torque": -8918.200263904524,
-  "force_y_by_circle": [
-   41469.964636495606,
-   41442.65870146648,
-   41412.8353158929
-  ],
-  "torque_by_circle": [
-   -8915.475410579284,
-   -8917.238826628725,
-   -8921.886554505561
-  ],
-  "force_y_circle_spread": 0.0013785427672162271,
-  "torque_circle_spread": 0.0007188831531655891,
-  "force_y_window_drift": 0.0016794902242283194,
-  "torque_window_drift": -0.00046870225656320914,
-  "pressure_force_y_last": 42202.21072493223,
-  "couple_torque_last": 0.0,
-  "steps_per_second": 667.2161891368775,
-  "elapsed_seconds": 605.9242469000164,
-  "force_y_deviation": -0.03416883403185411,
-  "torque_deviation": -0.002973101128131983
- },
- "e06_n100_newtonian_delta": {
-  "name": "e06_n100_newtonian_delta",
-  "run": "e06_n100_newtonian",
-  "parameters": {
-   "name": "e06_n100_newtonian",
-   "eccentricity": 0.6,
-   "offset": 0.11999999999999997,
-   "resolution": 100,
-   "kind": "newtonian",
-   "half_gap_over_length": null,
-   "length": null,
-   "micro_rotation": "zero",
-   "spacing": 0.0019999999999999996,
-   "support": 0.009999999999999998,
-   "timestep": 1.4999999999999994e-06,
-   "cfl": 0.029999999999999992,
-   "sound": 200.0,
-   "far_viscosity": 0.19999999999999996,
-   "micro_inertia": 0.00039999999999999986,
-   "viscosity_rotation": 0.00011999999999999992,
-   "viscosity": 0.19999999999999996,
-   "viscosity_transfer": -0.19999999999999996,
-   "coupling": 0.0
-  },
-  "devices": [
-   0
-  ],
-  "uuids": [
-   "fb83f0dafd9e1d38dc05e7ae643e22a8"
+   "ae137c668a40f5acaab90a83f7cda175"
   ],
   "density_storage": "delta",
   "particles": 279896,
@@ -726,28 +407,28 @@
    "force_y": 42907.93361357712,
    "torque": -8944.794041159203
   },
-  "force_x": -196.99847325838235,
-  "force_y": 41846.64406612295,
-  "torque": -8940.6951860455,
+  "force_x": -184.32447601354818,
+  "force_y": 42646.58634248345,
+  "torque": -8941.405895184296,
   "force_y_by_circle": [
-   41872.055207252684,
-   41845.511843043576,
-   41822.365148072604
+   42653.04612290982,
+   42646.07430918604,
+   42640.63859535449
   ],
   "torque_by_circle": [
-   -8938.756048610661,
-   -8940.32843623881,
-   -8943.00107328703
+   -8940.708264588477,
+   -8940.823537470264,
+   -8942.68588349415
   ],
-  "force_y_circle_spread": 0.0011874323566201364,
-  "torque_circle_spread": 0.0004747980540702005,
-  "force_y_window_drift": -0.0012878074534218046,
-  "torque_window_drift": -0.00037248098968169495,
-  "pressure_force_y_last": 42528.74562877237,
+  "force_y_circle_spread": 0.0002909383521506656,
+  "torque_circle_spread": 0.00022117538660658753,
+  "force_y_window_drift": -0.0002092636979689628,
+  "torque_window_drift": -6.0126098488917014e-05,
+  "pressure_force_y_last": 43363.86414444182,
   "couple_torque_last": 0.0,
-  "steps_per_second": 672.8332118005695,
-  "elapsed_seconds": 599.2820530000608,
-  "force_y_deviation": -0.024734109943676086,
-  "torque_deviation": -0.000458239183020015
+  "steps_per_second": 1206.1603303984857,
+  "elapsed_seconds": 336.6561881999951,
+  "force_y_deviation": -0.006090884577368061,
+  "torque_deviation": -0.00037878412396263883
  }
 }

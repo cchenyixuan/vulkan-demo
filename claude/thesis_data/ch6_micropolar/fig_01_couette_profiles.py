@@ -1,12 +1,12 @@
 """
 Figure 01 - concentric cylinders on wall_boundary crossing: the profiles of the runs against the exact solution.
 
-  (a) v_theta of the Newtonian control and of a micropolar run (m = 2), which differ by about a hundredth of U
-  (b) that difference, v_theta minus the Newtonian profile, for m = g / (2 l) = 2, 5, 10
+  (a) v_theta of the Newtonian control and of a micropolar run (m_l = 2), which differ by about a hundredth of U
+  (b) that difference, v_theta minus the Newtonian profile, for m_l = g / (2 l) = 2, 5, 10
   (c) the micro-rotation w for the same three runs (walls hold w = 0)
-  (d) the two wall conditions at m = 5: w_b = 0 and w_b = the cylinder's angular velocity
+  (d) the two wall conditions at m_l = 5: w_b = 0 and w_b = the cylinder's angular velocity
 
-Runs: experiment/wall_crossing/micropolar_couette.py (logs/micropolar/couette/<run>/summary.json). The binned
+Runs: experiment/wall_crossing/micropolar_couette.py (logs/micropolar_mechanism/couette/<run>/summary.json). The binned
 profiles the figure draws are kept beside it as data/fig_01_couette_profiles.json, so the figure can be rebuilt
 without the run logs.
 
@@ -101,11 +101,11 @@ def main() -> None:
     picks = chosen(position)
     velocity_axis.plot(dense_position, exact(run, dense)[0] / couette.WALL_SPEED, label="exact", **style.EXACT)
     velocity_axis.plot(position[picks][1::2], velocity[picks][1::2] / couette.WALL_SPEED,
-                       label="micropolar, " + style.math("m = 2"), **markers(0))
+                       label="micropolar, " + style.math(r"m_\ell = 2"), **markers(0))
     velocity_axis.set_ylabel(style.math(style.VELOCITY))
     velocity_axis.set_ylim(-0.04, 1.04)
     handles, names = velocity_axis.get_legend_handles_labels()
-    order = [names.index(name) for name in ("exact", "Newtonian", "micropolar, " + style.math("m = 2"))]
+    order = [names.index(name) for name in ("exact", "Newtonian", "micropolar, " + style.math(r"m_\ell = 2"))]
     velocity_axis.legend([handles[index] for index in order], [names[index] for index in order], loc="lower left",
                          handletextpad=0.4, borderaxespad=0.6)
 
@@ -118,7 +118,7 @@ def main() -> None:
                              **style.EXACT)
         difference_axis.plot(position[picks],
                              100.0 * (velocity[picks] - exact(CONTROL, radius[picks])[0]) / couette.WALL_SPEED,
-                             label=style.math(rf"m = {half_gap_over_length},\ \ell\,/\,\Delta x = "
+                             label=style.math(rf"m_\ell = {half_gap_over_length},\ \ell\,/\,\Delta x = "
                                               rf"{data[run]['parameters']['length_over_spacing']}"),
                              **markers(index))
         spin_axis.plot(dense_position, exact_spin / omega, **style.EXACT)
@@ -147,7 +147,7 @@ def main() -> None:
         axis.set_xlim(0.0, 1.0)
     for axis, letter in zip(axes.flat, "abcd"):
         style.panel_letter(axis, letter)
-    wall_axis.text(1.0, 1.03, style.math(r"m = 5,\ \ell\,/\,\Delta x = 10"), transform=wall_axis.transAxes,
+    wall_axis.text(1.0, 1.03, style.math(r"m_\ell = 5,\ \ell\,/\,\Delta x = 10"), transform=wall_axis.transAxes,
                    ha="right", va="bottom")
 
     spin_axis.text(1.0, 1.03, style.math(r"w_b = 0"), transform=spin_axis.transAxes, ha="right", va="bottom")

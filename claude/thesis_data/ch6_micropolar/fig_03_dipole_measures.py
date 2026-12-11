@@ -2,15 +2,17 @@
 Figure 03 - the dipole-wall collision (Re = 625, normal incidence): the Newtonian control against the benchmark of
 Clercx & Bruneau (2006), and what a micropolar fluid changes.
 
-  (a) the kinetic energy E(t)             (b) the enstrophy Omega(t)
+  (a) the energy E(t) = K + S: the kinetic energy and, in a micropolar run, the energy S = sum V j |w|^2 / 2 of the
+      micro-rotation (the control: S = 0; a micropolar run starts from w = omega / 2, so E(0) = 2 + S(0))
+  (b) the enstrophy Z(t)
   (c) the vorticity on the wall x = W at the first collision (the time of each run's largest wall vorticity)
   (d) the path of the positive primary vortex
 
 Lines: the runs (the control, l = W / 100, l = W / 50; in (a), (b) also the control at W / dx = 500 and 250).
-Black markers: the benchmark's values (spectral method): E and Omega at t = 0.25, 0.5, 0.75, the two enstrophy
-maxima, the vortex at t = 0.6 and 1.
+Black markers: the benchmark's values (spectral method, a Newtonian fluid): E and Z at t = 0.25, 0.5, 0.75, the two
+enstrophy maxima, the vortex at t = 0.6 and 1.
 
-Runs: experiment/wall_crossing/micropolar_dipole.py (logs/micropolar/dipole/<run>/samples.npz). What the figure
+Runs: experiment/wall_crossing/micropolar_dipole.py (logs/micropolar_mechanism/dipole/<run>/samples.npz). What the figure
 draws is kept as data/fig_03_dipole_measures.npz.
 
 Run from the repository root:  python claude/thesis_data/ch6_micropolar/fig_03_dipole_measures.py
@@ -35,9 +37,9 @@ LINES = {"control_n1000": {"color": style.SERIES[0][0], "linestyle": "-", "linew
 BENCHMARK = {"color": style.INK, "linestyle": "none", "marker": "s", "markersize": 4.2, "markerfacecolor": "white",
              "markeredgewidth": 0.8}
 KEYS = ("time", "energy", "enstrophy", "positive_extrema", "wall_fit_vorticity", "fit_y")
-# run -> the directories its samples may be in under logs/micropolar/dipole, the first that exists is used (absent:
-# the run's name). The control ran twice: the first run stopped at t = 0.675 when its machine restarted.
-DIRECTORIES = {"control_n1000": ["control_n1000_rerun", "control_n1000_interrupted"]}
+# run -> the directories its samples may be in under the tool's output root, the first that exists is used (absent:
+# the run's name)
+DIRECTORIES = {}
 
 
 def samples_path(run: str):
@@ -111,8 +113,8 @@ def main() -> None:
     peaks = reference["enstrophy_peaks"]["SM"]
     enstrophy_axis.plot([peak[0] for peak in peaks], [peak[1] for peak in peaks], zorder=5,
                         label="their two maxima", **{**BENCHMARK, "marker": "D", "markersize": 4.0})
-    energy_axis.set_ylabel(style.math(r"E\,/\,(U^{2} W^{2})"))
-    enstrophy_axis.set_ylabel(style.math(r"\Omega\,/\,U^{2}"))
+    energy_axis.set_ylabel(style.math(r"E\,/\,(U^{2} W^{2})") + ",  " + style.math("E = K + S"))
+    enstrophy_axis.set_ylabel(style.math(rf"{style.ENSTROPHY}\,/\,U^{{2}}"))
     for axis in (energy_axis, enstrophy_axis):
         axis.set_xlim(0.0, 1.0)
         axis.set_xlabel(style.math(r"t\,U\,/\,W"))

@@ -5,7 +5,7 @@
   "half_gap_over_length": 1,
   "resolution": 100,
   "length_over_spacing": 50,
-  "change": 0.3371483436309277,
+  "change": 0.3282919275164544,
   "change_exact": 0.3220955990359027
  },
  {
@@ -14,7 +14,7 @@
   "half_gap_over_length": 2,
   "resolution": 200,
   "length_over_spacing": 50,
-  "change": 0.1843540523062921,
+  "change": 0.17986154910479657,
   "change_exact": 0.17743877381426643
  },
  {
@@ -23,7 +23,7 @@
   "half_gap_over_length": 5,
   "resolution": 200,
   "length_over_spacing": 20,
-  "change": 0.06728986918903779,
+  "change": 0.06591760970518146,
   "change_exact": 0.0650160015546839
  },
  {
@@ -32,7 +32,7 @@
   "half_gap_over_length": 10,
   "resolution": 200,
   "length_over_spacing": 10,
-  "change": 0.03246590318888054,
+  "change": 0.03176753451000969,
   "change_exact": 0.031207264141775104
  },
  {
@@ -41,7 +41,7 @@
   "half_gap_over_length": 1,
   "resolution": 100,
   "length_over_spacing": 50,
-  "change": 0.19931588141894818,
+  "change": 0.19432695214477413,
   "change_exact": 0.18948572400918362
  },
  {
@@ -50,7 +50,7 @@
   "half_gap_over_length": 2,
   "resolution": 100,
   "length_over_spacing": 25,
-  "change": 0.11456494602786305,
+  "change": 0.11159908096229731,
   "change_exact": 0.11019056940920469
  },
  {
@@ -59,7 +59,7 @@
   "half_gap_over_length": 5,
   "resolution": 100,
   "length_over_spacing": 10,
-  "change": 0.04374391588296045,
+  "change": 0.04297173338394078,
   "change_exact": 0.042203552556620894
  },
  {
@@ -68,7 +68,7 @@
   "half_gap_over_length": 10,
   "resolution": 100,
   "length_over_spacing": 5,
-  "change": 0.021706755565083835,
+  "change": 0.021383551952916857,
   "change_exact": 0.020538118273635497
  },
  {
@@ -77,7 +77,7 @@
   "half_gap_over_length": 1,
   "resolution": 100,
   "length_over_spacing": 50,
-  "change": 0.12379975207267657,
+  "change": 0.1203936898552882,
   "change_exact": 0.11714260680295241
  },
  {
@@ -86,7 +86,7 @@
   "half_gap_over_length": 2,
   "resolution": 100,
   "length_over_spacing": 25,
-  "change": 0.07328031287913328,
+  "change": 0.07184777564976108,
   "change_exact": 0.07025260903097474
  },
  {
@@ -95,7 +95,7 @@
   "half_gap_over_length": 5,
   "resolution": 100,
   "length_over_spacing": 10,
-  "change": 0.028548449278341215,
+  "change": 0.028339626622477132,
   "change_exact": 0.027650679938264755
  },
  {
@@ -104,7 +104,7 @@
   "half_gap_over_length": 10,
   "resolution": 100,
   "length_over_spacing": 5,
-  "change": 0.0142804132467238,
+  "change": 0.01421250851548539,
   "change_exact": 0.013576046122590002
  }
 ]

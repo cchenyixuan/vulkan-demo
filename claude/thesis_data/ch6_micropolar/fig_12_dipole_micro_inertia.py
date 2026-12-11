@@ -1,14 +1,22 @@
 """
-Figure 12 - the micro-inertia in the dipole-wall collision (l = W / 50, kappa / mu = 3, W / dx = 500): Theta =
-l^2 / 10, l^2, 10 l^2 beside the Newtonian control of the same resolution.
+Figure 12 - the micro-inertia in the dipole-wall collision and the energy the micro-rotation exchanges with the flow
+(mechanism check M3): l = W / 50, kappa / mu = 3, W / dx = 500, j = l^2 / 10, l^2, 10 l^2, and the Newtonian control.
 
-  (a) the enstrophy Omega(t)        (b) the largest vorticity on the wall x = W, against time
+  (a) the enstrophy Z(t)            (b) the largest vorticity on the wall x = W, against time
+  (c) the energy of the micro-rotation S(t) = sum V j |w|^2 / 2
+  (d) the power X = kappa sum V (w - omega / 2) . omega the micro-rotation hands to the flow: the interior (solid)
+      and the wall layer, within 3 l of a wall (dashed)
 
-Runs: experiment/wall_crossing/micropolar_dipole.py (control_n500, mp_l50_j01_n500, mp_l50_n500, mp_l50_j10_n500).
-What the figure draws is kept as data/fig_12_dipole_micro_inertia.npz.
+Every line is a run; there is no reference for this case. Energies per unit depth and density, in U^2 W^2 (the
+dipole's kinetic energy is 2 at t = 0); the terms of (d) from the solver's own curl v.
+
+Runs: experiment/wall_crossing/micropolar_dipole.py (logs/micropolar_mechanism/dipole/<run>/samples.npz). What the
+figure draws is kept as data/fig_12_dipole_micro_inertia.json.
 
 Run from the repository root:  python claude/thesis_data/ch6_micropolar/fig_12_dipole_micro_inertia.py
 """
+import json
+
 import matplotlib.pyplot as plt
 import numpy as np
 
@@ -16,14 +24,15 @@ import style
 from experiment.wall_crossing import micropolar_dipole as dipole
 
 STEM = "fig_12_dipole_micro_inertia"
-EXPORT = style.HERE / "data" / f"{STEM}.npz"
+EXPORT = style.HERE / "data" / f"{STEM}.json"
 RUNS = ["control_n500", "mp_l50_j01_n500", "mp_l50_n500", "mp_l50_j10_n500"]
-LABELS = {"control_n500": "Newtonian", "mp_l50_j01_n500": r"$\Theta = \ell^{2}/10$", "mp_l50_n500": r"$\Theta = \ell^{2}$",
-          "mp_l50_j10_n500": r"$\Theta = 10\,\ell^{2}$"}
+LABELS = {"control_n500": "Newtonian", "mp_l50_j01_n500": r"$j = \ell^{2}/10$", "mp_l50_n500": r"$j = \ell^{2}$",
+          "mp_l50_j10_n500": r"$j = 10\,\ell^{2}$"}
 LINES = {"control_n500": {"color": style.INK, "linestyle": "-", "linewidth": 0.9},
-         "mp_l50_j01_n500": {"color": style.SERIES[1][0], "linestyle": (0, (5, 1.5)), "linewidth": 1.1},
+         "mp_l50_j01_n500": {"color": style.SERIES[1][0], "linestyle": "-", "linewidth": 1.1},
          "mp_l50_n500": {"color": style.SERIES[2][0], "linestyle": "-", "linewidth": 1.1},
-         "mp_l50_j10_n500": {"color": style.SERIES[3][0], "linestyle": (0, (1.2, 1.2)), "linewidth": 1.3}}
+         "mp_l50_j10_n500": {"color": style.SERIES[3][0], "linestyle": "-", "linewidth": 1.1}}
+KEYS = ("time", "enstrophy", "energy", "kinetic_energy", "spin_energy", "exchange_interior", "exchange_wall")
 
 
 def export() -> dict:
@@ -31,42 +40,67 @@ def export() -> dict:
         data = {}
         for run in RUNS:
             samples = np.load(dipole.OUT_ROOT / run / "samples.npz")
-            data[f"{run}__time"] = samples["time"]
-            data[f"{run}__enstrophy"] = samples["enstrophy"]
-            data[f"{run}__energy"] = samples["energy"]
-            data[f"{run}__wall"] = np.nanmax(np.abs(samples["wall_fit_vorticity"]), axis=1)
+            data[run] = {key: [None if not np.isfinite(value) else float(value) for value in samples[key]]
+                         for key in KEYS}
+            data[run]["wall"] = np.nanmax(np.abs(samples["wall_fit_vorticity"]), axis=1).astype(float).tolist()
         EXPORT.parent.mkdir(exist_ok=True)
-        np.savez_compressed(EXPORT, **data)
-    return dict(np.load(EXPORT))
+        EXPORT.write_text(json.dumps(data), encoding="utf-8", newline="\n")
+    return json.loads(EXPORT.read_text(encoding="utf-8"))
+
+
+def series(entry: dict, key: str) -> np.ndarray:
+    return np.array([np.nan if value is None else value for value in entry[key]], dtype=np.float64)
 
 
 def main() -> None:
     style.setup()
     data = export()
-    figure, (enstrophy_axis, wall_axis) = plt.subplots(1, 2, figsize=(style.WIDE, 0.38 * style.WIDE))
+    figure, axes = plt.subplots(2, 2, figsize=(style.WIDE, 0.72 * style.WIDE))
+    (enstrophy_axis, wall_axis), (spin_axis, exchange_axis) = axes
     for run in RUNS:
-        times = data[f"{run}__time"]
-        enstrophy_axis.plot(times, data[f"{run}__enstrophy"], label=LABELS[run], **LINES[run])
-        wall_axis.plot(times, data[f"{run}__wall"], **LINES[run])
-    enstrophy_axis.set_xlim(0.2, 1.0)
+        entry = data[run]
+        times = series(entry, "time")
+        enstrophy_axis.plot(times, series(entry, "enstrophy"), label=LABELS[run], **LINES[run])
+        wall_axis.plot(times, series(entry, "wall"), **LINES[run])
+        if run == RUNS[0]:
+            continue
+        spin_axis.plot(times, series(entry, "spin_energy"), label=LABELS[run], **LINES[run])
+        exchange_axis.plot(times, series(entry, "exchange_interior"), **LINES[run])
+        exchange_axis.plot(times, series(entry, "exchange_wall"), **{**LINES[run], "linestyle": (0, (4, 1.6))})
     enstrophy_axis.set_ylim(100.0, 1000.0)
-    enstrophy_axis.set_xlabel(style.math(r"t\,U\,/\,W"))
-    enstrophy_axis.set_ylabel(style.math(r"\Omega\,/\,U^{2}"))
+    enstrophy_axis.set_ylabel(style.math(rf"{style.ENSTROPHY}\,/\,U^{{2}}"))
     enstrophy_axis.legend(loc="upper right", borderaxespad=0.6, handlelength=2.6)
-    wall_axis.set_xlim(0.2, 1.0)
     wall_axis.set_ylim(0.0, None)
-    wall_axis.set_xlabel(style.math(r"t\,U\,/\,W"))
     wall_axis.set_ylabel(style.math(r"\max_y |\omega_{\mathrm{wall}}|\,W\,/\,U"))
-    for axis, letter in zip((enstrophy_axis, wall_axis), "ab"):
+    spin_axis.set_yscale("log")
+    spin_axis.set_ylabel(style.math(r"S\,/\,(U^{2} W^{2})"))
+    spin_axis.legend(loc="upper right", borderaxespad=0.6, handlelength=2.6)
+    exchange_axis.axhline(0.0, color=style.GRID, linewidth=0.6, zorder=0)
+    exchange_axis.set_ylabel(style.math(r"X\,/\,(U^{3} W)"))
+    exchange_axis.legend([plt.Line2D([], [], color=style.MUTED, linewidth=1.1),
+                          plt.Line2D([], [], color=style.MUTED, linewidth=1.1, linestyle=(0, (4, 1.6)))],
+                         ["interior", "wall layer (within " + style.math(r"3\ell") + ")"], loc="lower right",
+                         borderaxespad=0.6, handlelength=2.6, title="colours as in (c)",
+                         title_fontsize=style.FONT_SIZE - 1.5)
+    for axis in (enstrophy_axis, wall_axis):
+        axis.set_xlim(0.2, 1.0)
+    for axis in (spin_axis, exchange_axis):
+        axis.set_xlim(0.0, 1.0)
+        axis.set_xlabel(style.math(r"t\,U\,/\,W"))
+    for axis, letter in zip(axes.flat, "abcd"):
         style.panel_letter(axis, letter)
-    figure.subplots_adjust(left=0.085, right=0.985, bottom=0.17, top=0.91, wspace=0.27)
+    figure.subplots_adjust(left=0.095, right=0.985, bottom=0.085, top=0.955, wspace=0.27, hspace=0.2)
     style.save(figure, STEM)
-    control = data["control_n500__enstrophy"].max()
+    control = series(data[RUNS[0]], "enstrophy")
+    control_times = series(data[RUNS[0]], "time")
+    control_peak = control[(control_times > 0.3) & (control_times < 0.44)].max()
     for run in RUNS[1:]:
-        times, enstrophy = data[f"{run}__time"], data[f"{run}__enstrophy"]
+        entry = data[run]
+        times, enstrophy = series(entry, "time"), series(entry, "enstrophy")
         window = (times > 0.3) & (times < 0.44)
         print(f"  {run}: first enstrophy maximum {enstrophy[window].max():.1f} "
-              f"({100 * (enstrophy[window].max() / control - 1):+.1f} % of the control's)")
+              f"({100 * (enstrophy[window].max() / control_peak - 1):+.1f} % of the control's); S(0) "
+              f"{series(entry, 'spin_energy')[0]:.4f}, K(0) {series(entry, 'kinetic_energy')[0]:.4f}")
 
 
 if __name__ == "__main__":
