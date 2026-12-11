@@ -1,0 +1,225 @@
+{
+ "runs": {
+  "dipole_newtonian_k1": {
+   "case": "dipole",
+   "build": "newtonian",
+   "cards": 1,
+   "repeats": 4,
+   "particles": 1000000,
+   "steps_per_second": 755.8114685494945,
+   "steps_per_second_of_the_repeats": [
+    756.4342294998061,
+    755.9939546228752,
+    755.3614041969482,
+    755.6289824761137
+   ],
+   "repeat_spread": 0.0014194350674735525,
+   "milliseconds_per_step": 1.3230812730576007,
+   "particle_steps_per_second": 755811468.5494945
+  },
+  "dipole_newtonian_k2": {
+   "case": "dipole",
+   "build": "newtonian",
+   "cards": 2,
+   "repeats": 3,
+   "particles": 1000000,
+   "steps_per_second": 1123.4296420026576,
+   "steps_per_second_of_the_repeats": [
+    1128.7871656917541,
+    1118.4633926149313,
+    1123.4296420026576
+   ],
+   "repeat_spread": 0.009189514581811609,
+   "milliseconds_per_step": 0.8901313999667764,
+   "particle_steps_per_second": 1123429642.0026577
+  },
+  "dipole_control_k1": {
+   "case": "dipole",
+   "build": "control",
+   "cards": 1,
+   "repeats": 3,
+   "particles": 1000000,
+   "steps_per_second": 501.4592966609068,
+   "steps_per_second_of_the_repeats": [
+    501.4592966609068,
+    500.62202276242516,
+    502.11982434717333
+   ],
+   "repeat_spread": 0.0029868856649416294,
+   "milliseconds_per_step": 1.9941798001527786,
+   "particle_steps_per_second": 501459296.6609068
+  },
+  "dipole_control_k2": {
+   "case": "dipole",
+   "build": "control",
+   "cards": 2,
+   "repeats": 3,
+   "particles": 1000000,
+   "steps_per_second": 825.3566057043029,
+   "steps_per_second_of_the_repeats": [
+    824.8126065068273,
+    825.7538761265723,
+    825.3566057043029
+   ],
+   "repeat_spread": 0.0011404399180180503,
+   "milliseconds_per_step": 1.2115974999032915,
+   "particle_steps_per_second": 825356605.7043029
+  },
+  "dipole_micropolar_k1": {
+   "case": "dipole",
+   "build": "micropolar",
+   "cards": 1,
+   "repeats": 4,
+   "particles": 1000000,
+   "steps_per_second": 502.4268614454113,
+   "steps_per_second_of_the_repeats": [
+    502.54822098932857,
+    502.5113254969527,
+    501.29826220406954,
+    502.34239739387
+   ],
+   "repeat_spread": 0.00248784227352628,
+   "milliseconds_per_step": 1.990339443880729,
+   "particle_steps_per_second": 502426861.4454113
+  },
+  "dipole_micropolar_k2": {
+   "case": "dipole",
+   "build": "micropolar",
+   "cards": 2,
+   "repeats": 3,
+   "particles": 1000000,
+   "steps_per_second": 823.7670637890534,
+   "steps_per_second_of_the_repeats": [
+    823.7670637890534,
+    823.1028508829504,
+    826.1533719306536
+   ],
+   "repeat_spread": 0.0037031354879276794,
+   "milliseconds_per_step": 1.2139353998936713,
+   "particle_steps_per_second": 823767063.7890534
+  },
+  "spheres_newtonian_k1": {
+   "case": "spheres",
+   "build": "newtonian",
+   "cards": 1,
+   "repeats": 4,
+   "particles": 1875850,
+   "steps_per_second": 49.2816406809921,
+   "steps_per_second_of_the_repeats": [
+    49.251619911484354,
+    49.27992129696655,
+    49.28336006501765,
+    49.38647259171772
+   ],
+   "repeat_spread": 0.0027363675066398056,
+   "milliseconds_per_step": 20.291532225421616,
+   "particle_steps_per_second": 92444965.67143902
+  },
+  "spheres_newtonian_k2": {
+   "case": "spheres",
+   "build": "newtonian",
+   "cards": 2,
+   "repeats": 3,
+   "particles": 1875850,
+   "steps_per_second": 75.04641151359819,
+   "steps_per_second_of_the_repeats": [
+    75.04641151359819,
+    74.93146599569047,
+    75.10861005608197
+   ],
+   "repeat_spread": 0.0023604601048699075,
+   "milliseconds_per_step": 13.325087500270456,
+   "particle_steps_per_second": 140775811.03778315
+  },
+  "spheres_control_k1": {
+   "case": "spheres",
+   "build": "control",
+   "cards": 1,
+   "repeats": 3,
+   "particles": 1875850,
+   "steps_per_second": 42.94354188905273,
+   "steps_per_second_of_the_repeats": [
+    42.95218032445201,
+    42.92625959235867,
+    42.94354188905273
+   ],
+   "repeat_spread": 0.0006036002377332473,
+   "milliseconds_per_step": 23.28638850012794,
+   "particle_steps_per_second": 80555643.05257957
+  },
+  "spheres_control_k2": {
+   "case": "spheres",
+   "build": "control",
+   "cards": 2,
+   "repeats": 3,
+   "particles": 1875850,
+   "steps_per_second": 59.937862777090224,
+   "steps_per_second_of_the_repeats": [
+    59.664920255494295,
+    60.05390715046942,
+    59.937862777090224
+   ],
+   "repeat_spread": 0.006489835922608284,
+   "milliseconds_per_step": 16.683944900054485,
+   "particle_steps_per_second": 112434439.8904047
+  },
+  "spheres_micropolar_k1": {
+   "case": "spheres",
+   "build": "micropolar",
+   "cards": 1,
+   "repeats": 4,
+   "particles": 1875850,
+   "steps_per_second": 42.91442943511501,
+   "steps_per_second_of_the_repeats": [
+    42.912634104261606,
+    42.91622476596841,
+    42.870502898810024,
+    42.92312655660807
+   ],
+   "repeat_spread": 0.0012262462414328284,
+   "milliseconds_per_step": 23.302185608967772,
+   "particle_steps_per_second": 80501032.4558605
+  },
+  "spheres_micropolar_k2": {
+   "case": "spheres",
+   "build": "micropolar",
+   "cards": 2,
+   "repeats": 3,
+   "particles": 1875850,
+   "steps_per_second": 59.631220614855906,
+   "steps_per_second_of_the_repeats": [
+    59.631220614855906,
+    59.394668193099854,
+    59.99678633309015
+   ],
+   "repeat_spread": 0.010097363994596653,
+   "milliseconds_per_step": 16.769738900009543,
+   "particle_steps_per_second": 111859225.19037744
+  }
+ },
+ "ratios": {
+  "dipole": {
+   "control_over_newtonian_time_k1": 1.5072239633052091,
+   "micropolar_over_newtonian_time_k1": 1.504321377991478,
+   "control_over_newtonian_time_k2": 1.3611445455676696,
+   "micropolar_over_newtonian_time_k2": 1.3637710117169002,
+   "two_card_speed_up_newtonian": 1.486388720931521,
+   "two_card_speed_up_control": 1.6459094710181823,
+   "two_card_speed_up_micropolar": 1.6395760796291654
+  },
+  "spheres": {
+   "control_over_newtonian_time_k1": 1.1475914308212916,
+   "micropolar_over_newtonian_time_k1": 1.1483699382629349,
+   "control_over_newtonian_time_k2": 1.2520701946396866,
+   "micropolar_over_newtonian_time_k2": 1.2585087264657115,
+   "two_card_speed_up_newtonian": 1.5228066776304294,
+   "two_card_speed_up_control": 1.3957363584946803,
+   "two_card_speed_up_micropolar": 1.3895377708566776
+  }
+ },
+ "warmup_windows": {
+  "dipole": 5,
+  "spheres": 2
+ },
+ "repeats": 3
+}

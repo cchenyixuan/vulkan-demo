@@ -74,22 +74,24 @@ def main() -> None:
     wall_axis.set_ylabel(style.math(r"\max_y |\omega_{\mathrm{wall}}|\,W\,/\,U"))
     spin_axis.set_yscale("log")
     spin_axis.set_ylabel(style.math(r"S\,/\,(U^{2} W^{2})"))
-    spin_axis.legend(loc="upper right", borderaxespad=0.6, handlelength=2.6)
+    spin_axis.text(0.04, 0.05, "colours as in (a)", transform=spin_axis.transAxes,
+                   fontsize=style.FONT_SIZE - 1.5)
     exchange_axis.axhline(0.0, color=style.GRID, linewidth=0.6, zorder=0)
     exchange_axis.set_ylabel(style.math(r"X\,/\,(U^{3} W)"))
     exchange_axis.legend([plt.Line2D([], [], color=style.MUTED, linewidth=1.1),
                           plt.Line2D([], [], color=style.MUTED, linewidth=1.1, linestyle=(0, (4, 1.6)))],
-                         ["interior", "wall layer (within " + style.math(r"3\ell") + ")"], loc="lower right",
-                         borderaxespad=0.6, handlelength=2.6, title="colours as in (c)",
-                         title_fontsize=style.FONT_SIZE - 1.5)
+                         ["interior", "wall layer (" + style.math("3" + style.LENGTH) + ")"], loc="lower right",
+                         borderaxespad=0.6, handlelength=1.8, handletextpad=0.5, labelspacing=0.3,
+                         title="colours as in (a)", title_fontsize=style.FONT_SIZE - 1.5)
     for axis in (enstrophy_axis, wall_axis):
         axis.set_xlim(0.2, 1.0)
+        axis.set_xlabel(style.math(r"t\,U\,/\,W"))
     for axis in (spin_axis, exchange_axis):
         axis.set_xlim(0.0, 1.0)
         axis.set_xlabel(style.math(r"t\,U\,/\,W"))
     for axis, letter in zip(axes.flat, "abcd"):
         style.panel_letter(axis, letter)
-    figure.subplots_adjust(left=0.095, right=0.985, bottom=0.085, top=0.955, wspace=0.27, hspace=0.2)
+    figure.subplots_adjust(left=0.095, right=0.985, bottom=0.085, top=0.955, wspace=0.27, hspace=0.34)
     style.save(figure, STEM)
     control = series(data[RUNS[0]], "enstrophy")
     control_times = series(data[RUNS[0]], "time")

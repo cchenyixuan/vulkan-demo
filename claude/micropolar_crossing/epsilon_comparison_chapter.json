@@ -757,6 +757,195 @@
    "old": -0.0458239183020015,
    "new": -0.03787841239626388,
    "unit": "%"
+  },
+  {
+   "case": "dipole control_n1000",
+   "quantity": "enstrophy maximum 1",
+   "old": 951.9253155804989,
+   "new": 930.7374526006844,
+   "unit": ""
+  },
+  {
+   "case": "dipole control_n1000",
+   "quantity": "enstrophy maximum 2",
+   "old": 312.6378281606489,
+   "new": 303.47832885956996,
+   "unit": ""
+  },
+  {
+   "case": "dipole control_n1000",
+   "quantity": "enstrophy peak 1 against the benchmark",
+   "old": 1.962865850524742,
+   "new": -0.30661390309721925,
+   "unit": "%"
+  },
+  {
+   "case": "dipole control_n1000",
+   "quantity": "enstrophy peak 2 against the benchmark",
+   "old": 2.437034128652993,
+   "new": -0.5641124313335633,
+   "unit": "%"
+  },
+  {
+   "case": "dipole control_n250",
+   "quantity": "enstrophy maximum 1",
+   "old": 874.5651804097907,
+   "new": 856.7814712771337,
+   "unit": ""
+  },
+  {
+   "case": "dipole control_n250",
+   "quantity": "enstrophy maximum 2",
+   "old": 303.2828269993921,
+   "new": 295.1781186046288,
+   "unit": ""
+  },
+  {
+   "case": "dipole control_n250",
+   "quantity": "enstrophy peak 1 against the benchmark",
+   "old": -6.32335256964538,
+   "new": -8.22820573295483,
+   "unit": "%"
+  },
+  {
+   "case": "dipole control_n250",
+   "quantity": "enstrophy peak 2 against the benchmark",
+   "old": -0.6281693973158142,
+   "new": -3.2837095004492722,
+   "unit": "%"
+  },
+  {
+   "case": "dipole control_n500",
+   "quantity": "enstrophy maximum 1",
+   "old": 933.2314587570296,
+   "new": 913.8237886853498,
+   "unit": ""
+  },
+  {
+   "case": "dipole control_n500",
+   "quantity": "enstrophy maximum 2",
+   "old": 310.0234528879348,
+   "new": 300.9859387801248,
+   "unit": ""
+  },
+  {
+   "case": "dipole control_n500",
+   "quantity": "enstrophy peak 1 against the benchmark",
+   "old": -0.039475283094514424,
+   "new": -2.118274562408984,
+   "unit": "%"
+  },
+  {
+   "case": "dipole control_n500",
+   "quantity": "enstrophy peak 2 against the benchmark",
+   "old": 1.5804236199000066,
+   "new": -1.3807540038909494,
+   "unit": "%"
+  },
+  {
+   "case": "dipole mp_l100_n1000",
+   "quantity": "enstrophy maximum 1",
+   "old": 829.9562168889495,
+   "new": 803.9277546263847,
+   "unit": ""
+  },
+  {
+   "case": "dipole mp_l100_n1000",
+   "quantity": "enstrophy maximum 1 against the control",
+   "old": -12.812885285771692,
+   "new": -13.624647597447115,
+   "unit": "%"
+  },
+  {
+   "case": "dipole mp_l100_n1000",
+   "quantity": "wall vorticity against the control",
+   "old": -24.912303725212258,
+   "new": -25.074293305720786,
+   "unit": "%"
+  },
+  {
+   "case": "dipole mp_l50_j01_n500",
+   "quantity": "enstrophy maximum 1",
+   "old": 755.242659922293,
+   "new": 731.7146423123518,
+   "unit": ""
+  },
+  {
+   "case": "dipole mp_l50_j01_n500",
+   "quantity": "enstrophy maximum 1 against the control",
+   "old": -19.072310214638478,
+   "new": -19.92825625988407,
+   "unit": "%"
+  },
+  {
+   "case": "dipole mp_l50_j01_n500",
+   "quantity": "wall vorticity against the control",
+   "old": -27.44266925838643,
+   "new": -27.946855285285988,
+   "unit": "%"
+  },
+  {
+   "case": "dipole mp_l50_j10_n500",
+   "quantity": "enstrophy maximum 1",
+   "old": 871.5886836897523,
+   "new": 846.0385180139534,
+   "unit": ""
+  },
+  {
+   "case": "dipole mp_l50_j10_n500",
+   "quantity": "enstrophy maximum 1 against the control",
+   "old": -6.605304020653058,
+   "new": -7.417761663757294,
+   "unit": "%"
+  },
+  {
+   "case": "dipole mp_l50_j10_n500",
+   "quantity": "wall vorticity against the control",
+   "old": -15.718745864136919,
+   "new": -19.09691457705692,
+   "unit": "%"
+  },
+  {
+   "case": "dipole mp_l50_n1000",
+   "quantity": "enstrophy maximum 1",
+   "old": 808.4828961716195,
+   "new": 783.4391778922367,
+   "unit": ""
+  },
+  {
+   "case": "dipole mp_l50_n1000",
+   "quantity": "enstrophy maximum 1 against the control",
+   "old": -15.068663167278629,
+   "new": -15.825974800612574,
+   "unit": "%"
+  },
+  {
+   "case": "dipole mp_l50_n1000",
+   "quantity": "wall vorticity against the control",
+   "old": -24.611213616323035,
+   "new": -24.989437268222915,
+   "unit": "%"
+  },
+  {
+   "case": "dipole mp_l50_n500",
+   "quantity": "enstrophy maximum 1",
+   "old": 796.1444774347161,
+   "new": 772.708184091524,
+   "unit": ""
+  },
+  {
+   "case": "dipole mp_l50_n500",
+   "quantity": "enstrophy maximum 1 against the control",
+   "old": -14.689494233820577,
+   "new": -15.442321193765185,
+   "unit": "%"
+  },
+  {
+   "case": "dipole mp_l50_n500",
+   "quantity": "wall vorticity against the control",
+   "old": -23.66646609741978,
+   "new": -24.940256723715294,
+   "unit": "%"
   }
  ]
 }
