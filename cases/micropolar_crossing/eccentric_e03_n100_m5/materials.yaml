@@ -1,0 +1,12 @@
+# journal bearing, run e03_n100_m5
+bearing_fluid:
+  kind: fluid
+  rest_density: 1000.0
+  viscosity: 0.31999999999999995
+  viscosity_transfer: -0.07999999999999999
+  viscosity_rotation: 0.00011999999999999992
+
+bearing_wall:
+  kind: boundary
+  rest_density: 1000.0
+  viscosity: 0.31999999999999995

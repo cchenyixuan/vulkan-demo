@@ -1,0 +1,12 @@
+# micropolar Couette flow, run n100_l25_k1
+couette_fluid:
+  kind: fluid
+  rest_density: 1000.0
+  viscosity: 0.02666666666666667
+  viscosity_transfer: -0.013333333333333334
+  viscosity_rotation: 5.000000000000001e-05
+
+couette_wall:
+  kind: boundary
+  rest_density: 1000.0
+  viscosity: 0.02666666666666667

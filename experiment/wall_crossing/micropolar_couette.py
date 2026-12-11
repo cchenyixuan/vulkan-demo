@@ -68,9 +68,25 @@ RUNS = {
     # (a fifth entry; the others run the wall branch's 0.0025)
     "n100_l10_eps": (100, 10, "micropolar", "zero", 1.0e-4),
     "n100_newtonian_eps": (100, 10, "newtonian", "zero", 1.0e-4),
+    # the chapter's sweep (claude/thesis_data/ch6_micropolar, the map of the effect over kappa / mu and
+    # m = a / l): m = 1, 2, 5, 10 at kappa / mu = 3, 1, 0.5 (COUPLING_RATIO_OF); m = 2 once more at 2 a / dx = 200
+    "n200_l50": (200, 50, "micropolar", "zero"),
+    "n100_l50": (100, 50, "micropolar", "zero"),
+    "n100_l05": (100, 5, "micropolar", "zero"),
+    "n100_l50_k1": (100, 50, "micropolar", "zero"),
+    "n100_l25_k1": (100, 25, "micropolar", "zero"),
+    "n100_l10_k1": (100, 10, "micropolar", "zero"),
+    "n100_l05_k1": (100, 5, "micropolar", "zero"),
+    "n100_l50_k05": (100, 50, "micropolar", "zero"),
+    "n100_l25_k05": (100, 25, "micropolar", "zero"),
+    "n100_l10_k05": (100, 10, "micropolar", "zero"),
+    "n100_l05_k05": (100, 5, "micropolar", "zero"),
 }
 EPSILON_SQUARED_FACTOR = 0.0025
 EPSILON_SUFFIX = "_eps"
+# run -> kappa / mu (absent: COUPLING_RATIO); every run keeps mu + kappa / 2, so one control serves a resolution
+COUPLING_RATIO_OF = {**{name: 1.0 for name in RUNS if name.endswith("_k1")},
+                     **{name: 0.5 for name in RUNS if name.endswith("_k05")}}
 
 
 def parameters(name: str) -> dict:
@@ -78,7 +94,8 @@ def parameters(name: str) -> dict:
     spacing = 2.0 * HALF_GAP / resolution
     length = length_spacings * spacing
     newtonian_limit = WALL_SPEED * 2.0 * HALF_GAP / REYNOLDS_NEWTONIAN_LIMIT
-    solver = reference.solver_parameters_from_design(newtonian_limit, COUPLING_RATIO, length)
+    coupling_ratio = COUPLING_RATIO_OF.get(name, COUPLING_RATIO)
+    solver = reference.solver_parameters_from_design(newtonian_limit, coupling_ratio, length)
     timestep = VISCOUS_NUMBER * spacing ** 2 / solver.viscosity
     support = SUPPORT_SPACINGS * spacing
     p = {"name": name, "resolution": resolution, "length_over_spacing": length_spacings, "kind": kind,
@@ -86,7 +103,7 @@ def parameters(name: str) -> dict:
          "half_gap_over_length": HALF_GAP / length, "omega": WALL_SPEED / INNER, "timestep": timestep,
          "cfl": timestep * SOUND_SPEED / support, "micro_inertia": solver.micro_inertia,
          "viscosity_rotation": solver.viscosity_rotation,
-         "newtonian_limit_viscosity": newtonian_limit,
+         "newtonian_limit_viscosity": newtonian_limit, "coupling_ratio": coupling_ratio,
          "epsilon_squared_factor": others[0] if others else EPSILON_SQUARED_FACTOR}
     if kind == "micropolar":
         p.update(viscosity=solver.viscosity, viscosity_transfer=solver.viscosity_transfer,
@@ -448,7 +465,7 @@ def command_table(arguments) -> int:
         change = {"run": name, "control": control["run"], "length_over_spacing": row["length_over_spacing"],
                   "half_gap_over_length": row["half_gap_over_length"], "micro_rotation": row["micro_rotation"],
                   "epsilon_squared_factor": row["epsilon_squared_factor"],
-                  "change_exact": exact,
+                  "coupling_ratio": p["coupling_ratio"], "change_exact": exact,
                   "change_fit": row["fit_torque"] / control["fit_torque"] - 1.0,
                   "change_readout": row["readout_torque_inner"] / control["readout_torque_inner"] - 1.0,
                   "change_readout_with_surface_term":
@@ -462,7 +479,7 @@ def command_table(arguments) -> int:
         change["fit_error_over_change_scaled"] = (change["change_fit"] - exact_scaled) / exact_scaled
         changes.append(change)
     series = sorted((change for change in changes if change["half_gap_over_length"] == 5.0
-                     and change["micro_rotation"] == "zero"
+                     and change["micro_rotation"] == "zero" and change["coupling_ratio"] == COUPLING_RATIO
                      and change["epsilon_squared_factor"] == EPSILON_SQUARED_FACTOR),
                     key=lambda change: change["length_over_spacing"])
     orders = [{"from": first["run"], "to": second["run"],

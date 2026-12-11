@@ -1,0 +1,12 @@
+# micropolar spherical Couette flow, run r10_newtonian
+couette_fluid:
+  kind: fluid
+  rest_density: 1000.0
+  viscosity: 0.05
+  viscosity_transfer: -0.05
+  viscosity_rotation: 0.001171875
+
+couette_wall:
+  kind: boundary
+  rest_density: 1000.0
+  viscosity: 0.05
