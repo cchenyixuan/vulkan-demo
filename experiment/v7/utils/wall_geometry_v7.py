@@ -98,7 +98,37 @@ class Primitive:
                 f"{_short(self.point)}{axis}, radius {self.radius:g}, fluid {side}, body {self.body}")
 
 
-MICRO_ROTATION_CHOICES = ("zero", "follow")       # geometry.bodies[*].micro_rotation (micropolar)
+MICRO_ROTATION_CHOICES = ("zero", "follow")       # geometry.bodies[*].micro_rotation (micropolar), or numbers
+
+
+def _micro_rotation(value, what: str, dimension: int):
+    """geometry.bodies[*].micro_rotation: 0 | follow | numbers. "zero", "follow", or (w_x, w_y, w_z) for a number (2-D:
+    the micro-rotation about z; a number that is 0 is "zero", as before) or a list (2-D: one number or [0, 0, w]; 3-D:
+    three numbers)."""
+    if isinstance(value, str):
+        if value not in MICRO_ROTATION_CHOICES:
+            raise ValueError(f"{what}: {value!r}, expected 0 (no spin, the default), follow (the body's angular "
+                             "velocity) or numbers (2-D: w about z; 3-D: [w_x, w_y, w_z])")
+        return value
+    if isinstance(value, bool) or value is None:
+        raise ValueError(f"{what}: {value!r}, expected 0, follow or numbers")
+    if isinstance(value, (int, float)):
+        if float(value) == 0.0:
+            return "zero"
+        if dimension != 2:
+            raise ValueError(f"{what}: {value!r}, a 3-D body takes three numbers [w_x, w_y, w_z]")
+        return (0.0, 0.0, float(value))
+    try:
+        components = tuple(float(component) for component in value)
+    except (TypeError, ValueError):
+        raise ValueError(f"{what}: {value!r}, expected 0, follow or numbers") from None
+    if dimension == 2 and len(components) == 1:
+        components = (0.0, 0.0, components[0])
+    if len(components) != 3:
+        raise ValueError(f"{what}: {value!r}, expected {'a number or [0, 0, w]' if dimension == 2 else 'three numbers'}")
+    if dimension == 2 and (components[0] != 0.0 or components[1] != 0.0):
+        raise ValueError(f"{what}: {value!r}, a 2-D micro-rotation is about z only")
+    return components
 
 
 @dataclass(frozen=True)
@@ -113,9 +143,15 @@ class Body:
     profile_start: Optional[tuple] = None
     profile_length: float = 0.0
     # micropolar (physics.micropolar, shaders/micropolar.glsl): the wall micro-rotation w_b of this body's surfaces.
-    # "zero" (default; every body, turning ones too: no spin) or "follow" (w_b = the body's angular velocity).
+    # "zero" (default; every body, turning ones too: no spin), "follow" (w_b = the body's angular velocity) or a
+    # tuple (w_x, w_y, w_z): w_b given as numbers (the key: a number in 2-D = about z, three numbers in 3-D).
     # Read by the MICROPOLAR builds only.
-    micro_rotation: str = "zero"
+    micro_rotation: object = "zero"
+
+    @property
+    def given_micro_rotation(self) -> Optional[tuple]:
+        """(w_x, w_y, w_z) of a body whose micro-rotation is given as numbers, else None."""
+        return self.micro_rotation if isinstance(self.micro_rotation, tuple) else None
 
     @property
     def profiled(self) -> bool:
@@ -493,12 +529,7 @@ def parse_wall_geometry(mapping: dict, dimension: int, base_directory=None) -> W
         if dimension == 2 and (angular[0] != 0.0 or angular[1] != 0.0):
             raise ValueError(f"{what}.angular_velocity: a 2-D body rotates about z only")
         velocity = _vector(entry.get("velocity", (0.0, 0.0, 0.0)), f"{what}.velocity", dimension)
-        micro_rotation = entry.get("micro_rotation", "zero")
-        if micro_rotation in (0, 0.0):
-            micro_rotation = "zero"
-        if micro_rotation not in MICRO_ROTATION_CHOICES:
-            raise ValueError(f"{what}.micro_rotation: {micro_rotation!r}, expected 0 (no spin, the default) or follow "
-                             "(the body's angular velocity)")
+        micro_rotation = _micro_rotation(entry.get("micro_rotation", "zero"), f"{what}.micro_rotation", dimension)
         profile_start, profile_length = None, 0.0
         if entry.get("velocity_profile") is not None:
             profile = entry["velocity_profile"]
@@ -2308,6 +2339,21 @@ def primitive_table(geometry: WallGeometry, copies: Optional[list] = None) -> np
         rows[row, 3] = np.array([word], dtype=np.uint32).view(np.float32)[0]
         rows[row, 4:7] = primitive.point
         rows[row, 7] = primitive.radius
+    return rows
+
+
+def given_micro_rotation_table(geometry: WallGeometry) -> Optional[np.ndarray]:
+    """micropolar, micro_rotation given as numbers: (B, 4) float32, a row (w_x, w_y, w_z, 1) for such a body and 0
+    for the others; None when no body has one (the body table then is all the MICROPOLAR builds read). The
+    simulator of a micropolar case appends the rows to the body table's buffer, after its 5 B rows
+    (micropolar.glsl, MICROPOLAR_GIVEN_ROTATION_BODIES)."""
+    if not any(body.given_micro_rotation is not None for body in geometry.bodies):
+        return None
+    rows = np.zeros((len(geometry.bodies), 4), dtype=np.float32)
+    for index, body in enumerate(geometry.bodies):
+        if body.given_micro_rotation is not None:
+            rows[index, 0:3] = body.given_micro_rotation
+            rows[index, 3] = 1.0
     return rows
 
 

@@ -106,6 +106,9 @@ class WallSource:
     # geometry is read from (SignedDistanceGrid) or None; with one, plane_ids holds every wall's layer k (bits 0-3)
     # and flag (bit 4) instead of primitive ids
     sdf: Optional[object] = None
+    # micropolar (wall_geometry_v7.given_micro_rotation_table): (B, 4) float32 of the bodies whose micro-rotation is
+    # given as numbers, or None; only the simulator of a micropolar case reads it
+    given_micro_rotations: Optional[np.ndarray] = None
 
     @property
     def count(self) -> int:
@@ -423,7 +426,8 @@ def build_general_wall_source(geometry, positions: np.ndarray, material_groups: 
                       bodies=geometry_module.body_table(geometry),
                       rules=rule_table(), loaded_count=loaded, discarded_count=loaded - int(kept.sum()),
                       rule_set=rule_set, smoothing_length=h, dimension=int(dimension), mirror=mirror,
-                      nearest_points=mirror_result.nearest, fallback=mirror_result.fallback, geometry_check=check)
+                      nearest_points=mirror_result.nearest, fallback=mirror_result.fallback, geometry_check=check,
+                      given_micro_rotations=geometry_module.given_micro_rotation_table(geometry))
 
 
 def _voxel_coordinates(positions: np.ndarray, grid, smoothing_length: float) -> np.ndarray:

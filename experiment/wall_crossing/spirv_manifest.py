@@ -95,11 +95,19 @@ def write(arguments) -> int:
                 groups["identical"].append(name)
             else:
                 groups["changed"].append(name)
-        non_crossing_changed = [name for name in groups["changed"] if "wall_crossing" not in name]
+        # the MICROPOLAR builds (<module>_micropolar, micropolar.glsl) are a class of their own: no case without
+        # physics.micropolar loads one, so a change of theirs is not a change of a simple / adami module
+        non_crossing_changed = [name for name in groups["changed"]
+                                if "wall_crossing" not in name and "_micropolar" not in name]
+        micropolar_changed = [name for name in groups["changed"] if "_micropolar" in name]
         lines.append(f"against {arguments.base_label}: {len(groups['identical'])} files byte-identical "
                      f"({len([n for n in groups['identical'] if 'wall_crossing' not in n])} of them every simple / "
                      f"adami module: {'all identical' if not non_crossing_changed else 'CHANGED: ' + ', '.join(non_crossing_changed)}), "
-                     f"{len(groups['changed'])} changed (every one a crossing build), {len(groups['new'])} new, "
+                     f"{len(groups['changed'])} changed ("
+                     + (f"every one a MICROPOLAR build, <module>_micropolar" if len(micropolar_changed) == len(groups["changed"])
+                        and groups["changed"] else f"every one a crossing build, {len(micropolar_changed)} of them "
+                        "MICROPOLAR builds" if micropolar_changed else "every one a crossing build")
+                     + f"), {len(groups['new'])} new, "
                      f"{len(groups['gone'])} gone")
     lines.append("scope: the tracked compute SPIR-V (spv/render/*.spv from shaders/render are not tracked) and every "
                  "*.comp / *.glsl source of experiment/v7/shaders; regenerate with any shader change.")

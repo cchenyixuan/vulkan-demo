@@ -32,12 +32,15 @@
 //
 // w_b (wall_crossing_body_micro_rotation below): 0 (no spin, the default of every body, turning ones too) or, with the
 // body's key micro_rotation: follow, the body's angular velocity Omega_b; the host marks such a body with 1 in the w
-// of the body table's row of Omega_b ([5 b + 1].w, 0 otherwise). The pressure and density rows are unchanged.
+// of the body table's row of Omega_b ([5 b + 1].w, 0 otherwise). micro_rotation: <numbers> gives w_b itself (a
+// constant vector per body; 2-D: about z): the host then appends one row per body after the table's 5 B rows,
+// [5 B + b] = (w_b, 1) for such a body and 0 for the others, and passes B as MICROPOLAR_GIVEN_ROTATION_BODIES
+// (0 without such a body: the table is read as before). The pressure and density rows are unchanged.
 //
 // Time integration: w is stored at half steps like v. predict kicks w^(n+1/2) = w^(n-1/2) + dt alpha^n; force
 // evaluates alpha from v^(n+1/2), w^(n+1/2), rho^(n+1); bootstrap_half_kick sets w^(-1/2) = w^0 - dt/2 alpha^0.
 //
-// Spec constant ids: 21 MICROPOLAR_THETA (common.glsl), 171-186 here. Set 0 bindings 18, 19, 20.
+// Spec constant ids: 21 MICROPOLAR_THETA (common.glsl), 171-187 here. Set 0 bindings 18, 19, 20.
 // ============================================================================
 
 #ifndef SPH_MICROPOLAR_GLSL_INCLUDED
@@ -70,6 +73,9 @@ layout(constant_id = 183) const float MICROPOLAR_TEST_GRADIENT_YZ = 0.0;
 layout(constant_id = 184) const float MICROPOLAR_TEST_GRADIENT_ZX = 0.0;
 layout(constant_id = 185) const float MICROPOLAR_TEST_GRADIENT_ZY = 0.0;
 layout(constant_id = 186) const float MICROPOLAR_TEST_GRADIENT_ZZ = 0.0;
+// A wall micro-rotation given as numbers (a body's key micro_rotation: <numbers>): the number of bodies B of the body
+// table, whose buffer then holds B more rows after its 5 B rows (see "w_b" above). 0 = no body has one.
+layout(constant_id = 187) const uint MICROPOLAR_GIVEN_ROTATION_BODIES = 0u;
 
 layout(std430, set = 0, binding = 18) buffer AngularVelocityBuffer {
     // (w_x, w_y, w_z, reserved); 2-D: only w_z. w^(n+1/2) between steps (predict's kick). Permuted by defrag,
@@ -95,8 +101,8 @@ layout(std430, set = 0, binding = 20) buffer MicropolarReadoutBuffer {
 };
 
 #ifdef WALL_CROSSING
-// w_b of a wall pair: the body's micro-rotation (0, or Omega_b with micro_rotation: follow), or the test field at the
-// pair's crossing point.
+// w_b of a wall pair: the body's micro-rotation (0, Omega_b with micro_rotation: follow, or the given numbers), or the
+// test field at the pair's crossing point.
 vec3 wall_crossing_body_micro_rotation(uint body_id, vec3 crossing_point) {
     if (MICROPOLAR_TEST_WALL_FIELD != 0u) {
         return vec3(MICROPOLAR_TEST_OFFSET_X, MICROPOLAR_TEST_OFFSET_Y, MICROPOLAR_TEST_OFFSET_Z)
@@ -106,6 +112,10 @@ vec3 wall_crossing_body_micro_rotation(uint body_id, vec3 crossing_point) {
                         crossing_point),
                     dot(vec3(MICROPOLAR_TEST_GRADIENT_ZX, MICROPOLAR_TEST_GRADIENT_ZY, MICROPOLAR_TEST_GRADIENT_ZZ),
                         crossing_point));
+    }
+    if (MICROPOLAR_GIVEN_ROTATION_BODIES != 0u) {
+        vec4 given_rotation = wall_bodies[5u * MICROPOLAR_GIVEN_ROTATION_BODIES + body_id];   // (w_b, 1 = given)
+        if (given_rotation.w != 0.0) return given_rotation.xyz;
     }
     vec4 angular_velocity_follow = wall_bodies[5u * body_id + 1u];           // (Omega_b, 1 = follow)
     vec3 micro_rotation = angular_velocity_follow.w * angular_velocity_follow.xyz;

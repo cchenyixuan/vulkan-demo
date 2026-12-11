@@ -1366,8 +1366,25 @@ class SphSimulatorV7:
                 "wall_store_voxel_offset": layout.voxel_offsets.astype(np.uint32).tobytes(),
                 "wall_store_particles": layout.records if layout.records else b"\x00" * 32,
                 "wall_store_planes": source.planes.astype(np.float32).tobytes(),
-                "wall_store_bodies": source.bodies.astype(np.float32).tobytes(),
+                "wall_store_bodies": self._wall_store_bodies_payload(),
                 "wall_store_rules": source.rules.astype(np.float32).tobytes()}
+
+    def _micropolar_given_rotations(self):
+        """(B, 4) float32 rows (w_b, 1) of the bodies whose micro-rotation is given as numbers (a micropolar case
+        with such a body), else None."""
+        if not self._micropolar:
+            return None
+        return getattr(self.case.wall_source, "given_micro_rotations", None)
+
+    def _wall_store_bodies_payload(self) -> bytes:
+        """The body table (5 vec4 per body). A micropolar case with a micro-rotation given as numbers appends one
+        vec4 per body after them (micropolar.glsl, MICROPOLAR_GIVEN_ROTATION_BODIES); every other case uploads the
+        table alone, as before."""
+        payload = self.case.wall_source.bodies.astype(np.float32).tobytes()
+        given = self._micropolar_given_rotations()
+        if given is not None:
+            payload += np.ascontiguousarray(given, dtype=np.float32).tobytes()
+        return payload
 
     def _check_wall_crossing_supported(self) -> None:
         """wall_boundary crossing lives in the fused correction + density pass and in force (their WALL_CROSSING
@@ -3024,6 +3041,11 @@ class SphSimulatorV7:
             if len(values) != 12:
                 raise ValueError("V7_MICROPOLAR_TEST_WALL_FIELD: twelve numbers (offset, gradient rows)")
             entries += [(174, 'I', 1)] + [(175 + index, 'f', value) for index, value in enumerate(values)]
+        # 187: the bodies of the body table when a micro-rotation is given as numbers (their rows follow the table).
+        # Absent otherwise: the blob of a case without one is the one it was.
+        given = self._micropolar_given_rotations()
+        if given is not None:
+            entries.append((187, 'I', int(given.shape[0])))
         return entries
 
     def readback_micropolar_readout(self, parts: bool = False):
