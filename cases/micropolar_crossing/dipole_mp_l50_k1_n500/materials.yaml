@@ -1,0 +1,12 @@
+# dipole-wall collision, run mp_l50_k1_n500
+dipole_fluid:
+  kind: fluid
+  rest_density: 1000.0
+  viscosity: 0.0021333333333333334
+  viscosity_transfer: -0.0010666666666666667
+  viscosity_rotation: 6.400000000000001e-07
+
+dipole_wall:
+  kind: boundary
+  rest_density: 1000.0
+  viscosity: 0.0021333333333333334
