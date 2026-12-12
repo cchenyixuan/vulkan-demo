@@ -21,7 +21,14 @@ Measures (all on the grid the enstrophy is read on, one node per particle spacin
         the field smoothed by a Gaussian of the fixed width SMOOTHING_WIDTH ("smooth": the same for the three
         resolutions of the Newtonian run between t = 0.2 and 0.8);
     the primary vortex: the positive extremum of the upper half followed from (0, 0.1 W): the strongest of the six
-        extrema a sample keeps that lies near the last position and off the walls.
+        extrema a sample keeps that lies near the last position and off the walls;
+    the stream function psi of a snapshot (lap psi = -omega, psi = 0 on the walls; u = d psi / dy, v = -d psi / dx),
+        from the stored vorticity by a sine transform (stream_function; 1/2 sum psi omega dx^2 gives the kinetic
+        energy back). Of it: the largest value of the upper half (the primary vortex: its strength and, as the
+        place of the maximum, its centre), the count of its extrema above a fraction of its initial largest value
+        (the recirculation cells; psi is smooth, so this count needs no smoothing and does not depend on the
+        resolution), and the relative difference to the reference's psi in the L2 norm on the grid of
+        W / dx = 250 (finer fields averaged over blocks).
 
 Energy account of a run (per unit density and depth; E = K + S with the spin energy S = 1/2 Theta sum V |w|^2):
 
@@ -59,6 +66,8 @@ from experiment.wall_crossing import micropolar_dipole as dipole                
 TABLES = REPOSITORY_ROOT / "claude" / "micropolar_crossing"
 VORTEX_THRESHOLDS = (0.05, 0.1)                # of the initial largest |omega| (omega_e)
 SMOOTHING_WIDTH = 0.012 * dipole.HALF_WIDTH    # sigma of the Gaussian of the smoothed count (3 dx at W / dx = 250)
+STREAM_THRESHOLDS = (0.002, 0.01)              # of the largest |psi| of the first snapshot: the cells counted
+COMMON_RESOLUTION = 250                        # the grid the stream functions of different resolutions are compared on
 REFERENCE_RUN = "control_n1000"
 TERMS = ("exchange", "dissipation_rotation", "dissipation_gradient", "dissipation_newtonian", "vorticity_square")
 SENSITIVITY_LABELS = ("control_n500", "mp_l50_j01_n500", "mp_l50_n500", "mp_l50_j10_n500") + tuple(dipole.SENSITIVITY_RUNS)
@@ -108,6 +117,127 @@ def snapshot_measures(label: str, refresh: bool = False) -> dict:
         result["palinstrophy"].append(0.5 * spacing ** 2 * float((gradient_x ** 2 + gradient_y ** 2).sum()))
     cache.write_text(json.dumps(result), encoding="utf-8", newline="\n")
     return result
+
+
+def stream_function(vorticity: np.ndarray, spacing: float) -> np.ndarray:
+    """psi at the cell-centred nodes of the box with lap psi = -omega (five-point Laplacian) and psi = 0 on the
+    four walls (half a cell beyond the outer nodes): a sine transform of the second kind in both directions."""
+    from scipy import fft
+    count = vorticity.shape[0]
+    eigenvalue = -(4.0 / spacing ** 2) * np.sin(0.5 * np.pi * (np.arange(count) + 1) / count) ** 2
+    transform = fft.dstn(-vorticity.astype(np.float64), type=2)
+    transform /= eigenvalue[:, None] + eigenvalue[None, :]
+    return fft.idstn(transform, type=2)
+
+
+def block_average(field: np.ndarray, factor: int) -> np.ndarray:
+    if factor == 1:
+        return field
+    count = field.shape[0] // factor
+    return field[:count * factor, :count * factor].reshape(count, factor, count, factor).mean(axis=(1, 3))
+
+
+def refined_maximum(field: np.ndarray, column: int, row: int) -> tuple:
+    """(value, column offset, row offset) of the maximum by a parabola through the node and its two neighbours on
+    each axis (offsets in nodes, within half a node)."""
+    value, offsets = float(field[column, row]), []
+    for axis in (0, 1):
+        index = column if axis == 0 else row
+        if index == 0 or index == field.shape[axis] - 1:
+            offsets.append(0.0)
+            continue
+        low = field[column - 1, row] if axis == 0 else field[column, row - 1]
+        high = field[column + 1, row] if axis == 0 else field[column, row + 1]
+        curvature = low - 2.0 * field[column, row] + high
+        shift = float(np.clip(0.5 * (low - high) / curvature, -0.5, 0.5)) if curvature < 0.0 else 0.0
+        offsets.append(shift)
+        value -= 0.25 * float(low - high) * shift
+    return value, offsets[0], offsets[1]
+
+
+def stream_series(label: str, reference: dict | None = None, keep_fields: bool = False,
+                  control: dict | None = None) -> dict:
+    """The stream function of every field snapshot of a run: time; largest (the largest psi of the upper half, the
+    primary vortex) with its place x, y; energy = 1/2 sum psi omega dx^2 beside the particles' kinetic energy of
+    that moment; count: the extrema of psi above STREAM_THRESHOLDS of the first snapshot's largest |psi|;
+    difference: |psi - psi_ref|_2 / |psi_ref|_2 on the grid of COMMON_RESOLUTION, with reference = {time: field}
+    (the "fields" of the reference run's series, keep_fields = True); difference_control: the same against
+    another run's fields (the Newtonian run of the same resolution)."""
+    directory = dipole.run_directory(label)
+    summary = json.loads((directory / "summary.json").read_text(encoding="utf-8"))
+    samples = np.load(directory / "samples.npz")
+    resolution = int(summary["parameters"]["resolution"])
+    spacing = dipole.HALF_WIDTH / resolution
+    factor = resolution // COMMON_RESOLUTION
+    result = {"time": [], "largest": [], "x": [], "y": [], "energy": [], "kinetic_energy": [], "count": [],
+              "difference": [], "difference_control": [], "fields": {}}
+    scale = None
+    for path in sorted((directory / "fields").glob("field_*.npz")):
+        with np.load(path) as archive:
+            moment = float(archive["time"])
+            vorticity = archive["vorticity"].astype(np.float64)
+        if not np.isfinite(vorticity).all():
+            continue
+        stream = stream_function(vorticity, spacing)
+        scale = float(np.abs(stream).max()) if scale is None else scale
+        half = stream.shape[1] // 2
+        column, row = np.unravel_index(int(np.argmax(stream[:, half:])), stream[:, half:].shape)
+        value, shift_x, shift_y = refined_maximum(stream, column, row + half)
+        coarse = block_average(stream, factor)
+        key = round(moment, 6)
+        result["time"].append(moment)
+        result["largest"].append(value)
+        result["x"].append(-dipole.HALF_WIDTH + (column + 0.5 + shift_x) * spacing)
+        result["y"].append(-dipole.HALF_WIDTH + (row + half + 0.5 + shift_y) * spacing)
+        result["energy"].append(0.5 * spacing ** 2 * float((stream * vorticity).sum()))
+        result["kinetic_energy"].append(float(samples["kinetic_energy"][int(np.argmin(np.abs(samples["time"] - moment)))]))
+        result["count"].append([vortex_count(stream, fraction * scale) for fraction in STREAM_THRESHOLDS])
+        for name, other in (("difference", reference), ("difference_control", control)):
+            if other is not None and key in other:
+                result[name].append(float(np.sqrt(((coarse - other[key]) ** 2).sum() / (other[key] ** 2).sum())))
+            else:
+                result[name].append(None)
+        if keep_fields:
+            result["fields"][key] = coarse
+    result["scale"] = scale
+    return result
+
+
+def stream_summary(series: dict, reference: dict) -> dict:
+    """The numbers of the table from a run's stream_series and the reference run's."""
+    times = np.asarray(series["time"])
+    reference_times = np.asarray(reference["time"])
+    difference = np.array([np.nan if value is None else value for value in series["difference"]], dtype=np.float64)
+    later = times >= 0.2 - 1e-9
+    summary = {"until": float(times[-1]), "snapshots": int(times.size),
+               "difference_rms": float(np.sqrt(np.nanmean(difference ** 2))),
+               "difference_largest": float(np.nanmax(difference)),
+               "difference_largest_time": float(times[int(np.nanargmax(difference))]),
+               "energy_check": float(np.max(np.abs(np.asarray(series["energy"]) / np.asarray(series["kinetic_energy"])
+                                                   - 1.0))),
+               "count_largest": [int(max(column)) for column in zip(*[series["count"][index]
+                                                                     for index in np.nonzero(later)[0]])]
+               if later.any() else series["count"][-1],
+               "count_end": series["count"][-1], "at": {}}
+    against_control = np.array([np.nan if value is None else value for value in series["difference_control"]],
+                               dtype=np.float64)
+    if np.isfinite(against_control).any():
+        summary["difference_control_rms"] = float(np.sqrt(np.nanmean(against_control ** 2)))
+    for moment in (0.35, 0.5, 0.6, 0.65, 0.8, 1.0):
+        index = int(np.argmin(np.abs(times - moment)))
+        other = int(np.argmin(np.abs(reference_times - moment)))
+        if abs(times[index] - moment) > 1e-6:
+            continue
+        summary["at"][str(moment)] = {
+            "difference": None if np.isnan(difference[index]) else float(difference[index]),
+            "largest": series["largest"][index],
+            "largest_deviation": series["largest"][index] / reference["largest"][other] - 1.0,
+            "distance": math.hypot(series["x"][index] - reference["x"][other],
+                                   series["y"][index] - reference["y"][other]),
+            "x": series["x"][index], "y": series["y"][index], "count": series["count"][index]}
+        if np.isfinite(against_control[index]):
+            summary["at"][str(moment)]["difference_control"] = float(against_control[index])
+    return summary
 
 
 def primary_trajectory(samples: dict, jump: float = 0.08, wall_margin: float = 0.03) -> np.ndarray:
@@ -347,6 +477,14 @@ def command_sensitivity(arguments) -> int:
         row = describe(label)
         samples = dipole.load_run(label)["samples"]
         row["spin_end"] = float(samples["spin_energy"][-1])
+        # the stream function: the recirculation cells (extrema of psi) and the primary vortex's psi at the end
+        stream = stream_series(label)
+        later = [index for index, moment in enumerate(stream["time"]) if moment >= 0.2 - 1e-9]
+        row["stream"] = {"cells_largest": [int(max(column)) for column in zip(*[stream["count"][index]
+                                                                              for index in later])],
+                         "cells_end": stream["count"][-1], "largest_end": stream["largest"][-1],
+                         "energy_check": float(np.max(np.abs(np.asarray(stream["energy"])
+                                                             / np.asarray(stream["kinetic_energy"]) - 1.0)))}
         p = row["parameters"]
         if row["kind"] == "micropolar":
             critical = p["viscosity_rotation"] / p["far_viscosity"]             # Theta* = xi / nu_eff
@@ -359,6 +497,8 @@ def command_sensitivity(arguments) -> int:
     for label, row in rows.items():
         if row["kind"] == "micropolar":
             row["against_control"] = against(row, control)
+            row["against_control"]["stream_largest_end_change"] = (row["stream"]["largest_end"]
+                                                                   / control["stream"]["largest_end"] - 1.0)
     TABLES.mkdir(parents=True, exist_ok=True)
     path = TABLES / "dipole_sensitivity.json"
     path.write_text(json.dumps({"control": "control_n500", "vortex_thresholds": list(VORTEX_THRESHOLDS),
@@ -388,6 +528,15 @@ def command_sensitivity(arguments) -> int:
                  if peak_account else f"{'':>18} ")
               + (f"{end_account['exchange_interior']:+8.4f}/{end_account['exchange_wall']:+8.4f}"
                  if end_account else ""))
+    print("\nthe stream function: cells = extrema of psi above "
+          + " / ".join(f"{fraction:g}" for fraction in STREAM_THRESHOLDS) + " of its first largest value")
+    for label, row in rows.items():
+        stream = row["stream"]
+        change = row.get("against_control", {}).get("stream_largest_end_change")
+        print(f"{label:>24}: cells largest {stream['cells_largest'][0]}/{stream['cells_largest'][1]}, at the end "
+              f"{stream['cells_end'][0]}/{stream['cells_end'][1]}; psi_max(1) {stream['largest_end']:.4f}"
+              + (f" ({100 * change:+.1f} % of the control's)" if change is not None else "")
+              + f"; K from psi within {100 * stream['energy_check']:.2f} %")
     print(f"[micropolar_dipole_sensitivity] {path.relative_to(REPOSITORY_ROOT)}")
     return 0
 
@@ -413,6 +562,9 @@ def command_role2(arguments) -> int:
     reference = {key: np.asarray(reference_run["samples"][key], dtype=np.float64)
                  for key in ("time", "enstrophy", "kinetic_energy", "energy", "palinstrophy")}
     reference_row = describe(REFERENCE_RUN)
+    reference_stream = stream_series(REFERENCE_RUN, keep_fields=True)
+    control_fields = {resolution: stream_series(f"control_n{resolution}", keep_fields=True)["fields"]
+                      for resolution in (250, 500)}
     benchmark = dipole.BENCHMARK
     labels = list(BASELINE_LABELS) + [name for name in dipole.ROLE_TWO_RUNS if finished(name)]
     rows = {}
@@ -421,6 +573,11 @@ def command_role2(arguments) -> int:
         samples = dipole.load_run(label)["samples"]
         times = np.asarray(samples["time"], dtype=np.float64)
         row["spin_end"] = float(samples["spin_energy"][-1])
+        stream = stream_series(label, reference_stream["fields"],
+                               control=control_fields[row["resolution"]] if label in dipole.ROLE_TWO_RUNS else None)
+        row["stream"] = stream_summary(stream, reference_stream)
+        row["stream_series"] = {key: stream[key] for key in ("time", "largest", "x", "y", "count", "difference",
+                                                             "difference_control")}
         row["against_reference"] = closeness(samples, reference, float(times[-1]))
         entry = row["against_reference"]
         for index in (0, 1):
@@ -474,7 +631,9 @@ def command_role2(arguments) -> int:
     TABLES.mkdir(parents=True, exist_ok=True)
     path = TABLES / "dipole_role2.json"
     path.write_text(json.dumps({"reference": REFERENCE_RUN, "vortex_thresholds": list(VORTEX_THRESHOLDS),
-                                "smoothing_width": SMOOTHING_WIDTH, "benchmark": benchmark, "runs": rows},
+                                "smoothing_width": SMOOTHING_WIDTH, "stream_thresholds": list(STREAM_THRESHOLDS),
+                                "stream_scale": reference_stream["scale"], "common_resolution": COMMON_RESOLUTION,
+                                "benchmark": benchmark, "runs": rows},
                                indent=1), encoding="utf-8", newline="\n")
     print(f"{'run':>24} {'end':>6} | {'rms Z %':>7} {'rms K %':>7} | {'peak 1 (t, Z, %)':>22} {'peak 2 (t, Z, %)':>22} | "
           f"{'d(0.6)':>6} {'d(1)':>6} | {'Nv own':>9} {'Nv smo':>7} {'P/Z max':>8} | {'E drop':>7} {'int PhiN':>8} "
@@ -498,6 +657,31 @@ def command_role2(arguments) -> int:
                  f"{account['dissipation_rotation']:8.4f} {account['micropolar_input']:7.4f} "
                  f"{account['numerical_dissipation']:7.4f}" if account else "")
               + (f"  DIVERGED t = {row['diverged']['time']:.4f}" if row.get("diverged") else ""))
+    print(f"\nthe stream function (psi = 0 on the walls; reference {REFERENCE_RUN}, largest |psi| of its first snapshot "
+          f"{reference_stream['scale']:.4f}):")
+    print(f"{'run':>24} {'end':>6} | {'rms d %':>7} {'max d %':>7} | {'d(0.35) %':>9} {'d(0.65) %':>9} {'d(1) %':>7} | "
+          f"{'psi(0.65) %':>11} {'psi(1) %':>8} | {'place 0.6':>9} {'place 1':>7} | {'cells max':>9} {'cells 1':>8} | "
+          f"{'K check':>7}")
+    for label, row in rows.items():
+        stream = row["stream"]
+
+        def at(moment: str, key: str, factor: float = 100.0, width: int = 9, digits: int = 2) -> str:
+            entry = stream["at"].get(moment)
+            if entry is None or entry[key] is None:
+                return f"{'':>{width}}"
+            return f"{factor * entry[key]:{width}.{digits}f}"
+
+        print(f"{label:>24} {stream['until']:6.3f} | {100 * stream['difference_rms']:7.2f} "
+              f"{100 * stream['difference_largest']:7.2f} | {at('0.35', 'difference')} {at('0.65', 'difference')} "
+              f"{at('1.0', 'difference', width=7)} | {at('0.65', 'largest_deviation', width=11)} "
+              f"{at('1.0', 'largest_deviation', width=8)} | {at('0.6', 'distance', 1.0, 9, 4)} "
+              f"{at('1.0', 'distance', 1.0, 7, 4)} | {stream['count_largest'][0]:4d}/{stream['count_largest'][1]:<4d} "
+              f"{stream['count_end'][0]:3d}/{stream['count_end'][1]:<4d} | {100 * stream['energy_check']:6.2f}%"
+              + (f" | against its control: rms {100 * stream['difference_control_rms']:.2f} %, "
+                 + ", ".join(f"t {moment} {100 * entry['difference_control']:.2f} %"
+                             for moment, entry in stream["at"].items() if "difference_control" in entry
+                             and moment in ("0.35", "0.65", "1.0"))
+                 if "difference_control_rms" in stream else ""))
     print(f"[micropolar_dipole_sensitivity] {path.relative_to(REPOSITORY_ROOT)}")
     return 0
 
