@@ -10,6 +10,8 @@ elsewhere from data/.
     fig_c3_stenosis_axis     the cosine stenosis: the axis velocity along x; the DNS at whole diameters
     fig_c3_stenosis_profiles u(r) at x / D = 0 .. 10
     fig_c4_junction          the pipe junction: the speed and the streamlines in the mid-plane, one panel per run
+                             (the last window's mean; the run without offset is unsteady), with the left outlet's
+                             share of the outflow and the power loss of that window
 
     data/<run>.json          written by `duct.py compare` (the run's axis velocity, wall pressure, profiles at the
                              stations, the reference values at the same stations)
@@ -44,7 +46,8 @@ LOGS = REPOSITORY_ROOT / "logs" / "open_boundary"
 # run -> the label of its line
 NOZZLE_RUNS = {"nozzle_re500_n20": r"$\delta = 0.1$", "nozzle_re500_n20_delta003": r"$\delta = 0.03$"}
 STENOSIS_RUNS = {"stenosis_re500_n40": r"$D/\Delta x = 40$"}
-JUNCTION_RUNS = {"junction_offset1_n32": "offset $D$", "junction_offset0_n32": "no offset"}
+JUNCTION_RUNS = {"junction_offset1_n32": "offset $D$", "junction_offset0_n32": "no offset",
+                 "junction_offset1_n40": r"offset $D$, $D/\Delta x = 40$"}
 REFERENCE_MARKERS = ("o", "s", "^", "D", "v")
 
 
@@ -191,8 +194,9 @@ def junction_figures() -> None:
                          color="white", linewidth=0.4, density=1.6, arrowsize=0.4)
         summary = json.loads((DATA / f"{name}_summary.json").read_text(encoding="utf-8"))
         means = summary["window_means"]
-        panel.set_title(f"{JUNCTION_RUNS[name]}: left share {means['left_share']:.3f}, loss "
-                        f"{means['power_loss']:.2f}", fontsize=style.FONT_SIZE - 1)
+        # two lines: the run; the left outlet's share of the outflow and the power loss over rho U^3 D^2
+        panel.set_title(f"{JUNCTION_RUNS[name]}\nshare {means['left_share']:.3f}, loss {means['power_loss']:.2f}",
+                        fontsize=style.FONT_SIZE - 2)
         panel.set_aspect("equal")
         panel.set_xlim(-2.5, 2.5)
         panel.set_ylim(-2.5, 2.5)
