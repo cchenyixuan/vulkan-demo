@@ -82,8 +82,8 @@ physics:
   gravity: [0.0, 0.0, 0.0]
 
 numerics:
-  use_density_diffusion: true
-  delta_coefficient: 0.1
+  use_density_diffusion: {density_diffusion}
+  delta_coefficient: {delta_coefficient!r}
   use_kcg_correction: true
   regularization:
     xi: 0.001
@@ -198,9 +198,21 @@ def stenosis_shape(arguments) -> Shape:
                  spacing=spacing, stations=stations, sections=sections)
 
 
-SHAPES = {"nozzle": nozzle_shape, "stenosis": stenosis_shape}
+def pipe_shape(arguments) -> Shape:
+    """A straight pipe of diameter 1 from x = 0 to x = outlet_length (pipe.py's test T2 on a mesh wall)."""
+    length = arguments.outlet_length
+    outline = np.array([(0.0, 0.5), (length, 0.5)])
+    stations = tuple(float(place) for place in np.arange(0.5, length, 0.5))
+    sections = {"inlet": 0.5, "middle": 0.5 * length, "outlet": length - 0.5}
+    return Shape(name="pipe", title=f"a straight pipe on a mesh wall, Reynolds number {arguments.reynolds:g}",
+                 outline=outline, inlet_speed=1.0, largest_speed=2.0, reference_length=1.0, reference_speed=1.0,
+                 spacing=1.0 / arguments.resolution, stations=stations, sections=sections)
+
+
+SHAPES = {"nozzle": nozzle_shape, "stenosis": stenosis_shape, "pipe": pipe_shape}
 DEFAULTS = {"nozzle": {"resolution": 20, "inlet_length": 12.0, "outlet_length": 36.0, "reynolds": 500.0},
-            "stenosis": {"resolution": 40, "inlet_length": 3.0, "outlet_length": 20.0, "reynolds": 500.0}}
+            "stenosis": {"resolution": 40, "inlet_length": 3.0, "outlet_length": 20.0, "reynolds": 500.0},
+            "pipe": {"resolution": 20, "inlet_length": 0.0, "outlet_length": 4.0, "reynolds": 100.0}}
 
 
 def parameters(arguments, shape: Shape) -> dict:
@@ -213,6 +225,8 @@ def parameters(arguments, shape: Shape) -> dict:
             "spacing": spacing, "support": support, "viscosity": viscosity, "sound": sound, "cfl": cfl,
             "timestep": cfl * support / sound, "cadence": CADENCE, "end": (2 * SUPPORT_SPACINGS + 3) * spacing,
             "inlet": shape.inlet, "outlet": shape.outlet,
+            "delta_coefficient": getattr(arguments, "delta_coefficient", 0.1),
+            "density_diffusion": "false" if getattr(arguments, "delta_coefficient", 0.1) == 0.0 else "true",
             "viscous_number": 11.5 * viscosity * cfl * support / sound / spacing ** 2}
 
 
@@ -268,6 +282,9 @@ def command_run(arguments) -> int:
         if getattr(arguments, key) is None:
             setattr(arguments, key, value)
     shape = SHAPES[arguments.shape](arguments)
+    if arguments.largest_speed is not None:
+        # a test of the low Mach number of a duct's wide parts: c0 = 10 x this instead of the shape's largest speed
+        shape = dataclasses.replace(shape, largest_speed=arguments.largest_speed)
     p = parameters(arguments, shape)
     label = arguments.name
     out = common.LOGS / TOOL / label
@@ -757,6 +774,9 @@ def main() -> int:
     run.add_argument("--sample-time", type=float, default=1.0)
     run.add_argument("--window-samples", type=int, default=20)
     run.add_argument("--relaxation-rate", type=float, default=5.0)
+    run.add_argument("--largest-speed", type=float, default=None, help="c0 = 10 x this (default: the shape's)")
+    run.add_argument("--delta-coefficient", type=float, default=0.1,
+                     help="DIAGNOSTIC: the density diffusion's coefficient (0 = the term off; the default 0.1)")
     run.add_argument("--device", default="1")
     run.add_argument("--any-device", action="store_true")
     run.add_argument("--fresh", action="store_true")

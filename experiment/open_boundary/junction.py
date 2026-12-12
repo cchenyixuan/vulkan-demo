@@ -55,6 +55,7 @@ def parameters(arguments) -> dict:
             "length": arguments.length, "upper_flow": arguments.upper_flow, "spacing": spacing, "support": support,
             "viscosity": viscosity, "sound": sound, "cfl": cfl, "timestep": cfl * support / sound,
             "cadence": duct.CADENCE, "end": (2 * duct.SUPPORT_SPACINGS + 3) * spacing,
+            "delta_coefficient": 0.1, "density_diffusion": "true",
             "viscous_number": 11.5 * viscosity * cfl * support / sound / spacing ** 2}
 
 
