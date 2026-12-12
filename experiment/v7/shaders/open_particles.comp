@@ -16,6 +16,8 @@
 //       (inside the surface's site lattice) is deleted, as predict deletes a
 //       particle that leaves the grid; its depth goes to its site (the event a
 //       locked column follows) and the surface's counter of deletions counts it.
+//       At a velocity surface where the given flow does not go out, it is put
+//       back across the plane instead (not deleted, not counted).
 //   pass 1 (after open_sites.comp)   a node (material group OPEN_NODE_GROUP)
 //       moves to its depth for the site's new phase, (m + 1 - f) l, with m
 //       from its depth and the phase before; it takes the site's velocity and
@@ -50,6 +52,27 @@ void main() {
             float depth;
             bool on_lattice = open_site_index(surface, self_position, site, depth);
             if (!on_lattice || depth <= 0.0) continue;
+            OpenSurface open_surface = open_surfaces[surface];
+            if (open_surface.point_kind.w == OPEN_KIND_VELOCITY) {
+                // a velocity surface where the given flow does not go out of the fluid: the particle does not leave.
+                // It is put back as far inside the plane as it is outside, at its own place, its velocity's outward
+                // normal part turned around; the net flow through the surface stays the given one whatever the
+                // number of particles that cross in a step. (Deleting it and giving one more node to its site's
+                // column lost every second particle of a site in one step, and the particles of the cells without a
+                // column: 2 - 4 % of the flow at the Mach number 0.006 of the nozzle's inlet pipe.)
+                uint return_site = open_return_site(surface, site);
+                vec3 outward = open_surface.normal_pressure.xyz;
+                if (return_site != OPEN_SITE_NONE
+                        && dot(open_site_state[return_site].velocity.xyz, outward) <= 0.0) {
+                    vec4 self_velocity_mass = velocity_mass[self_particle_id];
+                    float normal_speed = dot(self_velocity_mass.xyz, outward);
+                    if (normal_speed > 0.0) self_velocity_mass.xyz -= 2.0 * normal_speed * outward;
+                    velocity_mass[self_particle_id] = self_velocity_mass;
+                    position_voxel_id[self_particle_id] = vec4(self_position - 2.0 * depth * outward,
+                                                               self_position_voxel_id.w);
+                    return;
+                }
+            }
             kill_particle(self_particle_id);
             atomicAdd(open_counters[4u * surface + 1u], 1u);
             if (open_sites[site].flow.w != 0.0) {

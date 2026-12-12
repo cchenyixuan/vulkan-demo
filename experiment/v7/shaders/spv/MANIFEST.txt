@@ -101,8 +101,9 @@ micropolar.glsl gains spec constant 188 MICROPOLAR_DIAGNOSTICS and the buffer mi
 (physics.micropolar.diagnostics, off by default). The 14 MICROPOLAR builds change; no other module does. On against
 off is bit-identical on frozen states (micropolar_units.py mechanism-check).
 open surfaces (branch v12-open-boundary, claude/open_boundary_design.md): four new modules, open_sites and open_particles and their MICROPOLAR builds (shaders/open_boundary.glsl; set 0 bindings 22-26, spec constants 190-199; each module gives two pipelines, spec constants 197 and 199). No existing module was rebuilt: a case without open surfaces loads the same modules as before.
+open surfaces, a fluid particle that crosses a velocity surface against the given flow (claude/open_boundary_report.md, section 11): two modules change, open_particles and its MICROPOLAR build (sources open_boundary.glsl, open_particles.comp). Pass 0 no longer deletes such a particle to give its site's column one more node: where the site's node velocity does not point out of the fluid, the particle is put back across the plane at its own place, its velocity's outward normal part turned around (open_return_site takes a neighbour site's flow for a cell without a column). The old rule lost every second particle of a site in one step and the particles of the cells without a column (2 - 4 % of the flow at the Mach number of the nozzle's inlet pipe). No other module changes.
 check: every SPIR-V file below byte-identical to a fresh build with the compiler above (183 of 183; experiment/wall_crossing/spirv_manifest.py check), every source file's sha256 as listed in the source table
-against the base checkout: 179 files byte-identical (62 of them every simple / adami module: all identical), 0 changed (every one a crossing build), 4 new, 0 gone
+against the base checkout: 181 files byte-identical (64 of them every simple / adami module: CHANGED: open_particles.comp.spv), 2 changed (every one a crossing build, 1 of them MICROPOLAR builds), 0 new, 0 gone
 scope: the tracked compute SPIR-V (spv/render/*.spv from shaders/render are not tracked) and every *.comp / *.glsl source of experiment/v7/shaders; regenerate with any shader change.
 
 sha256                                                             bytes  file  (source)
@@ -275,8 +276,8 @@ a56b82f64bb5f929aa5b8c8275caae3c8dbd37547c6b523e5138b9e5cb8a739b   123052  force
 62f42d33a26a70871521e30aa448dd3f620342e912120cc2e3d3bc4a6e3bdafa     6704  initialize_voxelization.comp.spv  (initialize_voxelization.comp)
 88b442d4059c5d3745df14a4db94bbba9eb06621bdb931e4cb8f6235088cd24b     7600  install_migrations.comp.spv  (install_migrations.comp)
 6b89401f58926fc9acdfcfb889155931acc066a30dd3339c91edc5717f6bfeb6     7816  install_migrations_micropolar.comp.spv  (install_migrations.comp)
-a161bf7763c0403f354eea2fa0737fb44b94485a35c70f02d7c630e250f2d109    14408  open_particles.comp.spv  (open_particles.comp)
-7a2d04f407e9b8f01ca85fcaa2065a95509f2d290ae26adb807143105a16ab76    14708  open_particles_micropolar.comp.spv  (open_particles.comp)
+b7112132d76d6691c089362fed74810d0a0594291863275483b5f1d2e867b151    17060  open_particles.comp.spv  (open_particles.comp)
+ec6d00bb08077604ea944b4819aca9f2d66e3419f05ee88ba86d7b5744a6f0c1    17360  open_particles_micropolar.comp.spv  (open_particles.comp)
 c6aeb8ef7cc54b4db0c48eb04073bc59c3bb96e2a2b9e3dd9a8039871b9ec5c5    28564  open_sites.comp.spv  (open_sites.comp)
 50cbb771d72500ccd58701b189afb30c3aaf9503ce55f3418c374e98865957b2    29856  open_sites_micropolar.comp.spv  (open_sites.comp)
 099b129f66ea93c40d2a3751a1aa809d74c4f5b6c0f0759a9f7fb9f5c725442b     6392  predict.comp.spv  (predict.comp)
@@ -319,9 +320,9 @@ source 0fd1c5bc6ee693ed23c4d9a7b4d097d1c491b57a66524147328eeaf08b8657dc    19350
 source f262d1484d336835d12266ce5df421b05c2bbcb7287bffbd428287129b17c46e     6074 initialize_voxelization.comp
 source 27484ba34614501e87a6acd393e806a9eec18b44ae32625adbfd189c23111a7b    12857 install_migrations.comp
 source 665208a0c0710f4a89fda7e81bff8246deab304a69734d693759d61af399e545    11615 micropolar.glsl
-source 7e2fb1b3fc371e31df4316be15d99327bfd6e9924cd56c22284119394055ef28     9012 open_boundary.glsl
-source 5a086312010610f58c9380e72f2ae905a7281db5af77c40411511e9597e0a0d1     5441 open_particles.comp
-source a26bc8d7a7c17080ede944c162bcd1353c18d8459255b91e998dd988278cb4c2    15425 open_sites.comp
+source dd7a4cdda84c663cef60513a48f2dc27341840d0a12d90be21dfb89cad9429fe    10371 open_boundary.glsl
+source 209c70b49f50cf57203469fe1a6cd0897a8bc130051259f652f01ac11753ef1d     7255 open_particles.comp
+source 02f3b6c73a59bb1808199d8161128c1f34cf3f82708356400d786b6ff3f8c841    15710 open_sites.comp
 source 607a17f2857d4636a24aaf33376ed5058ff714bc29702bbd47399410a4f0a950    10917 predict.comp
 source 55c50ea440e3ff5ae8958cfe42d3ce940f8a7adddaac06b299bfe36e9157befd     8778 shift_correction.glsl
 source a50fbf1296d980f1453d086392cecaa88354760d3544269d21512b382918fd3f     7126 update_voxel.comp

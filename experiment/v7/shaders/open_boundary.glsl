@@ -120,6 +120,29 @@ bool open_site_index(uint surface, vec3 position, out uint site, out float depth
     return true;
 }
 
+const uint OPEN_SITE_NONE = 0xFFFFFFFFu;
+
+// The site whose flow decides what happens to a fluid particle that crosses the plane in the cell of site `site` of
+// surface `surface`: the site itself if it has a column, else the first of its four neighbours in the lattice that
+// has one, else none (a cell outside the lumen whose neighbours are outside too).
+uint open_return_site(uint surface, uint site) {
+    if (open_sites[site].flow.w != 0.0) return site;
+    OpenSurface open_surface = open_surfaces[surface];
+    uint local = site - open_surface.grid.z;
+    int first_index = int(local / open_surface.grid.y);
+    int second_index = int(local % open_surface.grid.y);
+    const ivec2 steps[4] = ivec2[4](ivec2(1, 0), ivec2(-1, 0), ivec2(0, 1), ivec2(0, -1));
+    for (int step_index = 0; step_index < 4; step_index++) {
+        int first_neighbor = first_index + steps[step_index].x;
+        int second_neighbor = second_index + steps[step_index].y;
+        if (first_neighbor < 0 || first_neighbor >= int(open_surface.grid.x)
+                || second_neighbor < 0 || second_neighbor >= int(open_surface.grid.y)) continue;
+        uint neighbor_site = open_surface.grid.z + uint(first_neighbor) * open_surface.grid.y + uint(second_neighbor);
+        if (open_sites[neighbor_site].flow.w != 0.0) return neighbor_site;
+    }
+    return OPEN_SITE_NONE;
+}
+
 // The position on the plane of site `site` of surface `surface`.
 vec3 open_site_position(uint surface, uint site) {
     OpenSurface open_surface = open_surfaces[surface];
