@@ -2006,6 +2006,13 @@ class SphSimulatorV7:
                         BSU | TRANSFER),
         ] if self._micropolar else []
 
+        # Open surfaces (only on a case with them; shaders/open_boundary.glsl): the surface table, the site table,
+        # the site state (written by open_sites.comp) and the counters, set 0 bindings 22-25.
+        open_boundary_specs = [
+            _BufferSpec(name, 0, binding, max(size, 16), BSU | TRANSFER)
+            for binding, (name, size) in zip((22, 23, 24, 25), self._open_boundary.buffer_sizes().items())
+        ] if self._open_boundary is not None else []
+
         return [
             # Set 0: particle SoA
             _BufferSpec("position_voxel_id",            0, 0, 16 * pool_capacity, BSU | TRANSFER | VERT),
@@ -2057,6 +2064,7 @@ class SphSimulatorV7:
             _BufferSpec("band_compact_meta",            3, 9, 128,
                         BSU | TRANSFER | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT),
         ] + (deep_wall_specs + wall_crossing_specs + volume_constraint_specs + micropolar_specs
+             + open_boundary_specs
              # DIAGNOSTIC V7_DISPATCH_TIMELINE (report section 10.4): 4 slots x the near-wall dispatch's workgroups x 32 B
              + ([_BufferSpec("dispatch_timeline", 3, 12,
                              128 * self._per_own_particle_dispatch_count() * self._near_wall_lanes(),
@@ -2705,7 +2713,8 @@ class SphSimulatorV7:
             # micropolar terms: the kernels that read or write angular_velocity / angular_acceleration besides force
             if _POSITION_COMPENSATION:
                 raise ValueError("physics.micropolar: no build together with V7_POSITION_COMPENSATION")
-            for kernel in MICROPOLAR_KERNEL_MODULES:
+            for kernel in MICROPOLAR_KERNEL_MODULES + (("open_sites", "open_particles")
+                                                       if self._open_boundary is not None else ()):
                 lean_files[kernel] = kernel + _MICROPOLAR_SUFFIX
         # DIAGNOSTIC th552 (off by default): the adami builds of the wall pass (D1) and of the fused pass (D2)
         lean_files.update(self._adami_diagnostic_files())
@@ -2748,6 +2757,8 @@ class SphSimulatorV7:
                if name not in self._wall_crossing_module_names()) if self._wall_crossing else ()),
             # numerics.volume_constraint.gpu_mean_volume (report section 22): the reduction kernel, only then
             *(("volume_constraint_reduction",) if self._volume_constraint_gpu_mean() else ()),
+            # open surfaces (utils/open_boundary_v7.py): the two kernels of the sites and of the particles, only then
+            *(("open_sites", "open_particles") if self._open_boundary is not None else ()),
         ):
             spv_path = shader_dir / f"{lean_files.get(shader_name, shader_name)}.comp.spv"
             if not spv_path.exists():
@@ -2984,6 +2995,29 @@ class SphSimulatorV7:
         """case.yaml physics.micropolar.enabled (the loader accepts it on wall_boundary crossing only). Read from
         the case, as _wall_adami."""
         return bool(getattr(self.case.physics, "micropolar_enabled", False))
+
+    @property
+    def _open_boundary(self):
+        """The case's open surfaces (utils/open_boundary_v7.OpenBoundary) or None for a closed region. With them:
+        set 0 bindings 22-25, the modules open_sites and open_particles, and three dispatches between predict and
+        update_voxel (_record_open_boundary_dispatches); nothing else of the step changes."""
+        return getattr(self.case, "open_boundary", None)
+
+    def _record_open_boundary_dispatches(self, cmd, per_particle_groups: int) -> None:
+        """After predict (and its barrier), before update_voxel: the fluid particles beyond an open plane are
+        deleted, the sites are updated (fit, phase, births), the nodes move and take their values; a barrier after
+        each."""
+        open_boundary = self._open_boundary
+        workgroup = self.case.capacities.workgroup_size
+        self._bind_pipeline_and_sets(cmd, "open_particles_delete")
+        vkCmdDispatch(cmd, per_particle_groups, 1, 1)
+        self._record_compute_barrier(cmd)
+        self._bind_pipeline_and_sets(cmd, "open_sites")
+        vkCmdDispatch(cmd, (open_boundary.site_count + workgroup - 1) // workgroup, 1, 1)
+        self._record_compute_barrier(cmd)
+        self._bind_pipeline_and_sets(cmd, "open_particles_nodes")
+        vkCmdDispatch(cmd, per_particle_groups, 1, 1)
+        self._record_compute_barrier(cmd)
 
     def _defrag_set0_bindings(self) -> tuple:
         """Set 0 bindings defrag permutes (scratch twin, set 4 binding, fill and copy-back): the nine of
@@ -3743,6 +3777,15 @@ class SphSimulatorV7:
                 shader=self.shader_modules[key],
                 entries=self._global_entries(),
             )
+        if self._open_boundary is not None:
+            # open surfaces: the sites' kernel and the two passes of the particles' kernel (spec const 197)
+            open_entries = self._global_entries() + self._open_boundary.spec_entries()
+            pipelines["open_sites"] = self._create_pipeline(shader=self.shader_modules["open_sites"],
+                                                            entries=open_entries)
+            pipelines["open_particles_delete"] = self._create_pipeline(
+                shader=self.shader_modules["open_particles"], entries=open_entries + [(197, 'I', 0)])
+            pipelines["open_particles_nodes"] = self._create_pipeline(
+                shader=self.shader_modules["open_particles"], entries=open_entries + [(197, 'I', 1)])
         if self._shift_correction_mode:
             # round 3 (numerics.shift_correction): predict's build with spec const 152 = 1, the pending correction only;
             # the defrag command runs it before it permutes the pool (_record_defrag_cmd)
@@ -4916,6 +4959,8 @@ class SphSimulatorV7:
         data["material_parameters"] = self._material_parameters_payload()
         # wall_boundary crossing: the static wall store (set 1 bindings 9-14)
         data.update(self._wall_store_payloads())
+        if self._open_boundary is not None:
+            data.update(self._open_boundary.payloads())
         return data
 
     def _material_parameters_payload(self) -> bytes:
@@ -5253,6 +5298,8 @@ class SphSimulatorV7:
         payload["material_parameters"] = self._material_parameters_payload()
         if self._wall_crossing:
             payload.update(self._wall_store_payloads())
+        if self._open_boundary is not None:
+            payload.update(self._open_boundary.payloads())
         self._upload_initial_state(payload)
         if self._volume_constraint_gpu_mean():
             # report section 22: the rate in force when the checkpoint was written (0 without it)
@@ -5514,6 +5561,9 @@ class SphSimulatorV7:
         vkCmdDispatch(cmd, per_p, 1, 1)
         self._bench_tick(cmd, "a_predict_end")
         self._record_compute_barrier(cmd)
+
+        if self._open_boundary is not None:
+            self._record_open_boundary_dispatches(cmd, per_p)
 
         self._bind_pipeline_and_sets(cmd, "update_voxel")
         vkCmdDispatch(cmd, per_v, 1, 1)
@@ -5951,6 +6001,9 @@ class SphSimulatorV7:
         vkCmdDispatch(cmd, per_p, 1, 1)
         self._bench_tick(cmd, "predict_end")
         self._record_compute_barrier(cmd)
+
+        if self._open_boundary is not None:
+            self._record_open_boundary_dispatches(cmd, per_p)
 
         self._bind_pipeline_and_sets(cmd, "update_voxel")
         vkCmdDispatch(cmd, per_v, 1, 1)

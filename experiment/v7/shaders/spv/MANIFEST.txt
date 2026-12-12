@@ -100,8 +100,9 @@ micropolar.glsl gains spec constant 188 MICROPOLAR_DIAGNOSTICS and the buffer mi
 21); force_lean.comp's MICROPOLAR code writes every particle's curl v and lap w there when the constant is set
 (physics.micropolar.diagnostics, off by default). The 14 MICROPOLAR builds change; no other module does. On against
 off is bit-identical on frozen states (micropolar_units.py mechanism-check).
-check: every SPIR-V file below byte-identical to a fresh build with the compiler above (179 of 179; experiment/wall_crossing/spirv_manifest.py check), every source file's sha256 as listed in the source table
-against the commit before (the micro-rotation given as numbers, 3145b9f0): 165 files byte-identical (56 of them every simple / adami module: all identical), 14 changed (every one a MICROPOLAR build, <module>_micropolar), 0 new, 0 gone
+open surfaces (branch v12-open-boundary, claude/open_boundary_design.md): four new modules, open_sites and open_particles and their MICROPOLAR builds (shaders/open_boundary.glsl; set 0 bindings 22-25, spec constants 190-197). No existing module was rebuilt: a case without open surfaces loads the same modules as before.
+check: every SPIR-V file below byte-identical to a fresh build with the compiler above (183 of 183; experiment/wall_crossing/spirv_manifest.py check), every source file's sha256 as listed in the source table
+against the base checkout: 179 files byte-identical (62 of them every simple / adami module: all identical), 0 changed (every one a crossing build), 4 new, 0 gone
 scope: the tracked compute SPIR-V (spv/render/*.spv from shaders/render are not tracked) and every *.comp / *.glsl source of experiment/v7/shaders; regenerate with any shader change.
 
 sha256                                                             bytes  file  (source)
@@ -274,6 +275,10 @@ a56b82f64bb5f929aa5b8c8275caae3c8dbd37547c6b523e5138b9e5cb8a739b   123052  force
 62f42d33a26a70871521e30aa448dd3f620342e912120cc2e3d3bc4a6e3bdafa     6704  initialize_voxelization.comp.spv  (initialize_voxelization.comp)
 88b442d4059c5d3745df14a4db94bbba9eb06621bdb931e4cb8f6235088cd24b     7600  install_migrations.comp.spv  (install_migrations.comp)
 6b89401f58926fc9acdfcfb889155931acc066a30dd3339c91edc5717f6bfeb6     7816  install_migrations_micropolar.comp.spv  (install_migrations.comp)
+da6515a5ca759257fb6e9378b5932851328ed7bdaa217a68d36f2941adb43608    14376  open_particles.comp.spv  (open_particles.comp)
+59f2bd587839dccc931cef153e69ff39cf27d9e0c85f6103d4a9979aff716d3c    14676  open_particles_micropolar.comp.spv  (open_particles.comp)
+53e544f8cc51d302287e2855b5d3f4f668d5da71cba156d990b586b61ac2bb8f    27748  open_sites.comp.spv  (open_sites.comp)
+bd47640e790acd8bc3e6d589545b800facb2fe4555334ec1b38c91df6a479577    28820  open_sites_micropolar.comp.spv  (open_sites.comp)
 099b129f66ea93c40d2a3751a1aa809d74c4f5b6c0f0759a9f7fb9f5c725442b     6392  predict.comp.spv  (predict.comp)
 bc1f579b8cb3f8723fdf3e6e4a3739bccc291a7c52e48210737cebd04349deb9     6976  predict_micropolar.comp.spv  (predict.comp)
 3ddab156140ad00b5cf64afa1bae58c0def054953649bf5043aa67f7559cbc93     6944  predict_position_compensation.comp.spv  (predict.comp)
@@ -286,39 +291,42 @@ d9563e603d1abf063fcec454179264fd3cc9430fef8e2154d7a5be0f0f235d4a    24704  wall_
 b2864cb929eea386961f96cb2858b7b03f95f2a8e9303a1156df4cd9305f584f     5340  wall_layer_relax.comp.spv  (wall_layer_relax.comp)
 
 sources (sha256, bytes, file):
-source 7794deda299a7ba4d54b2dc22d356fe41cebe8f2cc093984cf8d5b427f6fb059      300 _test_common.comp
-source 73661f8401a1693c2cadd7a1d10c65dae4985cf0e650327fe6e6f42a3dfdf284     3132 _test_wall_geometry.comp
-source 4091a18eb019cfb140aabf7725a6caa587d92eb407e6d9be7d559df857d43fa2     2476 _test_wall_mesh.comp
-source 032f73e70a0cf7527128064bb37df64635569497093f8cb96289ab72f0116ac3     2709 _test_wall_mesh_normal.comp
-source 44b6859f8c6f97aaa15ce2b9054f9008308c7d5c16557a1fdc29702ea020399f     2859 _test_wall_mesh_planes.comp
-source 2d3d747a8fb00b9184996b263ecf5a2b565c5d9334363bc4ded344475146905f     1230 _test_wall_velocity.comp
-source 2cc11e0468809fb5418a84dbd38ce456550db794c6cc23bceaf62dc12fd61f49     2678 append_departed.comp
-source 1d2382ad3c601483258e0a35751cf77d124300ded7103014335ecf95a778f330     6707 band_compact.comp
-source 26a54ec780b0d6b67ad91727d5d9a00ba0848f9c3da7943e67088dbff5271377     3069 bootstrap_half_kick.comp
-source eabe1a8282d31da5cc07d62b635bc97f04554a126c2802329b95698f7fde272f    50776 common.glsl
-source 1e90008e971d030535cdac77178f9ad1cd5f888cbc80a3ccfc6cef9f20d7f112    13373 correction.comp
-source 9cd6298f777ad8a1e1c55acb9a9d46b61e9f63365100d2b4cd4a792f464157f5    39563 correction_density.comp
-source 1a5148ff9a7651ac00dfd89bc596419f143816f221b5729f54547aa6e397cf35    58357 correction_density_lean.comp
-source c5a67444b728f0dbe3117faaf44e41a10e713456b4cf4334923211c990d67c32     3043 deep_wall_marker.comp
-source 2fec678a394f9baf212bffb6da67ca884385fb37865a5c8feb64635ac6d36838     9490 deep_wall_skip.glsl
-source c31781225ad7dfb43e22dae18cd041c151977bc8a747dedacc433f8804bbf928    10936 defrag.comp
-source cf81a0ef2bed9669460da9a1da72b31134048ca4e234a96bad1012b1fcffb36c    17895 density.comp
-source c62fe74f740071ee3a0f85841ef28afb7519687dd69e81b68dd1d982551b801b     3836 density_scratch_copy.comp
-source 9fe1fc9afe9a3c5f981ca120d1861b92f7e06340250bed5f82c6284102b51472     5247 expand_ghost_lists.comp
-source 9183a685583e62e7f34bb6ddc318ded600feaccbe13402cacd5a9177587b9fd1    12361 fluid_relax.comp
-source 60a4afc22113368e4ec35e652e7a5162fd489481030b1be06b21209e2376d0db    30853 force.comp
-source 76a6a4f434410648cfdf7995c5665a79e5314f961f5a6d0a081d03d71691f640    61641 force_lean.comp
-source edfebd4f5d19625d66372f710d00c53dfda60dfc6aa7eac76c4416349b7de3dc    24820 ghost_send.comp
-source ef913896b0c4e57405622fd6a7f5f8e5dfdcd1b42ade24b1fce932538c381125    30083 ghost_send_lanes.comp
-source 4cdef0c6e622f376ca62bd7625570b4459ee56b9ec78154a1ab6955b85757b50    18932 helpers.glsl
-source bd0a262e3b90552cd9138e4bfb8af9902a99e260be8cc192aa7d937cf1598b0d     5958 initialize_voxelization.comp
-source 48a6f07e98a4cc4a74bd05766efa26ff1d6b17bb99010d5d1aefe93cce3b576a    12620 install_migrations.comp
-source 4b0baa20c35ee3916a47f6389ecc94f98213ab3035e8af5d1fdbe6596bad4b0c    11445 micropolar.glsl
-source 04a2430fcf3d57a7c5eb69043b92b2126e68a844e59b790a63dcdd9fa05fddac    10722 predict.comp
-source ac52ed2e9d94e41986f398b79e60d11ecfeccbb59bd2087a5cb4b9f8f5c66d11     8643 shift_correction.glsl
-source 2004aa3f2c8a469080048e274251e196c63760b810df512083e57739412552bb     6996 update_voxel.comp
+source 00fa9504a813378da079dbeff7a12355edce06c650cb192dc8d5c31db6056ffb      311 _test_common.comp
+source 895cd06bd70871c159181abd7b60c1fdbf358493e19a95a43f9cf38a823d88b6     3189 _test_wall_geometry.comp
+source 25026be18096f24ec0c0abbbd3114c2ec754eca5fada953bd620daee0e8260d4     2524 _test_wall_mesh.comp
+source 7f2112ed193fd3c2f97102f9d20c8dbaee9aa21cadc4583f7419e6175af4d952     2761 _test_wall_mesh_normal.comp
+source eef182775ccf914cbaed45756bf960893b0c2cb886c35e1646a5d11948a1f683     2913 _test_wall_mesh_planes.comp
+source 738718e5a01c8c6e494b1489ab8fe7779ba32ba3f6baa50d100d78b16b8f2f28     1258 _test_wall_velocity.comp
+source dba99c74b259f5b8c8108a3a475dd9b75beda4fe5458caa3f82344622a11427c     2735 append_departed.comp
+source e4bb621f25067af2e16da5964303a5cbc622b5a74096655f449222e04b66c3a8     6839 band_compact.comp
+source ffb07593a2cd9904eb19ae15a1ae6f3f1a81655cd317da3ca2cd35dc2e9293a7     3142 bootstrap_half_kick.comp
+source bf7a466db1681da3e36c3c06f17971977dc156b7ed1979880bd5470ec8647dc3    51641 common.glsl
+source 0d345ac9c49fa6840e16a0699461ba123caa6cbc254b1114df6e7325f96197ad    13632 correction.comp
+source 3f07f38f98b7b86177d8cb2866bc96b2cc1d0d3c645aa00e377c9025a49991dc    40234 correction_density.comp
+source 9f94b2dba416a805f0788c2d12fab4c7da25301f73c420e6f27791b823457568    59380 correction_density_lean.comp
+source d98280e415461aa3898ddc221e81931dbc4180bc06e37c3786a981fb6b04500f     3109 deep_wall_marker.comp
+source 64dbf2d872d0e826ba1dda71ee2f0d7d12fdbfe6096db473821830ebbd04660c     9659 deep_wall_skip.glsl
+source 8d2260e71d3fec466c746d14b4852f39947f4e53be0ebb717daf69accdaf520f    11144 defrag.comp
+source 4171bc5cf4b80805b1afaaaa3e435da97ed3ff7aa997e4bb6abe8d6f28e98c70    18198 density.comp
+source 00b6f2d6824e5b4ee9161b94412fcc5bdbaa8be5d483beb59c31c56e6ac94e28     3916 density_scratch_copy.comp
+source 09a01d7d186827720de88a9b118c9fe4489ab1bbe5a2572c42ae1ed3d023565c     5340 expand_ghost_lists.comp
+source 4863b478a962b999674c0cf9d9860dd23272ae871fccd9fdde6e17c14e4c0902    12566 fluid_relax.comp
+source f38a1cf4c457a6f57b274cf5840c5d88f1926b47cb49b56521b6253cec9f5352    31367 force.comp
+source 4bae5efda73ce869b82d9b56efd773f3487a97f58b7af5da2d26c964185ea977    62686 force_lean.comp
+source f118bec0e04f95d2b7514782dc0d23ff1b190efd49daa74b9baf0ebe1b7f91f7    25242 ghost_send.comp
+source 018371fe8b1000132f1ca660fe44d2e5f535c62c717c030ea3a2e11642d14603    30603 ghost_send_lanes.comp
+source 0fd1c5bc6ee693ed23c4d9a7b4d097d1c491b57a66524147328eeaf08b8657dc    19350 helpers.glsl
+source f262d1484d336835d12266ce5df421b05c2bbcb7287bffbd428287129b17c46e     6074 initialize_voxelization.comp
+source 27484ba34614501e87a6acd393e806a9eec18b44ae32625adbfd189c23111a7b    12857 install_migrations.comp
+source 665208a0c0710f4a89fda7e81bff8246deab304a69734d693759d61af399e545    11615 micropolar.glsl
+source af970ace04ca15ee141244bb989bb429865a283efff6fba2d8377853e7472cf8     7880 open_boundary.glsl
+source 18001bc34f796dfb65ed455e31bb9e3d3c45396c1fca6d477fb860d584fce3db     5393 open_particles.comp
+source b49054a7b55ab0b7d823c44c8fbef25ba2dbc47c1a69a97cfadf2fb73278e2fb    13273 open_sites.comp
+source 607a17f2857d4636a24aaf33376ed5058ff714bc29702bbd47399410a4f0a950    10917 predict.comp
+source 55c50ea440e3ff5ae8958cfe42d3ce940f8a7adddaac06b299bfe36e9157befd     8778 shift_correction.glsl
+source a50fbf1296d980f1453d086392cecaa88354760d3544269d21512b382918fd3f     7126 update_voxel.comp
 source 5bfb9ed6563b991a222dafd39468f87a7c21d69fe477e72834ad5968f1a16e14     3923 volume_constraint_reduction.comp
-source d55bd81c7441ba67029474005bb89750a52f17724975c2eaf1ab8ffb030896de    73771 wall_boundary.glsl
-source 7e20ce143e086a49dbeb4834f9e78ddc4f0d5f3c205f56cb1a2d9f53dda28e14     7250 wall_extrapolate.comp
-source 19b7cba8d0e645129375ea8df53c2ed524f34f445915254600212877534454c4     9725 wall_extrapolate_band.comp
-source 783033016740d5e195fa83e3483a4871f8d7c304febd01582a65e6eba109f05e     4251 wall_layer_relax.comp
+source ca900becb7f9c23ebf2f142c9c8c900b8cb9d1945d6c568fc6bc38dfcc160086    74902 wall_boundary.glsl
+source 3414301415eaafabf4f35cab3daeeec87b45ee10017627093e9f6ea1025f7be4     7381 wall_extrapolate.comp
+source b53b3381c384c917fdd53f518f6a399259bca8d604eb7b6bb8f70308de021c31     9901 wall_extrapolate_band.comp
+source 06ca80e2461b46940c3eb08a96645ed99fe383c84e5f84b95a580c36ea2afa85     4329 wall_layer_relax.comp

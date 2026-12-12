@@ -1185,6 +1185,7 @@ def _build_chain_slab_case(
         materials=list(global_case.materials),
         initial=initial,
         wall_source=global_case.wall_source,
+        open_boundary=getattr(global_case, "open_boundary", None),
         chain_own_particle_counts=tuple(chain_own_particle_counts),
     )
 

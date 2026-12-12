@@ -328,5 +328,9 @@ class CaseV7:
     # within h of the fluid box here; every slab case of a chain shares it and uploads the walls of its own
     # extended grid. None for simple / adami (their walls stay in the particle pool).
     wall_source: Optional[WallSource] = None
+    # open surfaces (utils/open_boundary_v7.py, claude/open_boundary_design.md): the tables of the inlets and outlets
+    # (an OpenBoundary), shared by every slab case of a chain. None: a closed region; nothing of the open surfaces is
+    # then built.
+    open_boundary: Optional[object] = None
 
 

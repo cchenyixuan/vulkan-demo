@@ -256,6 +256,10 @@ SHADER_VARIANTS = (
     ("predict_position_compensation", "predict.comp", ("POSITION_COMPENSATION",)),
     # the micropolar terms on wall_boundary crossing (MICROPOLAR_VARIANTS above)
     *MICROPOLAR_VARIANTS,
+    # open surfaces (shaders/open_boundary.glsl): the MICROPOLAR builds of the two kernels (the micro-rotation of the
+    # nodes and of a born particle)
+    ("open_sites" + MICROPOLAR_SUFFIX, "open_sites.comp", ("MICROPOLAR",)),
+    ("open_particles" + MICROPOLAR_SUFFIX, "open_particles.comp", ("MICROPOLAR",)),
     # general geometry phase 2 round 6: triangle meshes (MESH_VARIANTS above)
     *MESH_VARIANTS,
     # general geometry phase 2 round 6: the wall-volume experiment (WALL_VOLUME_VARIANTS above), and the fluid
