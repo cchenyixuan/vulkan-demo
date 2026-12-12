@@ -1,0 +1,12 @@
+# dipole-wall collision, run bender_c04_nu_n500
+dipole_fluid:
+  kind: fluid
+  rest_density: 1000.0
+  viscosity: 0.0016
+  viscosity_transfer: 0.39840000000000003
+  viscosity_rotation: 0.0
+
+dipole_wall:
+  kind: boundary
+  rest_density: 1000.0
+  viscosity: 0.0016

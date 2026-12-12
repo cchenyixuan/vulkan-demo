@@ -22,7 +22,12 @@ The sensitivity round (claude/micropolar_sensitivity_report.md; tables by microp
 whose output goes to logs/micropolar_sensitivity/dipole/<label>/:
 
     part A  SENSITIVITY_RUNS: larger micro-inertia (Theta = 100 l^2, 1000 l^2), w(0) = 0 instead of omega / 2
-            (INITIAL_MICRO_ROTATION: half_vorticity, the default | zero), kappa / mu = 1 and 0.5, l = W / 25.
+            (INITIAL_MICRO_ROTATION: half_vorticity, the default | zero), kappa / mu = 1 and 0.5, l = W / 25;
+    part B  ROLE_TWO_RUNS: coefficients outside the admissible range (c > 2 nu, so nu - c / 2 <= 0), xi = 0,
+            w(0) = 0, after Bender et al. (IEEE TVCG 25 (2019) 2284). Such a run may diverge, and nothing is done to
+            keep it stable: every DIVERGENCE_CHECK_INTERVAL (W / U) the fluid's largest speed, largest |w| and
+            largest density error are read; on a non-finite value or a speed above DIVERGENCE_SPEED the run stops
+            and summary.json keeps the record ("diverged"). The runs of part A are checked at every defrag.
 
 The grid estimators (Grid, extrema, wall_fit) are those of the old adami-wall study (branch v10-showcase,
 experiment/validation/micropolar_dipole.py), unchanged.
@@ -108,7 +113,38 @@ SENSITIVITY_RUNS = {
     "mp_l50_k05_n500": (500, 1.0 / 50.0, 1.0, 0.5, "half_vorticity"),
     "mp_l25_n500": (500, 1.0 / 25.0, 1.0, COUPLING_RATIO, "half_vorticity"),
 }
-ALL_RUNS = tuple(RUNS) + tuple(SENSITIVITY_RUNS)
+
+
+def _role_two_runs() -> dict:
+    """Part B: run -> (N, nu, c, Theta); xi = 0 and w(0) = 0 in every one. B1 keeps the control's viscosity
+    nu = 1 / 625 with c / nu = 2 and 5 and the relaxation time tau = Theta / (2 c) = 0.1, 1, 10 W / U; B2 takes
+    the numbers of Bender et al. in units of W and U: c = 0.05 and 0.4, Theta = 2, with nu = 1 / 625 and nu = 0.
+    Each at W / dx = 250 and 500 (only the runs the report lists are made)."""
+    runs = {}
+    for resolution in (250, 500):
+        for ratio in (2, 5):
+            for tag, relaxation_time in (("01", 0.1), ("1", 1.0), ("10", 10.0)):
+                coupling = ratio * FAR_VISCOSITY
+                runs[f"role2_c{ratio}_tau{tag}_n{resolution}"] = (resolution, FAR_VISCOSITY, coupling,
+                                                                 2.0 * coupling * relaxation_time)
+        for tag, coupling in (("005", 0.05), ("04", 0.4)):
+            runs[f"bender_c{tag}_nu_n{resolution}"] = (resolution, FAR_VISCOSITY, coupling, 2.0)
+            runs[f"bender_c{tag}_nu0_n{resolution}"] = (resolution, 0.0, coupling, 2.0)
+    return runs
+
+
+ROLE_TWO_RUNS = _role_two_runs()
+ALL_RUNS = tuple(RUNS) + tuple(SENSITIVITY_RUNS) + tuple(ROLE_TWO_RUNS)
+DIVERGENCE_SPEED = 20.0 * RMS_VELOCITY      # the largest initial speed is 11 U
+DIVERGENCE_CHECK_INTERVAL = 0.001           # W / U between two checks of a run of ROLE_TWO_RUNS
+
+
+class Diverged(RuntimeError):
+    """Raised by a run's check when the state is non-finite or the largest speed passes the limit."""
+
+    def __init__(self, record: dict):
+        super().__init__(f"diverged: {record}")
+        self.record = record
 SNAPSHOT_INTERVAL = 0.025
 SAMPLE_INTERVAL = 0.01
 WINDOW_INTERVAL = 0.0025
@@ -207,6 +243,8 @@ dipole_wall:
 
 
 def parameters(name: str) -> dict:
+    if name in ROLE_TWO_RUNS:
+        return role_two_parameters(name)
     if name in SENSITIVITY_RUNS:
         resolution, length, inertia_factor, coupling_ratio, initial_micro_rotation = SENSITIVITY_RUNS[name]
     else:
@@ -235,6 +273,26 @@ def parameters(name: str) -> dict:
     return p
 
 
+def role_two_parameters(name: str) -> dict:
+    """A run of ROLE_TWO_RUNS: nu, c = nu + nu_t and Theta as given, xi = 0, w(0) = 0. far_viscosity is
+    nu - c / 2, zero or negative here; length is None (no l exists: the wall layer of the energy terms is that of
+    the control, 0.06 W)."""
+    resolution, viscosity, coupling, micro_inertia = ROLE_TWO_RUNS[name]
+    spacing = HALF_WIDTH / resolution
+    support = SUPPORT_SPACINGS * spacing
+    return {"name": name, "resolution": resolution, "spacing": spacing, "support": support, "kind": "micropolar",
+            "length": None, "far_viscosity": viscosity - 0.5 * coupling,
+            "timestep": CFL * support / SOUND_SPEED, "cfl": CFL, "sound": SOUND_SPEED,
+            "micro_inertia": micro_inertia, "viscosity_rotation": 0.0,
+            "epsilon_squared_factor": chapter.EPSILON_SQUARED_FACTOR,
+            "initial_micro_rotation": "zero", "coupling_ratio": None, "group": "role_two",
+            "viscosity": viscosity, "viscosity_transfer": coupling - viscosity, "coupling": coupling,
+            "relaxation_time": micro_inertia / (2.0 * coupling),
+            "viscosity_note": (f"outside the admissible range (c > 2 nu): nu - c / 2 = "
+                               f"{viscosity - 0.5 * coupling!r}, tau = Theta / (2 c) = "
+                               f"{micro_inertia / (2.0 * coupling)!r}")}
+
+
 def case_directory(name: str) -> pathlib.Path:
     return CASES / f"dipole_{name}"
 
@@ -261,6 +319,8 @@ def command_cases(arguments) -> int:
         reach = HALF_WIDTH + 7.0 * p["spacing"]
         if p["kind"] == "newtonian":
             title = f"dipole-wall collision, the Newtonian control {name}"
+        elif p["group"] == "role_two":
+            title = f"dipole-wall collision, run {name} (xi = 0, w(0) = 0; micropolar_dipole.py, part B)"
         else:
             title = f"dipole-wall collision, micropolar run {name} (l = {p['length']:g})"
             if p["group"] == "sensitivity":
@@ -432,7 +492,9 @@ def wall_fit(position: np.ndarray, value_list: list, spacing: float) -> tuple:
 
 
 WALL_LAYER_LENGTHS = 3.0                 # the wall layer of the energy terms: within this many l of any wall
-ENERGY_NAMES = tuple(f"{key}{region}" for key in chapter.ENERGY_KEYS for region in ("", "_wall", "_interior"))
+# vorticity_square = sum V |omega|^2 of the solver's curl: Phi_N = (nu - c / 2) x it, which is 0 when c = 2 nu
+ENERGY_NAMES = tuple(f"{key}{region}" for key in chapter.ENERGY_KEYS + ("vorticity_square",)
+                     for region in ("", "_wall", "_interior"))
 
 
 def energy_record(state: dict, p: dict) -> dict:
@@ -442,11 +504,45 @@ def energy_record(state: dict, p: dict) -> dict:
     position = state["positions"]
     reach = WALL_LAYER_LENGTHS * (p["length"] or CONTROL_LENGTH * HALF_WIDTH)
     layer = (np.abs(position[:, 0]) > HALF_WIDTH - reach) | (np.abs(position[:, 1]) > HALF_WIDTH - reach)
-    terms = chapter.energy_terms(state, (2.0 * HALF_WIDTH) ** 2 / position.shape[0], p["micro_inertia"],
-                                 p["viscosity"], p["coupling"], p["viscosity_rotation"],
-                                 {"wall": layer, "interior": ~layer})
+    volume = (2.0 * HALF_WIDTH) ** 2 / position.shape[0]
+    terms = chapter.energy_terms(state, volume, p["micro_inertia"], p["viscosity"], p["coupling"],
+                                 p["viscosity_rotation"], {"wall": layer, "interior": ~layer})
     terms["energy"] = terms["kinetic"] + terms["spin"]
+    square = (state["curl_velocity"] ** 2).sum(axis=1)
+    terms.update(vorticity_square=float(volume * square.sum()), vorticity_square_wall=float(volume * square[layer].sum()),
+                 vorticity_square_interior=float(volume * square[~layer].sum()))
     return terms
+
+
+def state_extremes(simulators: list) -> dict:
+    """The largest speed, the largest |w| and the largest |rho / rho_0 - 1| of the alive own rows of every slab,
+    and whether any of the three fields holds a non-finite value."""
+    speed, spin, density_error, finite = 0.0, 0.0, 0.0, True
+    for simulator in simulators:
+        raw = simulator.readback_buffers_batch(["position_voxel_id", "velocity_mass", "angular_velocity",
+                                                "density_pressure"])
+        capacity = simulator.case.capacities.total_pool_capacity()
+        first = simulator.own_first_pid()
+        rows = slice(first, first + simulator.case.capacities.own_pool_size)
+
+        def own(name: str, width: int = 4) -> np.ndarray:
+            return np.frombuffer(raw[name], dtype=np.float32)[:capacity * width].reshape(capacity, width)[rows]
+
+        position, velocity = own("position_voxel_id"), own("velocity_mass")
+        alive = (velocity[:, 3] > 0.0) & (position[:, 3] > 0.5)
+        velocity, angular = velocity[alive, :3], own("angular_velocity")[alive, :3]
+        density = own("density_pressure", 2)[alive, 0]                          # (rho, P) per particle
+        with np.errstate(invalid="ignore", over="ignore"):
+            speed_square = np.einsum("ij,ij->i", velocity, velocity, dtype=np.float64)
+            spin_square = np.einsum("ij,ij->i", angular, angular, dtype=np.float64)
+            error = np.abs(density.astype(np.float64) / DENSITY - 1.0)
+            finite = finite and bool(np.isfinite(speed_square).all() and np.isfinite(spin_square).all()
+                                     and np.isfinite(error).all() and np.isfinite(position[alive, :3]).all())
+            speed = max(speed, float(np.sqrt(np.nanmax(speed_square, initial=0.0))))
+            spin = max(spin, float(np.sqrt(np.nanmax(spin_square, initial=0.0))))
+            density_error = max(density_error, float(np.nanmax(error, initial=0.0)))
+    return {"largest_speed": speed, "largest_micro_rotation": spin, "largest_density_error": density_error,
+            "nonfinite": not finite}
 
 
 def diagnostics(grid: Grid, position: np.ndarray, velocity: np.ndarray, spin, area: float, keep_fields: bool) -> dict:
@@ -574,7 +670,8 @@ def command_run(arguments) -> int:
         with np.load(out / "samples.npz") as archive:
             kept = archive["step"] <= restart["step"]
             for key in series:
-                series[key] = list(archive[key][kept])
+                series[key] = (list(archive[key][kept]) if key in archive.files
+                               else [float("nan")] * int(kept.sum()))
         print(f"[micropolar_dipole] {label}: resuming from step {restart['step']} of {total_steps} "
               f"({len(series['step'])} samples kept)", flush=True)
 
@@ -614,23 +711,57 @@ def command_run(arguments) -> int:
                   f"{(step - (restart['step'] if restart else 0)) / elapsed:.0f} steps/s "
                   f"(host {host_seconds[0]:.0f} s of {elapsed:.0f} s)", flush=True)
 
-    outcome = run_chain(case, devices, total_steps, cadence, on_sample,
-                        expected_uuids=None if arguments.any_device else [UUIDS[device] for device in devices],
-                        application_name="micropolar_dipole", restart=restart)
+    # the divergence check (this round's runs; --divergence-check-steps): the last record is kept in watch.json
+    check_steps = arguments.divergence_check_steps
+    if check_steps is None:
+        check_steps = {"chapter": 0, "sensitivity": cadence,
+                       "role_two": max(1, int(round(DIVERGENCE_CHECK_INTERVAL / timestep)))}[p["group"]]
+    watch = {"largest_speed_seen": float(initial["largest_speed"]), "last": None}
+
+    def on_check(step: int, simulators: list, slab_cases: list) -> None:
+        record = state_extremes(simulators)
+        record.update(step=step, time=step * timestep)
+        watch["last"] = record
+        watch["largest_speed_seen"] = max(watch["largest_speed_seen"], record["largest_speed"])
+        if record["nonfinite"] or record["largest_speed"] > arguments.divergence_speed:
+            raise Diverged(record)
+        if step % cadence == 0:
+            (out / "watch.json").write_text(json.dumps(watch, indent=1), encoding="utf-8", newline="\n")
+
+    diverged = None
+    try:
+        outcome = run_chain(case, devices, total_steps, cadence, on_sample,
+                            expected_uuids=None if arguments.any_device else [UUIDS[device] for device in devices],
+                            application_name="micropolar_dipole", restart=restart,
+                            check_cadence=check_steps, on_check=on_check if check_steps > 0 else None)
+    except Diverged as stop:
+        diverged = stop.record
+        outcome = {"device_uuids": [UUIDS.get(device) for device in devices], "cuts": [],
+                   "steps_per_second": (diverged["step"] - (restart["step"] if restart else 0))
+                   / (time.perf_counter() - began)}
+        print(f"[micropolar_dipole] {label}: DIVERGED at t = {diverged['time']:.5f} (step {diverged['step']}): "
+              f"largest speed {diverged['largest_speed']:.4g}, largest |w| {diverged['largest_micro_rotation']:.4g}, "
+              f"largest density error {diverged['largest_density_error']:.4g}, non-finite {diverged['nonfinite']}",
+              flush=True)
     elapsed = time.perf_counter() - began
     np.savez(out / "samples.npz", fit_y=initial["wall_fit_y"],
              **{key: np.asarray(values) for key, values in series.items()})
     summary = {"name": label, "run": arguments.name, "parameters": p, "devices": devices,
                "density_storage": arguments.density_storage,
                "uuids": outcome["device_uuids"], "cuts": outcome["cuts"], "particles": particles,
-               "steps": total_steps, "timestep": timestep, "time": total_steps * timestep,
+               "steps": total_steps, "timestep": timestep,
+               "time": float(series["time"][-1]) if diverged else total_steps * timestep,
+               "diverged": diverged, "divergence_check_steps": check_steps,
+               "divergence_speed": arguments.divergence_speed, "last_check": watch["last"],
+               "largest_speed_seen": watch["largest_speed_seen"],
                "samples": len(series["step"]), "snapshot_steps": snapshots,
                "steps_per_second": outcome["steps_per_second"], "elapsed_seconds": elapsed,
                "host_seconds": host_seconds[0],
                "initial": {key: float(initial[key]) for key in ("energy", "kinetic_energy", "spin_energy",
                                                                 "enstrophy", "palinstrophy", "largest_speed")}}
     (out / "summary.json").write_text(json.dumps(summary, indent=1), encoding="utf-8", newline="\n")
-    print(f"[micropolar_dipole] {label}: done, {outcome['steps_per_second']:.0f} steps/s, {elapsed:.0f} s", flush=True)
+    print(f"[micropolar_dipole] {label}: {'stopped' if diverged else 'done'}, "
+          f"{outcome['steps_per_second']:.0f} steps/s, {elapsed:.0f} s", flush=True)
     return 0
 
 
@@ -696,8 +827,11 @@ def analyse(label: str) -> dict:
     # the wall x = W at the first collision: the largest wall vorticity (particle fit) over the window
     window = (times >= WINDOWS[0][0] - 1e-9) & (times <= WINDOWS[0][1] + 1e-9)
     wall = np.abs(samples["wall_fit_vorticity"][window])
-    row["wall_vorticity_largest"] = float(np.nanmax(wall))
-    row["wall_vorticity_largest_time"] = float(times[window][int(np.nanargmax(np.nanmax(wall, axis=1)))])
+    if wall.size and np.isfinite(wall).any():
+        row["wall_vorticity_largest"] = float(np.nanmax(wall))
+        row["wall_vorticity_largest_time"] = float(times[window][int(np.nanargmax(np.nanmax(wall, axis=1)))])
+    else:                                    # a run that stopped before the first collision
+        row["wall_vorticity_largest"] = row["wall_vorticity_largest_time"] = None
     row["energy_end"] = float(samples["energy"][-1])
     row["end_time"] = float(times[-1])
     row["micro_inertia_over_length_square"] = (None if run["summary"]["parameters"]["length"] is None else
@@ -858,6 +992,11 @@ def main() -> int:
     commands.add_parser("cases")
     run = commands.add_parser("run")
     run.add_argument("--name", required=True, choices=sorted(ALL_RUNS))
+    run.add_argument("--divergence-check-steps", type=int, default=None,
+                     help="steps between two divergence checks (default: 0 = off for the chapter's runs, the "
+                          f"defrag cadence for part A, {DIVERGENCE_CHECK_INTERVAL:g} W / U for part B)")
+    run.add_argument("--divergence-speed", type=float, default=DIVERGENCE_SPEED,
+                     help="the largest speed that stops a run")
     run.add_argument("--device", default="1")
     run.add_argument("--end-time", type=float, default=END_TIME)
     run.add_argument("--suffix", default="")
