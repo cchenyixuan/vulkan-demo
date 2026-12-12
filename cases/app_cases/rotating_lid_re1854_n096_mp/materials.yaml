@@ -1,0 +1,12 @@
+# rotating-lid cylinder re1854_n096_mp, Re = 1854, R / dx = 96, micropolar l = 0.0833333 (the lid zero)
+app_fluid:
+  kind: fluid
+  rest_density: 1000.0
+  viscosity: 0.0008629989212513483
+  viscosity_transfer: -0.00021574973031283708
+  viscosity_rotation: 5.618482560230132e-06
+
+app_wall:
+  kind: boundary
+  rest_density: 1000.0
+  viscosity: 0.0008629989212513483

@@ -1,0 +1,10 @@
+# Taylor-Couette flow with end plates re050_n20, Re = 50, d / dx = 20
+app_fluid:
+  kind: fluid
+  rest_density: 1000.0
+  viscosity: 0.02
+
+app_wall:
+  kind: boundary
+  rest_density: 1000.0
+  viscosity: 0.02

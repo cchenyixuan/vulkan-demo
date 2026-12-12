@@ -1,0 +1,412 @@
+"""
+taylor_couette_cells.py - thesis chapter 7, case B: Taylor-Couette flow between a turning inner cylinder and an outer
+cylinder at rest, closed by end plates at rest, through the onset of Taylor cells; on wall_boundary crossing with
+analytic primitives.
+
+Setting: R_i = 1 turning at Omega_i = 1 about z (body 1), R_o = 2 (body 0), d = R_o - R_i = 1, radius ratio 0.5,
+end plates z = +-6 (body 2; height 12 d); Re = Omega_i R_i d / nu; from rest; c0 = 10 Omega_i R_i. The time unit is
+d^2 / nu = Re / Omega_i. Micropolar runs: kappa / mu = 3, m = d / l (2 or 4), j = l^2, w(0) = 0, Re on (mu + kappa /
+2), the walls no-spin or the inner cylinder `follow` (w_b = Omega_i e_z).
+
+A run's name: re<Re>_n<d / dx>[_m<d / l>][_follow], e.g. re100_n20, re110_n20_m2, re090_n20_m2_follow.
+
+    cases     cases/app_cases/taylor_couette_<name>/ for the names given (default: the planned Newtonian runs)
+    run       one run -> logs/app_cases/taylor_couette_cells/<label>/ (common.run_case): series.jsonl (every 0.1
+              d^2 / nu), fields/ (means over 1 d^2 / nu), blocks/ (means over 2 d^2 / nu), final.npz, slab.npz
+    smoke     the checks of a smoke run
+    analyse   the measures of a run's last block -> <run>/analysis.json
+    table     claude/app_cases/taylor_couette.json (with the onset from A^2 against Re)
+
+Series: energy, the torque on the fluid from the inner cylinder (whole height, and in bins of 0.5 d along z), from
+the outer cylinder and from the plates, the amplitude A = max |u_r| of the azimuthal mean at mid-gap within |z| < 3 d,
+the mid-gap profile of u_r(z) (the mean over the cells within 2 dx of r = 1.5), max |v|, the particle count.
+
+Torques from the binned azimuthal means: the inner cylinder's traction on the fluid is -[mu r d(u_theta / r)/dr +
+kappa (d u_theta / dr - w_b)] with d u_theta / dr at the wall from a quadratic through the wall's velocity over the
+4 cells beside it; the micropolar couple -gamma d w_z / d s is added. T_C = 4 pi mu Omega_i R_i^2 R_o^2 H / (R_o^2 -
+R_i^2) = 64 pi mu is the laminar Couette torque of the whole height (mu = the Newtonian control's viscosity
+(mu + kappa / 2) for a micropolar run).
+
+The volume constraint is on (relaxation time 6 defrag cadences, the integral term on): the density diffusion term's
+wall pairs on the turning cylinder are a steady density sink (the pressure's normal gradient falls from rho Omega^2
+R_i at the wall to a fraction of it within one support; without the constraint the mean density falls by 1.4e-3 per
+1 / Omega_i at d / dx = 20 and the run fails). The constraint returns that density uniformly, which leaves a steady
+radial drift towards the inner cylinder; `mid_gap_mean` is the mean of u_r(z) at mid-gap over the height (0 for a
+solenoidal flow), and the amplitude A is taken after subtracting it.
+
+Convergence (blocks of 2 d^2 / nu): the block means of A and of the inner torque within 0.5 %, twice in a row; at
+least 10, at most 60 d^2 / nu.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import pathlib
+import re
+import sys
+
+import numpy as np
+
+REPOSITORY_ROOT = pathlib.Path(__file__).resolve().parents[2]
+if str(REPOSITORY_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPOSITORY_ROOT))
+
+from experiment.app_cases import common                                                     # noqa: E402
+
+TOOL = "taylor_couette_cells"
+INNER, OUTER, HALF_HEIGHT, OMEGA = 1.0, 2.0, 6.0, 1.0
+GAP = OUTER - INNER
+HEIGHT = 2.0 * HALF_HEIGHT
+CRITICAL_REYNOLDS = 68.2                    # infinite cylinders, radius ratio 0.5 (linear theory)
+CRITICAL_WAVELENGTH = 2.0 * math.pi / 3.16
+NEWTONIAN_NAMES = [f"re{value:03d}_n20" for value in (50, 60, 65, 70, 75, 80, 90, 100, 120, 150)]
+NAME_PATTERN = re.compile(r"re(\d+)_n(\d+)(?:_m(\d+))?(_follow)?$")
+TORQUE_BIN = 0.5 * GAP
+LARGEST_CADENCE = 250.0                     # defrag (and volume constraint update) at most every this many steps
+MIDDLE = 3.0 * GAP                          # the amplitude and the middle section's torque: |z| < MIDDLE
+
+
+def parameters(name: str) -> dict:
+    match = NAME_PATTERN.match(name)
+    if match is None:
+        raise ValueError(f"run name {name!r}: re<Re>_n<d / dx>[_m<d / l>][_follow]")
+    reynolds, resolution = int(match.group(1)), int(match.group(2))
+    lengths = None if match.group(3) is None else int(match.group(3))
+    spacing = GAP / resolution
+    far_viscosity = OMEGA * INNER * GAP / reynolds
+    p = {"name": name, "reynolds": reynolds, "resolution": resolution, "gap_over_length": lengths,
+         "inner_rotation": "follow" if match.group(4) else "zero", "far_viscosity": far_viscosity}
+    p.update(common.discretisation(spacing, OMEGA * INNER))
+    p.update(common.material_parameters(far_viscosity, None if lengths is None else GAP / lengths))
+    p["cadence"], p["cadences_per_sample"] = common.sample_plan(0.1 * GAP ** 2 / far_viscosity, p["timestep"],
+                                                                LARGEST_CADENCE)
+    # the volume constraint (module docstring): its updates happen at defrags, at most a fifth of its relaxation time
+    p["volume_constraint"] = 6.0 * p["cadence"] * p["timestep"]
+    p["couette_torque"] = 4.0 * math.pi * far_viscosity * OMEGA * INNER ** 2 * OUTER ** 2 * HEIGHT \
+        / (OUTER ** 2 - INNER ** 2)
+    return p
+
+
+def case_directory(name: str) -> pathlib.Path:
+    return common.CASES / f"taylor_couette_{name}"
+
+
+def write_case(name: str) -> dict:
+    p = parameters(name)
+    reach = 2.0 * p["support"]
+    micropolar = p["kind"] == "micropolar"
+    title = (f"Taylor-Couette flow with end plates {name}, Re = {p['reynolds']}, d / dx = {p['resolution']}"
+             + (f", micropolar d / l = {p['gap_over_length']} (the inner cylinder {p['inner_rotation']})"
+                if micropolar else ""))
+    description = (
+        f"# The inner cylinder R_i = {INNER} turns about z at Omega_i = {OMEGA} (body 1), the outer cylinder R_o = "
+        f"{OUTER}\n# (body 0) and the end plates z = +-{HALF_HEIGHT} (body 2) are at rest. Re = Omega_i R_i d / nu = "
+        f"{p['reynolds']} (nu = {p['far_viscosity']!r}"
+        + (f";\n# micropolar: nu = {p['viscosity']!r}, nu_t = {p['viscosity_transfer']!r}, xi = "
+           f"{p['viscosity_rotation']!r}, Theta = {p['micro_inertia']!r}" if micropolar else "") + ").")
+    spin = ", micro_rotation: follow" if p["inner_rotation"] == "follow" else (", micro_rotation: 0" if micropolar
+                                                                              else "")
+    primitives = [
+        f"{{type: cylinder, name: inner, centre: [0.0, 0.0, 0.0], radius: {INNER!r}, fluid: outside, "
+        f"axis: [0.0, 0.0, 1.0], body: 1}}",
+        f"{{type: cylinder, name: outer, centre: [0.0, 0.0, 0.0], radius: {OUTER!r}, fluid: inside, "
+        f"axis: [0.0, 0.0, 1.0], body: 0}}",
+        f"{{type: half_space, name: bottom, point: [0.0, 0.0, {-HALF_HEIGHT!r}], normal: [0.0, 0.0, 1.0], body: 2}}",
+        f"{{type: half_space, name: top, point: [0.0, 0.0, {HALF_HEIGHT!r}], normal: [0.0, 0.0, -1.0], body: 2}}",
+    ]
+    bodies = [
+        "{name: outer cylinder, velocity: [0.0, 0.0, 0.0]}",
+        f"{{name: inner cylinder, velocity: [0.0, 0.0, 0.0], angular_velocity: [0.0, 0.0, {OMEGA!r}], "
+        f"centre: [0.0, 0.0, 0.0]{spin}}}",
+        "{name: end plates, velocity: [0.0, 0.0, 0.0]}",
+    ]
+    files = common.case_files(TOOL, title, description, p, primitives, bodies,
+                              [-OUTER - reach, -OUTER - reach, -HALF_HEIGHT - reach],
+                              [OUTER + reach, OUTER + reach, HALF_HEIGHT + reach])
+    common.write_case(case_directory(name), files)
+    print(f"[{TOOL}] {case_directory(name).relative_to(REPOSITORY_ROOT)}: dx {p['spacing']:g}, dt {p['timestep']:g}, "
+          f"a sample every {p['cadences_per_sample']} x {p['cadence']} steps", flush=True)
+    return p
+
+
+def command_cases(arguments) -> int:
+    for name in arguments.names or NEWTONIAN_NAMES:
+        write_case(name)
+    return 0
+
+
+# ------------------------------------------------------------------------------------------------ measures
+def wall_torques(means: dict, grid: common.MeridionalGrid, p: dict) -> dict:
+    """The torque about z on the fluid from each wall, per unit density (module docstring)."""
+    bins = common.WALL_FIT_BINS
+    micropolar = p["kind"] == "micropolar"
+    viscosity, coupling = p["wall_viscosity"], p["coupling"]
+    count, velocity, radius, height = (means[key] for key in ("count", "azimuthal_velocity", "radius", "height"))
+    heights = np.diff(grid.axial_edges)
+    ring = math.pi * (grid.radial_edges[1:] ** 2 - grid.radial_edges[:-1] ** 2)
+    inner_spin = OMEGA if p["inner_rotation"] == "follow" else 0.0
+    # the inner cylinder: G = d u_theta / dr at the wall, S = r d(u_theta / r)/dr = G - Omega_i
+    gradient = common.wall_derivative(radius[:bins, :] - INNER, velocity[:bins, :], OMEGA * INNER, count[:bins, :])
+    traction = -((viscosity - coupling) * (gradient - OMEGA) + coupling * (gradient - inner_spin))
+    inner = traction * INNER * 2.0 * math.pi * INNER * heights
+    outer = -viscosity * common.wall_derivative(OUTER - radius[:-bins - 1:-1, :], velocity[:-bins - 1:-1, :], 0.0,
+                                                count[:-bins - 1:-1, :]) * OUTER * 2.0 * math.pi * OUTER * heights
+    bottom = -viscosity * common.wall_derivative(height[:, :bins].T + HALF_HEIGHT, velocity[:, :bins].T, 0.0,
+                                                 count[:, :bins].T) * grid.radial_centres * ring
+    top = -viscosity * common.wall_derivative(HALF_HEIGHT - height[:, :-bins - 1:-1].T, velocity[:, :-bins - 1:-1].T,
+                                              0.0, count[:, :-bins - 1:-1].T) * grid.radial_centres * ring
+    out = {}
+    if micropolar:
+        spin = means["axial_spin"]
+        rotation = p["viscosity_rotation"]
+        couple_inner = -rotation * common.wall_derivative(radius[:bins, :] - INNER, spin[:bins, :], inner_spin,
+                                                          count[:bins, :]) * 2.0 * math.pi * INNER * heights
+        couple_outer = -rotation * common.wall_derivative(OUTER - radius[:-bins - 1:-1, :], spin[:-bins - 1:-1, :],
+                                                          0.0, count[:-bins - 1:-1, :]) * 2.0 * math.pi * OUTER * heights
+        couple_plates = -rotation * (
+            common.wall_derivative(height[:, :bins].T + HALF_HEIGHT, spin[:, :bins].T, 0.0, count[:, :bins].T)
+            + common.wall_derivative(HALF_HEIGHT - height[:, :-bins - 1:-1].T, spin[:, :-bins - 1:-1].T, 0.0,
+                                     count[:, :-bins - 1:-1].T)) * ring
+        out.update(couple_inner=float(couple_inner.sum()), couple_outer=float(couple_outer.sum()),
+                   couple_plates=float(couple_plates.sum()))
+        inner, outer = inner + couple_inner, outer + couple_outer
+        bottom = bottom + 0.5 * couple_plates
+        top = top + 0.5 * couple_plates
+    group = np.clip(((grid.axial_centres + HALF_HEIGHT) / TORQUE_BIN).astype(np.int64), 0,
+                    int(round(HEIGHT / TORQUE_BIN)) - 1)
+    middle = np.abs(grid.axial_centres) < MIDDLE
+    out.update(torque_inner=float(inner.sum()), torque_outer=float(outer.sum()),
+               torque_plates=float(bottom.sum() + top.sum()),
+               torque_inner_middle=float(inner[middle].sum()), torque_outer_middle=float(outer[middle].sum()),
+               torque_inner_bins=[float(value) for value in np.bincount(group, weights=inner)])
+    out["torque_sum"] = out["torque_inner"] + out["torque_outer"] + out["torque_plates"]
+    return out
+
+
+def mid_gap(means: dict, grid: common.MeridionalGrid, p: dict) -> np.ndarray:
+    """u_r(z) of the azimuthal mean at mid-gap: the count-weighted mean over the cells within 2 dx of r = 1.5."""
+    chosen = np.abs(grid.radial_centres - 0.5 * (INNER + OUTER)) < 2.0 * p["spacing"]
+    weight = means["count"][chosen]
+    return (means["radial_velocity"][chosen] * weight).sum(axis=0) / np.maximum(weight.sum(axis=0), 1.0)
+
+
+def cells(grid: common.MeridionalGrid, stream: np.ndarray) -> dict:
+    """The cells from psi(z) at mid-gap: the number of sign changes (of the values above 2 % of the largest) plus
+    one, the zeros, and the wavelength of the pair of cells around z = 0 (the distance between the zeros on either
+    side of the two zeros nearest the middle)."""
+    edge = int(np.argmin(np.abs(grid.radial_edges - 0.5 * (INNER + OUTER))))
+    profile = stream[edge]
+    strong = np.abs(profile) > 0.02 * np.abs(profile).max()
+    signs = np.sign(profile[strong])
+    zeros = common.zero_crossings(grid.axial_centres, profile)
+    wavelength = None
+    if len(zeros) >= 3:
+        order = np.argsort(np.abs(np.asarray(zeros)))
+        centre = int(order[0])
+        if 0 < centre < len(zeros) - 1:
+            wavelength = float(zeros[centre + 1] - zeros[centre - 1])
+    return {"cells": int((signs[:-1] * signs[1:] < 0).sum()) + 1, "zeros": zeros, "wavelength": wavelength,
+            "stream_extreme": float(np.abs(profile).max())}
+
+
+def specification(name: str) -> common.RunSpecification:
+    p = parameters(name)
+    grid = common.MeridionalGrid(INNER, OUTER, -HALF_HEIGHT, HALF_HEIGHT, p["spacing"])
+    middle = np.abs(grid.axial_centres) < MIDDLE
+
+    def sample_measures(state: dict, means: dict) -> dict:
+        profile = mid_gap(means, grid, p)
+        out = wall_torques(means, grid, p)
+        out["mid_gap_mean"] = float(profile.mean())
+        out["amplitude"] = float(np.abs(profile[middle] - profile.mean()).max())
+        out["mid_gap_radial_velocity"] = [round(float(value), 7) for value in profile]
+        return out
+
+    def block_measures(means: dict, stream: np.ndarray, axis: np.ndarray) -> dict:
+        profile = mid_gap(means, grid, p)
+        return {"amplitude": float(np.abs(profile[middle] - profile.mean()).max()),
+                "mid_gap_mean": float(profile.mean()), **cells(grid, stream)}
+
+    return common.RunSpecification(
+        tool=TOOL, name=name, case_directory=case_directory(name), parameters=p, grid=grid,
+        fluid_volume=math.pi * (OUTER ** 2 - INNER ** 2) * HEIGHT, time_unit=GAP ** 2 / p["far_viscosity"],
+        sample_time=0.1, window_samples=10, block_windows=2, minimum_time=10.0, maximum_time=60.0,
+        criteria=(("amplitude", "relative", 0.005), ("torque_inner", "relative", 0.005)),
+        sample_measures=sample_measures, block_measures=block_measures, axis_heights=None, mode_heights=(0.0,),
+        largest_speed=OMEGA * INNER)
+
+
+def command_run(arguments) -> int:
+    if not (case_directory(arguments.name) / "case.yaml").exists():
+        write_case(arguments.name)
+    return common.run_case(specification(arguments.name), arguments)
+
+
+def command_smoke(arguments) -> int:
+    directory = common.run_directory(TOOL, arguments.label)
+    summary = json.loads((directory / "summary.json").read_text(encoding="utf-8"))
+    p = summary["parameters"]
+    with np.load(sorted((directory / "fields").glob("w*.npz"))[-1]) as archive:
+        fields = {key: archive[key] for key in archive.files}
+    bins = common.WALL_FIT_BINS
+    count, velocity, radius, height = (fields[key] for key in ("count", "azimuthal_velocity", "radius", "height"))
+    centres = 0.5 * (fields["axial_edges"][1:] + fields["axial_edges"][:-1])
+    middle = np.abs(centres) < HALF_HEIGHT - p["support"]
+    inner = common.wall_extrapolation(radius[:bins, :] - INNER, velocity[:bins, :], count[:bins, :])
+    outer = common.wall_extrapolation(OUTER - radius[:-bins - 1:-1, :], velocity[:-bins - 1:-1, :],
+                                      count[:-bins - 1:-1, :])
+    plate = common.wall_extrapolation(height[:, :bins].T + HALF_HEIGHT, velocity[:, :bins].T, count[:, :bins].T)
+    rows = common.read_series(directory)
+    last = rows[-1]
+    report = {"label": arguments.label,
+              "inner_velocity_relative_error_maximum": float(np.nanmax(np.abs(inner[middle] / (OMEGA * INNER) - 1.0))),
+              "outer_velocity_over_wall_speed_maximum": float(np.nanmax(np.abs(outer[middle])) / (OMEGA * INNER)),
+              "plate_velocity_over_wall_speed_maximum": float(np.nanmax(np.abs(plate[bins:-bins])) / (OMEGA * INNER)),
+              "alive": last["alive"], "particles": summary["particles"], "end_reason": summary["end_reason"],
+              "speed_maximum_over_sound": max(row["speed_maximum"] for row in rows) / p["sound"],
+              "density_error_maximum": max(row["density_error_maximum"] for row in rows),
+              "gradient_fallbacks": last["gradient_fallbacks"], "correction_fallbacks": last["correction_fallbacks"],
+              "overflow": last["overflow"],
+              "torques_over_couette": {key: last[key] / p["couette_torque"] for key in
+                                       ("torque_inner", "torque_outer", "torque_plates", "torque_sum")},
+              "middle_torque_over_couette": last["torque_inner_middle"] / (p["couette_torque"] * 2.0 * MIDDLE / HEIGHT),
+              "amplitude": last["amplitude"], "last_block": summary["last_block"]["measures"]
+              if summary["last_block"] else None, "steps_per_second": last["steps_per_second"]}
+    if p["kind"] == "micropolar":
+        spin = common.wall_extrapolation(radius[:bins, :] - INNER, fields["axial_spin"][:bins, :], count[:bins, :])
+        report["inner_spin_over_omega"] = [float(np.nanmin(spin[middle]) / OMEGA), float(np.nanmax(spin[middle]) / OMEGA)]
+    (directory / "smoke.json").write_text(json.dumps(report, indent=1), encoding="utf-8", newline="\n")
+    print(json.dumps(report, indent=1))
+    return 0
+
+
+def analyse(directory: pathlib.Path) -> dict:
+    """The measures of a run's last block (the mean over 2 d^2 / nu)."""
+    summary = json.loads((directory / "summary.json").read_text(encoding="utf-8"))
+    p = summary["parameters"]
+    block = common.last_block(directory)
+    result = {"name": summary["name"], "parameters": p, "particles": summary["particles"],
+              "devices": summary["devices"], "end_reason": summary["end_reason"],
+              "converged_at": summary["converged_at"], "time_units": summary["time_units"]}
+    if block is None:
+        return result
+    grid = common.MeridionalGrid(INNER, OUTER, -HALF_HEIGHT, HALF_HEIGHT, p["spacing"])
+    means = {key: block[key] for key in ("count", "radial_velocity")}
+    profile = mid_gap(means, grid, p)
+    rows = common.read_series(directory)
+    span = summary["sample_steps"] * summary["window_samples"] * summary["block_windows"]
+    block_rows = [row for row in rows if int(block["step"]) - span < row["step"] <= int(block["step"])]
+
+    def mean(key: str) -> float:
+        return float(np.mean([row[key] for row in block_rows]))
+
+    couette = p["couette_torque"]
+    asymmetry = np.array([row["asymmetry"] for row in block_rows])
+    result.update(
+        block_end=float(block["time"]) / summary["time_unit"], samples=int(block["samples"]),
+        amplitude=float(np.abs(profile[np.abs(grid.axial_centres) < MIDDLE] - profile.mean()).max()),
+        amplitude_whole_height=float(np.abs(profile - profile.mean()).max()), mid_gap_mean=float(profile.mean()),
+        density_error_mean=mean("density_error_mean"),
+        **cells(grid, block["stream_function"]),
+        torque_inner_over_couette=mean("torque_inner") / couette,
+        torque_outer_over_couette=mean("torque_outer") / couette,
+        torque_plates_over_couette=mean("torque_plates") / couette,
+        torque_middle_over_couette=mean("torque_inner_middle") / (couette * 2.0 * MIDDLE / HEIGHT),
+        torque_outer_middle_over_couette=mean("torque_outer_middle") / (couette * 2.0 * MIDDLE / HEIGHT),
+        torque_sum_over_inner=mean("torque_sum") / mean("torque_inner"),
+        torque_inner_bins_over_couette=(np.mean([row["torque_inner_bins"] for row in block_rows], axis=0)
+                                        / (couette * TORQUE_BIN / HEIGHT)).tolist(),
+        energy=mean("energy"),
+        asymmetry_instant_mean=asymmetry.mean(axis=0).tolist(),
+        asymmetry_of_mean_field=common.mode_ratios(block["modes"], block["radial_edges"]).tolist(),
+        mid_gap_radial_velocity=profile.tolist(), axial_centres=grid.axial_centres.tolist(),
+        speed_maximum=max(row["speed_maximum"] for row in rows),
+        density_error_maximum=max(row["density_error_maximum"] for row in rows),
+        gradient_fallbacks=rows[-1]["gradient_fallbacks"], steps_per_second=summary["steps_per_second"],
+        comparisons=summary["comparisons"][-2:])
+    if p["kind"] == "micropolar":
+        result.update(spin_energy=mean("spin_energy"), couple_inner_over_couette=mean("couple_inner") / couette)
+    return result
+
+
+def command_analyse(arguments) -> int:
+    directory = common.run_directory(TOOL, arguments.label)
+    result = analyse(directory)
+    (directory / "analysis.json").write_text(json.dumps(result, indent=1), encoding="utf-8", newline="\n")
+    print(json.dumps({key: value for key, value in result.items()
+                      if key not in ("parameters", "comparisons", "mid_gap_radial_velocity", "axial_centres")},
+                     indent=1))
+    return 0
+
+
+def onset(rows: list) -> dict:
+    """Re_c from the straight line of A^2 against Re through the runs above the onset: the runs whose A^2 exceeds
+    four times the largest A^2 of the runs below Re = 60 (the end plates' cells), at most the first four of them."""
+    rows = sorted(rows, key=lambda row: row["parameters"]["reynolds"])
+    reynolds = np.array([row["parameters"]["reynolds"] for row in rows], dtype=np.float64)
+    square = np.array([row["amplitude"] ** 2 for row in rows])
+    floor = square[reynolds < 60.0].max() if (reynolds < 60.0).any() else 0.0
+    chosen = np.nonzero(square > 4.0 * floor)[0][:4]
+    if chosen.size < 2:
+        return {"critical_reynolds": None, "runs": int(chosen.size)}
+    slope, intercept = np.polyfit(reynolds[chosen], square[chosen], 1)
+    return {"critical_reynolds": float(-intercept / slope), "slope": float(slope),
+            "fitted_reynolds": reynolds[chosen].tolist(), "runs": int(chosen.size)}
+
+
+def command_table(arguments) -> int:
+    rows = {}
+    for directory in sorted((common.LOGS / TOOL).glob("*")):
+        if not (directory / "summary.json").exists() or directory.name.endswith("_n10"):
+            continue
+        row = analyse(directory)
+        if "amplitude" in row:
+            rows[directory.name] = row
+    groups = {}
+    for row in rows.values():
+        p = row["parameters"]
+        key = f"n{p['resolution']}" + ("" if p["gap_over_length"] is None else f"_m{p['gap_over_length']}") \
+            + ("_follow" if p["inner_rotation"] == "follow" else "")
+        groups.setdefault(key, []).append(row)
+    onsets = {key: onset(group) for key, group in groups.items()}
+    common.TABLES.mkdir(parents=True, exist_ok=True)
+    path = common.TABLES / "taylor_couette.json"
+    path.write_text(json.dumps({"critical_reynolds_linear_theory": CRITICAL_REYNOLDS,
+                                "critical_wavelength_linear_theory": CRITICAL_WAVELENGTH, "onsets": onsets,
+                                "runs": rows}, indent=1), encoding="utf-8", newline="\n")
+    for label, row in sorted(rows.items(), key=lambda item: (item[1]["parameters"]["resolution"],
+                                                             item[1]["parameters"]["gap_over_length"] or 0,
+                                                             item[1]["parameters"]["reynolds"])):
+        wavelength = "-" if row["wavelength"] is None else f"{row['wavelength']:.3f}"
+        print(f"{label:>24}: Re {row['parameters']['reynolds']:4d}, t = {row['time_units']:5.1f} "
+              f"({row['end_reason']}); A {row['amplitude']:.5f}, cells {row['cells']:2d}, wavelength {wavelength} d; "
+              f"T / T_C {row['torque_inner_over_couette']:.4f} (middle {row['torque_middle_over_couette']:.4f}; outer "
+              f"{row['torque_outer_over_couette']:+.4f}, plates {row['torque_plates_over_couette']:+.4f}); "
+              f"m = 1 {row['asymmetry_of_mean_field'][0][0]:.1e}")
+    for key, value in onsets.items():
+        print(f"onset {key}: {value}")
+    print(f"[{TOOL}] {path.relative_to(REPOSITORY_ROOT)}")
+    return 0
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    commands = parser.add_subparsers(dest="command", required=True)
+    cases = commands.add_parser("cases")
+    cases.add_argument("names", nargs="*")
+    run = commands.add_parser("run")
+    run.add_argument("--name", required=True)
+    common.add_run_options(run)
+    for name in ("smoke", "analyse"):
+        sub = commands.add_parser(name)
+        sub.add_argument("--label", required=True)
+    commands.add_parser("table")
+    arguments = parser.parse_args()
+    return {"cases": command_cases, "run": command_run, "smoke": command_smoke, "analyse": command_analyse,
+            "table": command_table}[arguments.command](arguments)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

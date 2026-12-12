@@ -1,0 +1,10 @@
+# rotating-lid cylinder re1000_n064, Re = 1000, R / dx = 64
+app_fluid:
+  kind: fluid
+  rest_density: 1000.0
+  viscosity: 0.001
+
+app_wall:
+  kind: boundary
+  rest_density: 1000.0
+  viscosity: 0.001
