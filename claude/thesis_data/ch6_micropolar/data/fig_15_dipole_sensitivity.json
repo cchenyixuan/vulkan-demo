@@ -1,0 +1,153 @@
+{
+ "half": [
+  {
+   "run": "mp_l50_j01_n500",
+   "micro_inertia_over_critical": 0.06666666666666667,
+   "coupling_ratio": null,
+   "length": 0.02,
+   "initial_micro_rotation": "half_vorticity",
+   "first_maximum_change": -0.1992825625988407,
+   "first_maximum_time": 0.37853729088338384,
+   "wall_vorticity_change": -0.2794685528528599,
+   "exchange_interior": -0.04311134021549415,
+   "exchange_wall": -0.02669369368625349,
+   "initial_spin_over_kinetic": 0.003999999997122194
+  },
+  {
+   "run": "mp_l50_n500",
+   "micro_inertia_over_critical": 0.6666666666666666,
+   "coupling_ratio": null,
+   "length": 0.02,
+   "initial_micro_rotation": "half_vorticity",
+   "first_maximum_change": -0.15442321193765185,
+   "first_maximum_time": 0.37342038166413666,
+   "wall_vorticity_change": -0.24940256723715293,
+   "exchange_interior": -0.011935876237261969,
+   "exchange_wall": -0.02950011452708614,
+   "initial_spin_over_kinetic": 0.03999999997122193
+  },
+  {
+   "run": "mp_l50_j10_n500",
+   "micro_inertia_over_critical": 6.666666666666666,
+   "coupling_ratio": null,
+   "length": 0.02,
+   "initial_micro_rotation": "half_vorticity",
+   "first_maximum_change": -0.07417761663757294,
+   "first_maximum_time": 0.367410600093613,
+   "wall_vorticity_change": -0.19096914577056923,
+   "exchange_interior": 0.04922566044829498,
+   "exchange_wall": -0.031310281046048064,
+   "initial_spin_over_kinetic": 0.39999999971221933
+  },
+  {
+   "run": "mp_l50_j100_n500",
+   "micro_inertia_over_critical": 66.66666666666666,
+   "coupling_ratio": 3.0,
+   "length": 0.02,
+   "initial_micro_rotation": "half_vorticity",
+   "first_maximum_change": -0.052887833892632186,
+   "first_maximum_time": 0.36644600931560284,
+   "wall_vorticity_change": -0.16570504183341594,
+   "exchange_interior": 0.06489202233296444,
+   "exchange_wall": -0.03299710830133536,
+   "initial_spin_over_kinetic": 3.999999997122193
+  },
+  {
+   "run": "mp_l50_j1000_n500",
+   "micro_inertia_over_critical": 666.6666666666666,
+   "coupling_ratio": 3.0,
+   "length": 0.02,
+   "initial_micro_rotation": "half_vorticity",
+   "first_maximum_change": -0.049642675758748034,
+   "first_maximum_time": 0.3660279388367945,
+   "wall_vorticity_change": -0.1648296997458314,
+   "exchange_interior": 0.06685210145906031,
+   "exchange_wall": -0.03335480655493612,
+   "initial_spin_over_kinetic": 39.99999997122193
+  }
+ ],
+ "zero": [
+  {
+   "run": "mp_l50_zero_n500",
+   "micro_inertia_over_critical": 0.6666666666666666,
+   "coupling_ratio": 3.0,
+   "length": 0.02,
+   "initial_micro_rotation": "zero",
+   "first_maximum_change": -0.2543283218421156,
+   "first_maximum_time": 0.3880761561014891,
+   "wall_vorticity_change": -0.3179623861795059,
+   "exchange_interior": -0.12844068043785262,
+   "exchange_wall": -0.027717292954696052,
+   "initial_spin_over_kinetic": 0.0
+  },
+  {
+   "run": "mp_l50_j100_zero_n500",
+   "micro_inertia_over_critical": 66.66666666666666,
+   "coupling_ratio": 3.0,
+   "length": 0.02,
+   "initial_micro_rotation": "zero",
+   "first_maximum_change": -0.4681073085032176,
+   "first_maximum_time": 0.41002781098855035,
+   "wall_vorticity_change": -0.47302199956459756,
+   "exchange_interior": -0.34567631527175746,
+   "exchange_wall": -0.025230493968095156,
+   "initial_spin_over_kinetic": 0.0
+  },
+  {
+   "run": "mp_l50_j1000_zero_n500",
+   "micro_inertia_over_critical": 666.6666666666666,
+   "coupling_ratio": 3.0,
+   "length": 0.02,
+   "initial_micro_rotation": "zero",
+   "first_maximum_change": -0.47322898713160866,
+   "first_maximum_time": 0.4108232762011439,
+   "wall_vorticity_change": -0.4775948368072852,
+   "exchange_interior": -0.3508400537563607,
+   "exchange_wall": -0.024807912446451585,
+   "initial_spin_over_kinetic": 0.0
+  }
+ ],
+ "ratio": [
+  {
+   "run": "mp_l50_k1_n500",
+   "micro_inertia_over_critical": 0.9999999999999999,
+   "coupling_ratio": 1.0,
+   "length": 0.02,
+   "initial_micro_rotation": "half_vorticity",
+   "first_maximum_change": -0.08869135437033271,
+   "first_maximum_time": 0.37262270550945936,
+   "wall_vorticity_change": -0.15571836635668634,
+   "exchange_interior": 0.00014378569455150274,
+   "exchange_wall": -0.019339286417649874,
+   "initial_spin_over_kinetic": 0.03999999997122193
+  },
+  {
+   "run": "mp_l50_k05_n500",
+   "micro_inertia_over_critical": 1.5,
+   "coupling_ratio": 0.5,
+   "length": 0.02,
+   "initial_micro_rotation": "half_vorticity",
+   "first_maximum_change": -0.05092286439631122,
+   "first_maximum_time": 0.3729837780048799,
+   "wall_vorticity_change": -0.09653557946640878,
+   "exchange_interior": 0.005086970398886467,
+   "exchange_wall": -0.012546125863924566,
+   "initial_spin_over_kinetic": 0.03999999997122193
+  }
+ ],
+ "length": [
+  {
+   "run": "mp_l25_n500",
+   "micro_inertia_over_critical": 0.6666666666666666,
+   "coupling_ratio": 3.0,
+   "length": 0.04,
+   "initial_micro_rotation": "half_vorticity",
+   "first_maximum_change": -0.16738915974705415,
+   "first_maximum_time": 0.3737221943920632,
+   "wall_vorticity_change": -0.25619996909301335,
+   "exchange_interior": -0.018402456394575634,
+   "exchange_wall": -0.03285589205451344,
+   "initial_spin_over_kinetic": 0.15999999988488772
+  }
+ ]
+}
