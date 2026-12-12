@@ -24,7 +24,14 @@ parabola of the inlet pipe) and a pressure outlet (p = 0).
 c0 = 10 x the largest speed (nozzle 2 U, the throat's parabola; stenosis 4.6 U), h = 4 dx, cfl 0.15, the density
 stored as the difference from the rest density (V7_DELTA_DENSITY=1), the mesh's crossing in one dispatch
 (V7_WALL_CROSSING_SPLIT_DISPATCH=0, as every local mesh run). The run starts from a flow of the inlet's flow rate:
-the parabola of the local radius; behind the nozzle's expansion the throat's parabola goes on as a jet.
+the parabola of the local radius; behind the nozzle's expansion the throat's parabola goes on as a jet (with an
+outlet length of 50 d or more the jet goes over into the pipe's parabola along 40 d, so that no jet crosses the
+outlet plane at the start).
+
+The nozzle's outlet length: at the throat Reynolds number 500 the laminar jet does not reattach within 36 d (12
+pipe diameters): the backflow beside it still carries 11 % of the flow rate at the outlet plane, and the pressure
+outlet, which has to feed it, fails after about 110 d / U. --outlet-length 66 puts the outlet behind the
+reattachment.
 
 The run ends when the axis velocity at every station changed by less than 0.5 % of the largest speed between two
 windows, twice in a row (not before --minimum-time), or at --time.
@@ -138,6 +145,7 @@ class Shape:
     stations: tuple                   # x of the sections the run watches and the reference gives
     sections: dict                    # name -> x of the flow-rate sections
     jet_from: float = math.inf        # behind this x the starting flow keeps the radius it has there (a jet)
+    jet_blend: float = 0.0            # > 0: along this length behind jet_from the jet goes over into the pipe's parabola
 
     @property
     def inlet(self) -> float:
@@ -164,9 +172,15 @@ class Shape:
 
     def start_velocity(self, axial: np.ndarray, radius: np.ndarray) -> np.ndarray:
         """The axial velocity of the starting flow (module docstring)."""
-        local = self.wall_radius(np.minimum(axial, self.jet_from - 1e-6))
-        mean = self.flow_rate() / (math.pi * local ** 2)
-        return np.where(radius < local, 2.0 * mean * (1.0 - (radius / local) ** 2), 0.0)
+        def parabola(local: np.ndarray) -> np.ndarray:
+            mean = self.flow_rate() / (math.pi * local ** 2)
+            return np.where(radius < local, 2.0 * mean * (1.0 - (radius / local) ** 2), 0.0)
+
+        jet = parabola(self.wall_radius(np.minimum(axial, self.jet_from - 1e-6)))
+        if self.jet_blend <= 0.0:
+            return jet
+        share = np.clip((axial - self.jet_from) / self.jet_blend, 0.0, 1.0)
+        return (1.0 - share) * jet + share * parabola(self.wall_radius(axial))
 
 
 def nozzle_shape(arguments) -> Shape:
@@ -182,7 +196,7 @@ def nozzle_shape(arguments) -> Shape:
     return Shape(name="nozzle", title=f"the FDA nozzle, sudden expansion, throat Reynolds number {arguments.reynolds:g}",
                  outline=outline, inlet_speed=(throat_radius / pipe_radius) ** 2, largest_speed=2.0,
                  reference_length=1.0, reference_speed=1.0, spacing=1.0 / arguments.resolution, stations=stations,
-                 sections=sections, jet_from=0.0)
+                 sections=sections, jet_from=0.0, jet_blend=40.0 if arguments.outlet_length >= 50.0 else 0.0)
 
 
 def stenosis_shape(arguments) -> Shape:
@@ -398,6 +412,14 @@ def command_run(arguments) -> int:
                "speed_maximum": float(speed.max()),
                "outside_walls": int((radius > shape.wall_radius(position[:, 0]) + 0.5 * spacing).sum()),
                **common.solver_status(simulators), "steps_per_second": clock.rate(step - start_step)}
+        # where the largest density error and the largest speed are: (x, r), and how many particles are beyond
+        # 1 % in density
+        density_error = fluid["densities"] / common.DENSITY - 1.0
+        worst = int(np.argmax(np.abs(density_error)))
+        fastest = int(np.argmax(speed))
+        row["density_extreme_at"] = [float(position[worst, 0]), float(radius[worst]), float(density_error[worst])]
+        row["speed_maximum_at"] = [float(position[fastest, 0]), float(radius[fastest])]
+        row["density_beyond_one_percent"] = int((np.abs(density_error) > 0.01).sum())
         for name, place in shape.sections.items():
             chosen = np.abs(position[:, 0] - place) < 0.5 * support
             row[f"flow_{name}"] = float(velocity[chosen, 0].sum() * volume / support) / flow_rate
@@ -413,7 +435,9 @@ def command_run(arguments) -> int:
               + " / ".join(f"{row[f'flow_{name}']:.4f}" for name in shape.sections)
               + f", dp {row['pressure_drop']:+.4f}, max |v| {row['speed_maximum']:.3f}, drho "
               f"{row['density_error'][0]:+.1e} .. {row['density_error'][1]:+.1e}, outside {row['outside_walls']}, "
-              f"failed {int(failed.sum())}, fallbacks {row['gradient_fallbacks']}, overflow {row['overflow']}; "
+              f"failed {int(failed.sum())}, fallbacks {row['gradient_fallbacks']}, overflow {row['overflow']}, "
+              f"largest drho at x {row['density_extreme_at'][0]:.2f} r {row['density_extreme_at'][1]:.2f}, born "
+              f"{born.tolist()}; "
               f"{row['steps_per_second']:.1f} steps/s", flush=True)
         if (out / "stop").exists():
             # a file named stop in the run's directory ends the run here (it goes on from its last checkpoint when
