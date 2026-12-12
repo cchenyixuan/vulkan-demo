@@ -15,8 +15,9 @@ c0 = 10 U_max = 20, h = 4 dx; the walls and the fluid fill by the loader's defau
           and of p(x); Womersley: u(r) of the middle section at eight phases, the harmonic of the pressure slope;
           micropolar: u(r) and w(r) at sections along the pipe against the solution of the two ordinary equations)
 
-The inlet profile is the Newtonian parabola in every run (and its Womersley harmonic in T3), so a micropolar run
-shows the length over which v and w adjust.
+The inlet profile is the Newtonian parabola (and its Womersley harmonic in T3), so a micropolar run shows the length
+over which v and w adjust; --inlet-spin developed gives the developed micropolar flow's v and w at the inlet instead
+(and as the initial velocity), the baseline of T4.
 """
 
 from __future__ import annotations
@@ -188,6 +189,26 @@ def womersley_amplitude(p: dict, radius: np.ndarray) -> tuple:
 
 
 def micropolar_reference(p: dict, points: int = 401) -> dict:
+    """The developed micropolar flow by the closed form (open_boundary_v7.micropolar_pipe_profiles), scaled to the
+    mean speed: r, v, w (the azimuthal micro-rotation about the flow direction), dp/dx, and the largest differences
+    from the numerical solution of the two ordinary equations (micropolar_reference_numerical) as a check."""
+    from experiment.v7.utils.open_boundary_v7 import micropolar_pipe_profiles
+    mesh = np.linspace(0.0, RADIUS, points)
+    velocity, spin = micropolar_pipe_profiles(RADIUS, p["micropolar_length"], COUPLING_RATIO, mesh)
+    mean = 2.0 / RADIUS ** 2 * np.trapezoid(velocity * mesh, mesh)
+    factor = MEAN_SPEED / mean                                   # = G / (4 mu_e)
+    effective = p["viscosity"] - 0.5 * p["coupling"]             # (mu + kappa / 2) / rho
+    numerical = micropolar_reference_numerical(p, points)
+    return {"radius": mesh, "velocity": factor * velocity, "spin": factor * spin,
+            "pressure_gradient": -4.0 * common.DENSITY * effective * factor,
+            "check_velocity": float(np.abs(factor * velocity - np.interp(mesh, numerical["radius"],
+                                                                         numerical["velocity"])).max()),
+            "check_spin": float(np.abs(factor * spin - np.interp(mesh, numerical["radius"], numerical["spin"])).max()),
+            "check_pressure_gradient": float(-4.0 * common.DENSITY * effective * factor
+                                             / numerical["pressure_gradient"] - 1.0)}
+
+
+def micropolar_reference_numerical(p: dict, points: int = 401) -> dict:
     """The developed micropolar flow: (mu + kappa)(v'' + v'/r) + kappa (w' + w/r) = dp/dx, gamma (w'' + w'/r - w/r^2)
     - kappa (v' + 2 w) = 0, v(R) = w(R) = 0, regular on the axis; w is the azimuthal micro-rotation about the pipe's
     axis. Per unit density; scaled to the mean speed. Returns r, v, w and dp/dx."""
@@ -230,6 +251,11 @@ def command_run(arguments) -> int:
     case = load_case_v7(write_case(p, label) / "case.yaml")
     length = p["length"]
     profile = {"shape": "parabolic", "mean_speed": MEAN_SPEED, "radius": RADIUS}
+    if arguments.inlet_spin == "developed":
+        if not micropolar:
+            raise SystemExit("--inlet-spin developed needs --micropolar-ratio")
+        profile = {"shape": "micropolar_pipe", "mean_speed": MEAN_SPEED, "radius": RADIUS,
+                   "length": p["micropolar_length"], "coupling_ratio": COUPLING_RATIO}
     if arguments.womersley:
         profile["oscillation"] = {"mean_speed": p["oscillation"] * MEAN_SPEED, "period_steps": p["period_steps"],
                                   "womersley": p["womersley"]}
@@ -245,6 +271,10 @@ def command_run(arguments) -> int:
     if arguments.start == "profile":
         velocities = np.zeros_like(case.initial.velocities)
         velocities[:, 0] = parabola(np.hypot(positions[:, 1], positions[:, 2]))
+        if arguments.inlet_spin == "developed":
+            developed = micropolar_reference(p)
+            velocities[:, 0] = np.interp(np.hypot(positions[:, 1], positions[:, 2]), developed["radius"],
+                                         developed["velocity"])
         case = dataclasses.replace(case, initial=dataclasses.replace(case.initial, velocities=velocities))
     timestep = float(case.physics.timestep)
     cadence = int(case.numerics.defrag_cadence)
@@ -550,7 +580,9 @@ def main() -> int:
     run.add_argument("--womersley", type=float, default=0.0, help="the Womersley number of the harmonic (T3)")
     run.add_argument("--oscillation", type=float, default=0.5, help="the harmonic's flow rate over the mean (T3)")
     run.add_argument("--micropolar-ratio", type=float, default=0.0, help="R / l (T4)")
-    run.add_argument("--inlet-spin", choices=("half_vorticity", "zero"), default="half_vorticity")
+    run.add_argument("--inlet-spin", choices=("half_vorticity", "zero", "developed"), default="half_vorticity",
+                     help="the inlet's micro-rotation: half the parabola's vorticity (ii), zero (i), or the developed "
+                          "micropolar flow's velocity and micro-rotation (iii)")
     run.add_argument("--print-every", type=int, default=10)
     run.add_argument("--device", default="1")
     run.add_argument("--any-device", action="store_true")

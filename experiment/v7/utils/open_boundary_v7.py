@@ -23,7 +23,9 @@ Surfaces (dicts; the tools pass them, there is no case.yaml key yet):
      "profile": {"shape": "uniform" | "parabolic", "mean_speed": U,                         # into the fluid
                  "half_width": a (plane channel) | "radius": R (pipe), "centre": [..] (default: point),
                  "oscillation": {"mean_speed": U1, "period_steps": N, "womersley": alpha}},  # optional harmonic
-     "ramp_time": T, "ramp_part": "all" | "oscillation", "micro_rotation": "half_vorticity" | "zero"}
+     "ramp_time": T, "ramp_part": "all" | "oscillation", "micro_rotation": "half_vorticity" | "zero" | "developed"}
+    (profile shape "micropolar_pipe" with "radius", "length", "coupling_ratio": the developed micropolar pipe flow;
+    micro_rotation "developed" gives its micro-rotation too)
     {"name": "outlet", "kind": "pressure", "point": [..], "normal": [..], "pressure": p,
      "locked": True, "relaxation_rate": K, "extent": r}
 
@@ -154,7 +156,29 @@ def profile_shape(profile: dict, first: np.ndarray, second: np.ndarray) -> np.nd
         if "radius" in profile:
             return np.clip(1.0 - (first ** 2 + second ** 2) / float(profile["radius"]) ** 2, 0.0, None)
         return np.clip(1.0 - first ** 2 / float(profile["half_width"]) ** 2, 0.0, None)
-    raise ValueError(f"open surface profile shape {shape!r}: uniform | parabolic")
+    if shape == "micropolar_pipe":
+        velocity, _ = micropolar_pipe_profiles(float(profile["radius"]), float(profile["length"]),
+                                               float(profile["coupling_ratio"]), np.sqrt(first ** 2 + second ** 2))
+        return np.clip(velocity, 0.0, None)
+    raise ValueError(f"open surface profile shape {shape!r}: uniform | parabolic | micropolar_pipe")
+
+
+def micropolar_pipe_profiles(radius: float, length: float, coupling_ratio: float, distance: np.ndarray) -> tuple:
+    """The developed micropolar flow in a pipe of radius a with a no-spin wall (kappa / mu = coupling_ratio, the
+    length l; the brief's closed form), both over G / (4 mu_e), G = -dp/dz, mu_e = mu + kappa / 2:
+        u = (a^2 - r^2) - [kappa a l / (mu + kappa)] [I0(a / l) - I0(r / l)] / I1(a / l)
+        w = r - a I1(r / l) / I1(a / l)          (the azimuthal micro-rotation about the flow direction)
+    Returns (u, w) at the distances r from the axis (0 beyond the wall)."""
+    from scipy import special
+    inside = distance <= radius
+    scaled = np.where(inside, distance, radius) / length
+    edge = radius / length
+    decay = np.exp(scaled - edge)
+    velocity = (radius ** 2 - np.where(inside, distance, radius) ** 2) \
+        - coupling_ratio / (1.0 + coupling_ratio) * radius * length \
+        * (special.ive(0, edge) - special.ive(0, scaled) * decay) / special.ive(1, edge)
+    spin = np.where(inside, distance, radius) - radius * special.ive(1, scaled) * decay / special.ive(1, edge)
+    return np.where(inside, velocity, 0.0), np.where(inside, spin, 0.0)
 
 
 def oscillation_shape(profile: dict, first: np.ndarray, second: np.ndarray) -> np.ndarray:
@@ -292,7 +316,18 @@ def with_open_boundary(case, specifications: list, step_offset: int = 0, site_st
                 flow[:, 1] = scale * amplitude.real          # u = Re(U exp(i omega t)) = Re U cos - Im U sin
                 flow[:, 2] = -scale * amplitude.imag
                 surface.period_steps = int(oscillation["period_steps"])
-            if entry.get("micro_rotation", "half_vorticity") == "half_vorticity":
+            if entry.get("micro_rotation", "half_vorticity") == "developed":
+                # the developed micropolar pipe flow's own micro-rotation, with the factor of its velocity:
+                # w e_theta, e_theta = nu x e_r (nu = -normal, the flow direction)
+                offset_first, offset_second = site_first - shift_first, site_second - shift_second
+                distance = np.sqrt(offset_first ** 2 + offset_second ** 2)
+                _, azimuthal = micropolar_pipe_profiles(float(profile["radius"]), float(profile["length"]),
+                                                        float(profile["coupling_ratio"]), distance)
+                radial = (offset_first[:, None] * first_tangent + offset_second[:, None] * second_tangent) \
+                    / np.maximum(distance, 1e-30)[:, None]
+                factor = flow_rate / (shape.sum() * cell)
+                spin[:, 0:3] = (factor * azimuthal * site_valid)[:, None] * np.cross(-normal, radial)
+            elif entry.get("micro_rotation", "half_vorticity") == "half_vorticity":
                 # w = curl(u nu) / 2 = grad u x nu / 2, nu = -normal, by central differences of the shape
                 step = 1e-3 * spacing
                 factor = flow_rate / (shape.sum() * cell)
