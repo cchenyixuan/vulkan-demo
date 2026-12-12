@@ -321,6 +321,10 @@ def analyse(directory: pathlib.Path) -> dict:
         energy=mean("energy"),
         asymmetry_instant_mean=asymmetry.mean(axis=0).tolist(),
         asymmetry_of_mean_field=common.mode_ratios(block["modes"], block["radial_edges"]).tolist(),
+        # the modes' amplitudes of the block's mean u_z at z = 0 over Omega_i R_i: [plane][m], m = 0 .. 4 (the mean
+        # u_z vanishes on z = 0 between two cells, so the ratio above means nothing there)
+        mode_amplitudes_of_mean_field=(common.mode_amplitudes(block["modes"], block["radial_edges"])
+                                       / (OMEGA * INNER)).tolist(),
         mid_gap_radial_velocity=profile.tolist(), axial_centres=grid.axial_centres.tolist(),
         speed_maximum=max(row["speed_maximum"] for row in rows),
         density_error_maximum=max(row["density_error_maximum"] for row in rows),
@@ -359,7 +363,9 @@ def onset(rows: list) -> dict:
 def command_table(arguments) -> int:
     rows = {}
     for directory in sorted((common.LOGS / TOOL).glob("*")):
-        if not (directory / "summary.json").exists() or directory.name.endswith("_n10"):
+        # only the runs under their own names (no smoke run at d / dx = 10, no probe, drift or timing run)
+        if not (directory / "summary.json").exists() or NAME_PATTERN.match(directory.name) is None \
+                or directory.name.endswith("_n10"):
             continue
         row = analyse(directory)
         if "amplitude" in row:
@@ -384,7 +390,8 @@ def command_table(arguments) -> int:
               f"({row['end_reason']}); A {row['amplitude']:.5f}, cells {row['cells']:2d}, wavelength {wavelength} d; "
               f"T / T_C {row['torque_inner_over_couette']:.4f} (middle {row['torque_middle_over_couette']:.4f}; outer "
               f"{row['torque_outer_over_couette']:+.4f}, plates {row['torque_plates_over_couette']:+.4f}); "
-              f"m = 1 {row['asymmetry_of_mean_field'][0][0]:.1e}")
+              f"m = 1 .. 4 of the mean u_z at z = 0 "
+              + ", ".join(f"{value:.1e}" for value in row["mode_amplitudes_of_mean_field"][0][1:]) + " U")
     for key, value in onsets.items():
         print(f"onset {key}: {value}")
     print(f"[{TOOL}] {path.relative_to(REPOSITORY_ROOT)}")

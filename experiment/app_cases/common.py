@@ -356,6 +356,15 @@ def mode_ratios(modes: np.ndarray, radial_edges: np.ndarray) -> np.ndarray:
     return 2.0 * np.sqrt(power[:, 1:] / np.maximum(power[:, :1], 1e-300))
 
 
+def mode_amplitudes(modes: np.ndarray, radial_edges: np.ndarray) -> np.ndarray:
+    """(planes, highest + 1): the rms over the rings (area weights) of the amplitude of every mode of u_z (m = 0: the
+    mean itself; m >= 1: twice the modulus)."""
+    weights = 0.5 * (radial_edges[1:] ** 2 - radial_edges[:-1] ** 2)[None, :, None]
+    amplitude = np.sqrt((weights * np.abs(modes) ** 2).sum(axis=1) / weights.sum(axis=1))
+    amplitude[:, 1:] *= 2.0
+    return amplitude
+
+
 def wall_derivative(distance: np.ndarray, values: np.ndarray, wall_value, count: np.ndarray) -> np.ndarray:
     """d values / d distance at the wall of every line: least squares of values - wall_value = a s + b s^2 over the
     rows (the cells beside the wall, WALL_FIT_BINS of them; arrays (rows, lines), s the mean wall distance of a

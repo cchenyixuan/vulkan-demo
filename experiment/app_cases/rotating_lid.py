@@ -334,6 +334,9 @@ def analyse(directory: pathlib.Path) -> dict:
         "torque_coefficient": 2.0 * torque_lid / (OMEGA ** 2 * RADIUS ** 5),
         "asymmetry_instant_mean": asymmetry.mean(axis=0).tolist(),
         "asymmetry_of_mean_field": common.mode_ratios(block["modes"], block["radial_edges"]).tolist(),
+        # the modes' amplitudes of the block's mean u_z over Omega R: [plane][m], m = 0 .. 4
+        "mode_amplitudes_of_mean_field": (common.mode_amplitudes(block["modes"], block["radial_edges"])
+                                          / (OMEGA * RADIUS)).tolist(),
         "mode_heights": list(MODE_HEIGHTS),
         "speed_maximum": max(row["speed_maximum"] for row in rows),
         "density_error_maximum": max(row["density_error_maximum"] for row in rows),
@@ -358,7 +361,8 @@ def command_analyse(arguments) -> int:
 def command_table(arguments) -> int:
     rows = {}
     for directory in sorted((common.LOGS / TOOL).glob("*")):
-        if not (directory / "summary.json").exists() or directory.name.startswith("smoke"):
+        if not (directory / "summary.json").exists() or directory.name.startswith("smoke") \
+                or directory.name.endswith(("_timing", "_resume")):
             continue
         rows[directory.name] = analyse(directory)
     common.TABLES.mkdir(parents=True, exist_ok=True)
