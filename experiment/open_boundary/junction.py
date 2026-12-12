@@ -276,6 +276,11 @@ def command_run(arguments) -> int:
               f"drho {row['density_error'][0]:+.1e} .. {row['density_error'][1]:+.1e}, outside "
               f"{row['outside_walls']}, failed {int(failed.sum())}, fallbacks {row['gradient_fallbacks']}, overflow "
               f"{row['overflow']}; {row['steps_per_second']:.1f} steps/s", flush=True)
+        if (out / "stop").exists():
+            # a file named stop in the run's directory ends the run here (it goes on from its last checkpoint when
+            # it is started again without the file)
+            state["end_reason"] = "stopped by the file stop"
+            raise duct.EndOfRun()
         if not np.isfinite(speed_square).all() or row["speed_maximum"] > 0.5 * p["sound"] or row["overflow"]:
             state["end_reason"] = "failed: " + ("overflow" if row["overflow"] else "the speed left the range")
             raise duct.EndOfRun()
