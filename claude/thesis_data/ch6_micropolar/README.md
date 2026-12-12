@@ -44,6 +44,7 @@
 | 14 | 停转：K(t)、S(t)，j = 100ℓ² 时芯部与壁面层的 X（起动与停转） | 机理 M2 | `micropolar_startup.py` |
 | 15 | 偶极子的参数敏感度：拟涡能第一峰、壁面涡量、∫X 随 j/j*，两种初值；κ/μ 和 ℓ 的点 | 敏感度 A | `micropolar_dipole.py`、`micropolar_dipole_sensitivity.py` |
 | 16 | "涡量仓库"（角色 II，c > 2ν）：粗分辨率的 Z(t)、P/Z、能量账、涡量场，对 W/Δx = 1000 的牛顿运行 | 敏感度 B | 同上 |
+| 18 | 图 16 的运行用流函数比较：ψ 的偏差、主涡 ψ_max、主涡轨迹、流线叠画（编号 17 空缺，留给没有做的 Taylor–Green） | 敏感度 B | 同上 |
 
 编号 05、07 空缺（07 并入 06；旧的 `fig_06_bearing_fields.*`、`fig_07_bearing_loads.*` 已删）。κ/μ = 3（图 09 另有 1 和 0.5），j = ℓ²（图 10、12、14 除外）。说明里要求的"图 03 加一个 X 的面板"放在了图 12：三个 j 的运行是 W/Δx = 500 的那一组，与图 12 是同一批数据，图 03 画的是 W/Δx = 1000 的另一组。
 
@@ -117,6 +118,19 @@ W/Δx = 500，Re = 625，变化都相对牛顿对照。横轴 j/j*，j* = γ/(μ
 
 数据：`data/fig_16_dipole_role2.json`（线和柱）、`data/fig_16_dipole_role2_fields.npz`（八个场，float16）。
 
+### 图 18 "涡量仓库"：用流函数比较（敏感度一轮，B，追加）
+
+图 16 的运行，换成流函数 ψ 来比。ψ 由涡量快照解 ∇²ψ = −ω 得到，四壁上 ψ = 0（u = ∂ψ/∂y，v = −∂ψ/∂x）；不同分辨率的 ψ 都平均到 W/Δx = 250 的网格上。运行 1、2、3 与图 16 相同；灰色点线是 W/Δx = 500 的牛顿运行，灰色虚线是 W/Δx = 250 的。
+
+- (a) ψ 对参照（W/Δx = 1000 的牛顿运行）的相对 L2 偏差随时间，纵轴对数。
+- (b) 主涡的 ψ_max（上半域 ψ 的最大值）相对参照的偏差。
+- (c) 主涡中心（ψ 最大值的位置）从 tU/W = 0.3 到 1 的轨迹，圆点是 t = 1。
+- (d) tU/W = 0.65 和 1 的流线，窗口 [0.45W, W] × [0, 0.55W]。黑线是参照，彩线是运行：牛顿 250、运行 1（最接近参照）、运行 3（Bender 的数）。各面板的等值线取同一组值（±0.005、±0.02、±0.05，然后每 0.05 一条），负值画虚线。
+
+读法：(d) 的第一列，牛顿 250 的流线压在参照上，粗分辨率在大尺度流动上没有可见的差别；第三列，Bender 的数的主涡更紧、流线更密、位置偏移。(a) 里撞壁之前（t < 0.37）带仓库的运行偏差略小（补上了偶极子到壁的滞后），撞壁之后都比牛顿 250 大并且继续增长。(b) 里主涡的 ψ_max 在 t = 1 高出 6 %（运行 1、2）和 26 %（运行 3），牛顿 250 是 +1.2 %。回流区的个数（ψ 的极值个数）这几个运行都与参照相同，最多 8 个。
+
+数据：`data/fig_18_dipole_role2_stream.json`（线）、`data/fig_18_dipole_role2_stream_fields.npz`（八个 ψ 场，W/Δx = 250 的网格）。
+
 ## 重画
 
 ```
@@ -134,6 +148,7 @@ python claude/thesis_data/ch6_micropolar/fig_13_wall_family.py
 python claude/thesis_data/ch6_micropolar/fig_14_spin_down.py
 python claude/thesis_data/ch6_micropolar/fig_15_dipole_sensitivity.py
 python claude/thesis_data/ch6_micropolar/fig_16_dipole_role2.py
+python claude/thesis_data/ch6_micropolar/fig_18_dipole_role2_stream.py
 ```
 
 从仓库根目录运行即可（脚本所在目录自动在导入路径上，`style.py` 再把仓库根目录加进去）。图 06、09、11、14 在刷新数据时要解参考解，各需一两分钟。

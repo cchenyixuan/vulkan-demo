@@ -233,7 +233,19 @@
      "spin_residual": 0.0
     }
    },
-   "spin_end": 0.0
+   "spin_end": 0.0,
+   "stream": {
+    "cells_largest": [
+     8,
+     8
+    ],
+    "cells_end": [
+     6,
+     4
+    ],
+    "largest_end": 0.34585528850421676,
+    "energy_check": 0.0014017766244535101
+   }
   },
   "mp_l50_j01_n500": {
    "name": "mp_l50_j01_n500",
@@ -461,6 +473,18 @@
     }
    },
    "spin_end": 0.0010462742043701619,
+   "stream": {
+    "cells_largest": [
+     8,
+     8
+    ],
+    "cells_end": [
+     6,
+     4
+    ],
+    "largest_end": 0.3318406299101669,
+    "energy_check": 0.001154330058013131
+   },
    "critical_micro_inertia": 0.0006000000000000001,
    "micro_inertia_over_critical": 0.06666666666666667,
    "relaxation_time": 0.010416666666666666,
@@ -474,7 +498,8 @@
     "enstrophy_peak_2": null,
     "wall_vorticity_change": -0.2794685528528599,
     "energy_end_change": -0.03352680469108693,
-    "kinetic_end_change": -0.035231775128427456
+    "kinetic_end_change": -0.035231775128427456,
+    "stream_largest_end_change": -0.04052174149096177
    }
   },
   "mp_l50_n500": {
@@ -703,6 +728,18 @@
     }
    },
    "spin_end": 0.01188654220987381,
+   "stream": {
+    "cells_largest": [
+     8,
+     8
+    ],
+    "cells_end": [
+     6,
+     6
+    ],
+    "largest_end": 0.33707520128453106,
+    "energy_check": 0.0011988881908699955
+   },
    "critical_micro_inertia": 0.0006000000000000001,
    "micro_inertia_over_critical": 0.6666666666666666,
    "relaxation_time": 0.10416666666666666,
@@ -716,7 +753,8 @@
     "enstrophy_peak_2": null,
     "wall_vorticity_change": -0.24940256723715293,
     "energy_end_change": -0.009998274435419008,
-    "kinetic_end_change": -0.02936815183981789
+    "kinetic_end_change": -0.02936815183981789,
+    "stream_largest_end_change": -0.025386592345193137
    }
   },
   "mp_l50_j10_n500": {
@@ -945,6 +983,18 @@
     }
    },
    "spin_end": 0.3511774951272749,
+   "stream": {
+    "cells_largest": [
+     8,
+     6
+    ],
+    "cells_end": [
+     5,
+     4
+    ],
+    "largest_end": 0.3770938448901415,
+    "energy_check": 0.0012815683672071643
+   },
    "critical_micro_inertia": 0.0006000000000000001,
    "micro_inertia_over_critical": 6.666666666666666,
    "relaxation_time": 1.0416666666666665,
@@ -958,7 +1008,8 @@
     "enstrophy_peak_2": null,
     "wall_vorticity_change": -0.19096914577056923,
     "energy_end_change": 0.6587353924399506,
-    "kinetic_end_change": 0.08646930296703914
+    "kinetic_end_change": 0.08646930296703914,
+    "stream_largest_end_change": 0.09032262169830574
    }
   },
   "mp_l50_j100_n500": {
@@ -1187,6 +1238,18 @@
     }
    },
    "spin_end": 6.85464453230529,
+   "stream": {
+    "cells_largest": [
+     6,
+     6
+    ],
+    "cells_end": [
+     4,
+     4
+    ],
+    "largest_end": 0.3985711499456703,
+    "energy_check": 0.0012756056015507111
+   },
    "critical_micro_inertia": 0.0006000000000000001,
    "micro_inertia_over_critical": 66.66666666666666,
    "relaxation_time": 10.416666666666666,
@@ -1200,7 +1263,8 @@
     "enstrophy_peak_2": null,
     "wall_vorticity_change": -0.16570504183341594,
     "energy_end_change": 11.334972554073374,
-    "kinetic_end_change": 0.16489282044023734
+    "kinetic_end_change": 0.16489282044023734,
+    "stream_largest_end_change": 0.1524217301098485
    }
   },
   "mp_l50_j1000_n500": {
@@ -1429,6 +1493,18 @@
     }
    },
    "spin_end": 76.84791226616366,
+   "stream": {
+    "cells_largest": [
+     6,
+     6
+    ],
+    "cells_end": [
+     4,
+     4
+    ],
+    "largest_end": 0.4046408773997189,
+    "energy_check": 0.0012761018967092363
+   },
    "critical_micro_inertia": 0.0006000000000000001,
    "micro_inertia_over_critical": 666.6666666666666,
    "relaxation_time": 104.16666666666666,
@@ -1442,7 +1518,8 @@
     "enstrophy_peak_2": null,
     "wall_vorticity_change": -0.1648296997458314,
     "energy_end_change": 125.40516204072608,
-    "kinetic_end_change": 0.17659572620067765
+    "kinetic_end_change": 0.17659572620067765,
+    "stream_largest_end_change": 0.16997163510132474
    }
   },
   "mp_l50_j100_zero_n500": {
@@ -1671,6 +1748,18 @@
     }
    },
    "spin_end": 0.018577433751335224,
+   "stream": {
+    "cells_largest": [
+     6,
+     6
+    ],
+    "cells_end": [
+     4,
+     4
+    ],
+    "largest_end": 0.27370933748049603,
+    "energy_check": 0.0009753173964582862
+   },
    "critical_micro_inertia": 0.0006000000000000001,
    "micro_inertia_over_critical": 66.66666666666666,
    "relaxation_time": 10.416666666666666,
@@ -1684,7 +1773,8 @@
     "enstrophy_peak_2": null,
     "wall_vorticity_change": -0.47302199956459756,
     "energy_end_change": -0.24266045813639536,
-    "kinetic_end_change": -0.27293356934890534
+    "kinetic_end_change": -0.27293356934890534,
+    "stream_largest_end_change": -0.20860155510630884
    }
   },
   "mp_l50_j1000_zero_n500": {
@@ -1913,6 +2003,18 @@
     }
    },
    "spin_end": 0.0021042782689535138,
+   "stream": {
+    "cells_largest": [
+     6,
+     6
+    ],
+    "cells_end": [
+     4,
+     4
+    ],
+    "largest_end": 0.2718416878681599,
+    "energy_check": 0.0009657116625825246
+   },
    "critical_micro_inertia": 0.0006000000000000001,
    "micro_inertia_over_critical": 666.6666666666666,
    "relaxation_time": 104.16666666666666,
@@ -1926,7 +2028,8 @@
     "enstrophy_peak_2": null,
     "wall_vorticity_change": -0.4775948368072852,
     "energy_end_change": -0.28192356552384557,
-    "kinetic_end_change": -0.2853526209526408
+    "kinetic_end_change": -0.2853526209526408,
+    "stream_largest_end_change": -0.21400164489650264
    }
   },
   "mp_l50_zero_n500": {
@@ -2155,6 +2258,18 @@
     }
    },
    "spin_end": 0.011259029114078922,
+   "stream": {
+    "cells_largest": [
+     8,
+     8
+    ],
+    "cells_end": [
+     6,
+     4
+    ],
+    "largest_end": 0.32937455318969777,
+    "energy_check": 0.0011380709014821022
+   },
    "critical_micro_inertia": 0.0006000000000000001,
    "micro_inertia_over_critical": 0.6666666666666666,
    "relaxation_time": 0.10416666666666666,
@@ -2168,7 +2283,8 @@
     "enstrophy_peak_2": null,
     "wall_vorticity_change": -0.3179623861795059,
     "energy_end_change": -0.04448546033689993,
-    "kinetic_end_change": -0.06283276519491898
+    "kinetic_end_change": -0.06283276519491898,
+    "stream_largest_end_change": -0.047652113072482516
    }
   },
   "mp_l50_k1_n500": {
@@ -2397,6 +2513,18 @@
     }
    },
    "spin_end": 0.012886954998121454,
+   "stream": {
+    "cells_largest": [
+     8,
+     8
+    ],
+    "cells_end": [
+     6,
+     4
+    ],
+    "largest_end": 0.3404699142173509,
+    "energy_check": 0.001279605524361238
+   },
    "critical_micro_inertia": 0.0004000000000000001,
    "micro_inertia_over_critical": 0.9999999999999999,
    "relaxation_time": 0.1875,
@@ -2410,7 +2538,8 @@
     "enstrophy_peak_2": null,
     "wall_vorticity_change": -0.15571836635668634,
     "energy_end_change": 0.009628309465194773,
-    "kinetic_end_change": -0.011371804278755726
+    "kinetic_end_change": -0.011371804278755726,
+    "stream_largest_end_change": -0.015571178079008097
    }
   },
   "mp_l50_k05_n500": {
@@ -2639,6 +2768,18 @@
     }
    },
    "spin_end": 0.01497653716589622,
+   "stream": {
+    "cells_largest": [
+     8,
+     8
+    ],
+    "cells_end": [
+     6,
+     4
+    ],
+    "largest_end": 0.3475466446971533,
+    "energy_check": 0.0013235488125841188
+   },
    "critical_micro_inertia": 0.0002666666666666667,
    "micro_inertia_over_critical": 1.5,
    "relaxation_time": 0.3125,
@@ -2652,7 +2793,8 @@
     "enstrophy_peak_2": null,
     "wall_vorticity_change": -0.09653557946640878,
     "energy_end_change": 0.02386033525847364,
-    "kinetic_end_change": -0.0005448856816295811
+    "kinetic_end_change": -0.0005448856816295811,
+    "stream_largest_end_change": 0.004890358046139687
    }
   },
   "mp_l25_n500": {
@@ -2881,6 +3023,18 @@
     }
    },
    "spin_end": 0.03934217126469845,
+   "stream": {
+    "cells_largest": [
+     8,
+     6
+    ],
+    "cells_end": [
+     6,
+     4
+    ],
+    "largest_end": 0.33431689342303567,
+    "energy_check": 0.0011947029062603365
+   },
    "critical_micro_inertia": 0.0024000000000000002,
    "micro_inertia_over_critical": 0.6666666666666666,
    "relaxation_time": 0.41666666666666663,
@@ -2894,7 +3048,8 @@
     "enstrophy_peak_2": null,
     "wall_vorticity_change": -0.25619996909301335,
     "energy_end_change": 0.015316302756566813,
-    "kinetic_end_change": -0.0487942704248463
+    "kinetic_end_change": -0.0487942704248463,
+    "stream_largest_end_change": -0.033361915994065905
    }
   }
  }
