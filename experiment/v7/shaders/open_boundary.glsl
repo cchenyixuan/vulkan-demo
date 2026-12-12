@@ -5,12 +5,12 @@
 //
 // An open surface is a plane (point p, unit normal n out of the fluid). On it
 // lies a lattice of SITES of one particle spacing; beyond it, every site holds
-// a column of OPEN_NODE_LAYERS NODES at the depths (m + 1 - f) dx, m = 0, 1, ..,
-// with the site's phase f in [0, 1). The nodes are pool particles of the
+// a column of OPEN_NODE_LAYERS NODES at the depths (m + 1 - f) l, m = 0, 1, ..,
+// with the site's phase f in [0, 1) and the columns' spacing l (OPEN_NORMAL_SPACING). The nodes are pool particles of the
 // material group OPEN_NODE_GROUP, whose kind is MATERIAL_INLET: predict and
 // force skip them, the fused pass does not write their density, and every
 // fluid particle reads them as neighbours (position, velocity, density,
-// pressure). The phase follows the site's normal speed, d f / d t = v_n / dx:
+// pressure). The phase follows the site's normal speed, d f / d t = v_n / l:
 //   inflow   f reaches 1: the first node has reached the plane; a fluid
 //            particle is born there and the column steps back by one node;
 //   outflow  a fluid particle that crosses the plane is deleted; the column
@@ -36,13 +36,21 @@ layout(constant_id = 192) const uint  OPEN_NODE_LAYERS   = 5u;     // h / dx + 1
 layout(constant_id = 193) const uint  OPEN_NODE_GROUP    = 0u;     // material group of the nodes (kind INLET)
 layout(constant_id = 194) const uint  OPEN_FLUID_GROUP   = 0u;     // material group of a born fluid particle
 layout(constant_id = 195) const float OPEN_PARTICLE_MASS = 0.0;    // mass of a born particle and of a node
-layout(constant_id = 196) const float OPEN_SPACING       = 0.0;    // dx
+layout(constant_id = 196) const float OPEN_SPACING       = 0.0;    // dx: the spacing of the sites on the plane
 // open_particles.comp: 0 = delete the fluid particles beyond a plane, 1 = move the nodes and set their values
 layout(constant_id = 197) const uint  OPEN_PARTICLE_PASS = 0u;
+// the spacing of a column's nodes along the normal: 1 / (the fluid's number density x dx^(d - 1)), so that a column
+// carries the fluid's number of particles per volume (dx on a lattice fill; the flush fills differ by a fraction)
+layout(constant_id = 198) const float OPEN_NORMAL_SPACING = 0.0;
+
+// open_sites.comp: 0 = the fit's sums of one neighbour voxel of a site, 1 = the site
+layout(constant_id = 199) const uint  OPEN_SITE_PASS = 1u;
+const uint OPEN_SITE_VOXELS = 27u;       // the neighbour voxels of a site's voxel (3 x 3 x 3; 2-D: 9 of them empty)
 
 const float OPEN_KIND_VELOCITY = 0.0;
 const float OPEN_KIND_PRESSURE = 1.0;
 const uint  OPEN_FLAG_LOCKED   = 1u;     // a pressure surface's column follows the deleted particles
+const uint  OPEN_FLAG_RAMP_OSCILLATION = 2u;   // a velocity surface: the ramp raises the harmonic only, not the mean
 
 struct OpenSurface {
     vec4  point_kind;        // xyz = p, w = OPEN_KIND_*
@@ -78,6 +86,13 @@ layout(std430, set = 0, binding = 23) buffer OpenSiteBuffer {
 
 layout(std430, set = 0, binding = 24) buffer OpenSiteStateBuffer {
     OpenSiteState open_site_state[];
+};
+
+layout(std430, set = 0, binding = 26) buffer OpenSiteSumBuffer {
+    // per site and neighbour voxel three vec4, written by pass 0 of open_sites.comp and added by its pass 1:
+    // (sum w, sum w s, sum w s^2, sum w p), (sum w s p, sum w v), (sum w w_micro, 0); w = W(|x - x_site|), s = the
+    // distance from the plane into the fluid
+    vec4 open_site_sums[];
 };
 
 layout(std430, set = 0, binding = 25) buffer OpenCounterBuffer {

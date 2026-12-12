@@ -17,7 +17,7 @@
 //       particle that leaves the grid; its depth goes to its site (the event a
 //       locked column follows) and the surface's counter of deletions counts it.
 //   pass 1 (after open_sites.comp)   a node (material group OPEN_NODE_GROUP)
-//       moves to its depth for the site's new phase, (m + 1 - f) dx, with m
+//       moves to its depth for the site's new phase, (m + 1 - f) l, with m
 //       from its depth and the phase before; it takes the site's velocity and
 //       the pressure P_0 - g depth, with the density of that pressure, in the
 //       primary and the scratch density buffer (the fused pass writes neither
@@ -66,11 +66,12 @@ void main() {
         uint site;
         float depth;
         bool on_lattice = open_site_index(surface, self_position, site, depth);
-        if (!on_lattice || depth <= 0.0 || depth > (float(OPEN_NODE_LAYERS) + 0.5) * OPEN_SPACING) continue;
+        if (!on_lattice || depth <= 0.0 || depth > (float(OPEN_NODE_LAYERS) + 0.5) * OPEN_NORMAL_SPACING) continue;
         if (open_sites[site].flow.w == 0.0) continue;
         OpenSiteState state = open_site_state[site];
-        float layer = clamp(round(depth / OPEN_SPACING - 1.0 + state.phase.y), 0.0, float(OPEN_NODE_LAYERS) - 1.0);
-        float new_depth = (layer + 1.0 - state.phase.x) * OPEN_SPACING;
+        float layer = clamp(round(depth / OPEN_NORMAL_SPACING - 1.0 + state.phase.y), 0.0,
+                            float(OPEN_NODE_LAYERS) - 1.0);
+        float new_depth = (layer + 1.0 - state.phase.x) * OPEN_NORMAL_SPACING;
         vec3 outward = open_surfaces[surface].normal_pressure.xyz;
         vec3 new_position = open_site_position(surface, site) + new_depth * outward;
         if (DIMENSION == 2u) new_position.z = self_position.z;

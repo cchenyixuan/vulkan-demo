@@ -1,0 +1,12 @@
+# round pipe, Re = 100.0
+pipe_fluid:
+  kind: fluid
+  rest_density: 1000.0
+  viscosity: 0.016
+  viscosity_transfer: -0.004
+  viscosity_rotation: 3.750000000000001e-05
+
+pipe_wall:
+  kind: boundary
+  rest_density: 1000.0
+  viscosity: 0.016

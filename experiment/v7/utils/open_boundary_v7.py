@@ -8,7 +8,7 @@ loader fills that region as usual; with_open_boundary then
 
   - removes the fluid beyond every open plane (inside the surface's site lattice),
   - lays the sites of every surface on its plane (a square lattice of one spacing in the plane's tangent coordinates,
-    kept where the distance to the walls is at least half a spacing), with the given normal speed of every site of a
+    kept where the distance to the walls is at least SITE_WALL_CLEARANCE spacings), with the given normal speed of every site of a
     velocity surface (scaled so that the lattice's flow rate is the given one),
   - appends the nodes' material group (the fluid's parameters, kind INLET) and
   - returns the case with `open_boundary` set (CaseV7.open_boundary), which the simulator turns into four buffers
@@ -23,7 +23,7 @@ Surfaces (dicts; the tools pass them, there is no case.yaml key yet):
      "profile": {"shape": "uniform" | "parabolic", "mean_speed": U,                         # into the fluid
                  "half_width": a (plane channel) | "radius": R (pipe), "centre": [..] (default: point),
                  "oscillation": {"mean_speed": U1, "period_steps": N, "womersley": alpha}},  # optional harmonic
-     "ramp_time": T, "micro_rotation": "half_vorticity" | "zero"}
+     "ramp_time": T, "ramp_part": "all" | "oscillation", "micro_rotation": "half_vorticity" | "zero"}
     {"name": "outlet", "kind": "pressure", "point": [..], "normal": [..], "pressure": p,
      "locked": True, "relaxation_rate": K, "extent": r}
 
@@ -39,8 +39,10 @@ from typing import Optional
 import numpy as np
 
 KIND_VELOCITY, KIND_PRESSURE = 0, 1
-FLAG_LOCKED = 1
-SURFACE_BYTES, SITE_BYTES, STATE_BYTES, COUNTER_BYTES = 96, 32, 64, 16
+SITE_WALL_CLEARANCE = 0.0           # a lattice point is a site when its wall distance is at least this x spacing
+FLAG_LOCKED, FLAG_RAMP_OSCILLATION = 1, 2
+SURFACE_BYTES, SITE_BYTES, STATE_BYTES, COUNTER_BYTES, SUM_BYTES = 96, 32, 64, 16, 48
+SITE_VOXELS = 27                    # open_boundary.glsl OPEN_SITE_VOXELS
 COUNTER_NAMES = ("born", "deleted", "nodes", "failed")
 
 
@@ -62,6 +64,7 @@ class OpenSurface:
     period_steps: int = 0
     relaxation_rate: float = 0.0
     locked: bool = True
+    ramp_oscillation: bool = False  # the ramp raises the harmonic only (a run that starts from the mean flow)
     flow_rate: float = 0.0          # the given mean flow rate into the fluid (velocity surfaces; per unit depth in 2-D)
     area: float = 0.0               # the lattice's area (valid sites x spacing^(d - 1))
 
@@ -70,6 +73,8 @@ class OpenSurface:
 class OpenBoundary:
     surfaces: list
     spacing: float
+    normal_spacing: float           # the spacing of a column's nodes: 1 / (number density x spacing^(d - 1))
+    number_density: float           # fluid particles per volume (area in 2-D) of the fill
     layers: int
     node_group: int
     fluid_group: int
@@ -87,7 +92,7 @@ class OpenBoundary:
     def spec_entries(self) -> list:
         return [(190, "I", len(self.surfaces)), (191, "I", self.site_count), (192, "I", self.layers),
                 (193, "I", self.node_group), (194, "I", self.fluid_group), (195, "f", self.particle_mass),
-                (196, "f", self.spacing)]
+                (196, "f", self.spacing), (198, "f", self.normal_spacing)]
 
     def surface_table(self) -> bytes:
         rows = np.zeros((len(self.surfaces), 24), dtype=np.float32)
@@ -98,7 +103,8 @@ class OpenBoundary:
             rows[index, 8:11], rows[index, 11] = surface.first_tangent, surface.first_origin
             rows[index, 12:15], rows[index, 15] = surface.second_tangent, surface.second_origin
             words[index, 16:20] = (surface.first_count, surface.second_count, surface.first_site,
-                                   FLAG_LOCKED if surface.locked else 0)
+                                   (FLAG_LOCKED if surface.locked else 0)
+                                   | (FLAG_RAMP_OSCILLATION if surface.ramp_oscillation else 0))
             rows[index, 20:24] = (surface.ramp_steps, float(surface.period_steps), float(self.step_offset),
                                   surface.relaxation_rate)
         return rows.tobytes()
@@ -122,7 +128,8 @@ class OpenBoundary:
 
     def buffer_sizes(self) -> dict:
         return {"open_surfaces": SURFACE_BYTES * len(self.surfaces), "open_sites": SITE_BYTES * self.site_count,
-                "open_site_state": STATE_BYTES * self.site_count, "open_counters": COUNTER_BYTES * len(self.surfaces)}
+                "open_site_state": STATE_BYTES * self.site_count, "open_counters": COUNTER_BYTES * len(self.surfaces),
+                "open_site_sums": SUM_BYTES * SITE_VOXELS * self.site_count}
 
     def payloads(self) -> dict:
         return {"open_surfaces": self.surface_table(), "open_sites": self.site_table(),
@@ -180,7 +187,7 @@ def with_open_boundary(case, specifications: list, step_offset: int = 0, site_st
         raise ValueError("open surfaces: the pool must hold one fluid material")
     spacing = 2.0 * float(fluid.radius)
     support = float(case.physics.smoothing_length)
-    layers = int(round(support / spacing)) + 1
+    densities = []
     timestep = float(case.physics.timestep)
     positions = np.asarray(case.initial.positions, dtype=np.float64)
     keep = np.ones(positions.shape[0], dtype=bool)
@@ -215,7 +222,7 @@ def with_open_boundary(case, specifications: list, step_offset: int = 0, site_st
         grid_first, grid_second = np.meshgrid(first_axis, second_axis, indexing="ij")
         candidates = point + grid_first.reshape(-1, 1) * first_tangent + grid_second.reshape(-1, 1) * second_tangent
         distance = fluid_wall_distance(case.numerics.wall_crossing, candidates, dimension)
-        valid = distance >= 0.5 * spacing * (1.0 - 1e-6)
+        valid = distance >= float(entry.get("site_wall_clearance", SITE_WALL_CLEARANCE)) * spacing * (1.0 - 1e-6)
         if "extent" in entry:
             valid &= np.hypot(grid_first.reshape(-1), grid_second.reshape(-1)) < float(entry["extent"])
         if not valid.any():
@@ -230,6 +237,25 @@ def with_open_boundary(case, specifications: list, step_offset: int = 0, site_st
         site_valid = valid_grid.reshape(-1)
         cell = spacing ** (dimension - 1)
         area = float(site_valid.sum() * cell)
+        # the fluid's number density beside the plane: the cross-section's area (the points of a fine lattice inside
+        # the walls) and the particles within eight supports of the plane, counted with a Hann window
+        fine = spacing / 8.0
+        fine_first = np.arange(grid_first.min() - spacing, grid_first.max() + spacing, fine) + 0.5 * fine
+        fine_second = (np.arange(grid_second.min() - spacing, grid_second.max() + spacing, fine) + 0.5 * fine
+                       if dimension == 3 else np.zeros(1))
+        mesh_first, mesh_second = np.meshgrid(fine_first, fine_second, indexing="ij")
+        samples = point + mesh_first.reshape(-1, 1) * first_tangent + mesh_second.reshape(-1, 1) * second_tangent
+        section = float((fluid_wall_distance(case.numerics.wall_crossing, samples, dimension) > 0.0).sum()
+                        * fine ** (dimension - 1))
+        window = 8.0 * support
+        inside_window = (depth < 0.0) & (depth > -window) & (first > grid_first.min() - spacing) \
+            & (first < grid_first.max() + spacing)
+        if dimension == 3:
+            inside_window &= (second > grid_second.min() - spacing) & (second < grid_second.max() + spacing)
+        if "extent" in entry:
+            inside_window &= np.hypot(first, second) < float(entry["extent"])
+        weights = 0.5 * (1.0 - np.cos(2.0 * np.pi * depth[inside_window] / window))
+        densities.append(float(weights.sum() / (0.5 * window * section)))
         flow = np.zeros((site_first.size, 4), dtype=np.float64)
         spin = np.zeros((site_first.size, 4), dtype=np.float64)
         flow[:, 3] = site_valid
@@ -241,6 +267,7 @@ def with_open_boundary(case, specifications: list, step_offset: int = 0, site_st
             pressure=float(entry.get("pressure", 0.0)),
             ramp_steps=float(entry.get("ramp_time", 0.0)) / timestep,
             relaxation_rate=float(entry.get("relaxation_rate", 0.0)), locked=bool(entry.get("locked", True)),
+            ramp_oscillation=entry.get("ramp_part", "all") == "oscillation",
             area=area)
         if kind == KIND_VELOCITY:
             profile = entry["profile"]
@@ -293,13 +320,20 @@ def with_open_boundary(case, specifications: list, step_offset: int = 0, site_st
         angular_velocities=None if case.initial.angular_velocities is None
         else np.ascontiguousarray(case.initial.angular_velocities[keep]))
     materials = list(case.materials) + [dataclasses.replace(fluid, kind=KIND_INLET)]
+    number_density = float(np.mean(densities))
+    normal_spacing = 1.0 / (number_density * spacing ** (dimension - 1))
+    layers = int(math.ceil(support / normal_spacing - 1e-6)) + 1
     open_boundary = OpenBoundary(
-        surfaces=surfaces, spacing=spacing, layers=layers, node_group=len(materials) - 1, fluid_group=fluid_group,
+        surfaces=surfaces, spacing=spacing, normal_spacing=normal_spacing, number_density=number_density,
+        layers=layers, node_group=len(materials) - 1, fluid_group=fluid_group,
         particle_mass=float(np.float32(fluid.rest_density * fluid.volume * fluid.mass_factor)),
         site_flow=np.concatenate(flows).astype(np.float32), site_spin=np.concatenate(spins).astype(np.float32),
         site_positions=np.concatenate(site_positions), step_offset=int(step_offset), site_state=site_state)
     print(f"[open_boundary_v7] {len(surfaces)} open surface(s), {open_boundary.site_count} lattice points, "
-          f"{layers} node layers; fluid particles {positions.shape[0]} -> {int(keep.sum())}", flush=True)
+          f"{layers} node layers; fluid particles {positions.shape[0]} -> {int(keep.sum())}; number density x "
+          f"spacing^d = {number_density * spacing ** dimension:.5f} (by surface: "
+          + ", ".join(f"{value * spacing ** dimension:.5f}" for value in densities)
+          + f"), column spacing {normal_spacing / spacing:.5f} dx", flush=True)
     for surface in surfaces:
         count = int(open_boundary.site_flow[surface.first_site:surface.first_site
                                             + surface.first_count * surface.second_count, 3].sum())

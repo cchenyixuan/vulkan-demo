@@ -100,7 +100,7 @@ micropolar.glsl gains spec constant 188 MICROPOLAR_DIAGNOSTICS and the buffer mi
 21); force_lean.comp's MICROPOLAR code writes every particle's curl v and lap w there when the constant is set
 (physics.micropolar.diagnostics, off by default). The 14 MICROPOLAR builds change; no other module does. On against
 off is bit-identical on frozen states (micropolar_units.py mechanism-check).
-open surfaces (branch v12-open-boundary, claude/open_boundary_design.md): four new modules, open_sites and open_particles and their MICROPOLAR builds (shaders/open_boundary.glsl; set 0 bindings 22-25, spec constants 190-197). No existing module was rebuilt: a case without open surfaces loads the same modules as before.
+open surfaces (branch v12-open-boundary, claude/open_boundary_design.md): four new modules, open_sites and open_particles and their MICROPOLAR builds (shaders/open_boundary.glsl; set 0 bindings 22-26, spec constants 190-199; each module gives two pipelines, spec constants 197 and 199). No existing module was rebuilt: a case without open surfaces loads the same modules as before.
 check: every SPIR-V file below byte-identical to a fresh build with the compiler above (183 of 183; experiment/wall_crossing/spirv_manifest.py check), every source file's sha256 as listed in the source table
 against the base checkout: 179 files byte-identical (62 of them every simple / adami module: all identical), 0 changed (every one a crossing build), 4 new, 0 gone
 scope: the tracked compute SPIR-V (spv/render/*.spv from shaders/render are not tracked) and every *.comp / *.glsl source of experiment/v7/shaders; regenerate with any shader change.
@@ -275,10 +275,10 @@ a56b82f64bb5f929aa5b8c8275caae3c8dbd37547c6b523e5138b9e5cb8a739b   123052  force
 62f42d33a26a70871521e30aa448dd3f620342e912120cc2e3d3bc4a6e3bdafa     6704  initialize_voxelization.comp.spv  (initialize_voxelization.comp)
 88b442d4059c5d3745df14a4db94bbba9eb06621bdb931e4cb8f6235088cd24b     7600  install_migrations.comp.spv  (install_migrations.comp)
 6b89401f58926fc9acdfcfb889155931acc066a30dd3339c91edc5717f6bfeb6     7816  install_migrations_micropolar.comp.spv  (install_migrations.comp)
-da6515a5ca759257fb6e9378b5932851328ed7bdaa217a68d36f2941adb43608    14376  open_particles.comp.spv  (open_particles.comp)
-59f2bd587839dccc931cef153e69ff39cf27d9e0c85f6103d4a9979aff716d3c    14676  open_particles_micropolar.comp.spv  (open_particles.comp)
-53e544f8cc51d302287e2855b5d3f4f668d5da71cba156d990b586b61ac2bb8f    27748  open_sites.comp.spv  (open_sites.comp)
-bd47640e790acd8bc3e6d589545b800facb2fe4555334ec1b38c91df6a479577    28820  open_sites_micropolar.comp.spv  (open_sites.comp)
+a161bf7763c0403f354eea2fa0737fb44b94485a35c70f02d7c630e250f2d109    14408  open_particles.comp.spv  (open_particles.comp)
+7a2d04f407e9b8f01ca85fcaa2065a95509f2d290ae26adb807143105a16ab76    14708  open_particles_micropolar.comp.spv  (open_particles.comp)
+c6aeb8ef7cc54b4db0c48eb04073bc59c3bb96e2a2b9e3dd9a8039871b9ec5c5    28564  open_sites.comp.spv  (open_sites.comp)
+50cbb771d72500ccd58701b189afb30c3aaf9503ce55f3418c374e98865957b2    29856  open_sites_micropolar.comp.spv  (open_sites.comp)
 099b129f66ea93c40d2a3751a1aa809d74c4f5b6c0f0759a9f7fb9f5c725442b     6392  predict.comp.spv  (predict.comp)
 bc1f579b8cb3f8723fdf3e6e4a3739bccc291a7c52e48210737cebd04349deb9     6976  predict_micropolar.comp.spv  (predict.comp)
 3ddab156140ad00b5cf64afa1bae58c0def054953649bf5043aa67f7559cbc93     6944  predict_position_compensation.comp.spv  (predict.comp)
@@ -319,9 +319,9 @@ source 0fd1c5bc6ee693ed23c4d9a7b4d097d1c491b57a66524147328eeaf08b8657dc    19350
 source f262d1484d336835d12266ce5df421b05c2bbcb7287bffbd428287129b17c46e     6074 initialize_voxelization.comp
 source 27484ba34614501e87a6acd393e806a9eec18b44ae32625adbfd189c23111a7b    12857 install_migrations.comp
 source 665208a0c0710f4a89fda7e81bff8246deab304a69734d693759d61af399e545    11615 micropolar.glsl
-source af970ace04ca15ee141244bb989bb429865a283efff6fba2d8377853e7472cf8     7880 open_boundary.glsl
-source 18001bc34f796dfb65ed455e31bb9e3d3c45396c1fca6d477fb860d584fce3db     5393 open_particles.comp
-source b49054a7b55ab0b7d823c44c8fbef25ba2dbc47c1a69a97cfadf2fb73278e2fb    13273 open_sites.comp
+source 7e2fb1b3fc371e31df4316be15d99327bfd6e9924cd56c22284119394055ef28     9012 open_boundary.glsl
+source 5a086312010610f58c9380e72f2ae905a7281db5af77c40411511e9597e0a0d1     5441 open_particles.comp
+source a26bc8d7a7c17080ede944c162bcd1353c18d8459255b91e998dd988278cb4c2    15425 open_sites.comp
 source 607a17f2857d4636a24aaf33376ed5058ff714bc29702bbd47399410a4f0a950    10917 predict.comp
 source 55c50ea440e3ff5ae8958cfe42d3ce940f8a7adddaac06b299bfe36e9157befd     8778 shift_correction.glsl
 source a50fbf1296d980f1453d086392cecaa88354760d3544269d21512b382918fd3f     7126 update_voxel.comp

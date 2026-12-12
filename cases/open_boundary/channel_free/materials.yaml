@@ -1,0 +1,10 @@
+# plane channel, Re = 100.0
+channel_fluid:
+  kind: fluid
+  rest_density: 1000.0
+  viscosity: 0.01
+
+channel_wall:
+  kind: boundary
+  rest_density: 1000.0
+  viscosity: 0.01

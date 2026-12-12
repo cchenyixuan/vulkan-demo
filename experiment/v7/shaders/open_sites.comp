@@ -8,9 +8,13 @@
 #include "open_boundary.glsl"
 
 // ============================================================================
-// open_sites.comp - the sites of the open surfaces (open_boundary.glsl), one
-// thread per site, after predict and the deletion pass of open_particles.comp,
-// before its node pass and update_voxel.
+// open_sites.comp - the sites of the open surfaces (open_boundary.glsl), after
+// predict and the deletion pass of open_particles.comp, before its node pass
+// and update_voxel. Two passes of the same module (spec const 199):
+//
+//   pass 0  one thread per site and neighbour voxel (27 of them): the sums of
+//           the one-sided fit over the fluid particles of that voxel
+//   pass 1  one thread per site: everything below
 //
 // Per site:
 //   1. the column's nodes are created once (the first step of a run or of a
@@ -20,7 +24,7 @@
 //      moments along the inward normal s;
 //   3. the node values: velocity (given, or the fluid's mean), the pressure at
 //      the plane and its slope (the fluid's line, or the line through p_b);
-//   4. the phase: f += v_n dt / dx; a fluid particle is born when f reaches 1;
+//   4. the phase: f += v_n dt / l; a fluid particle is born when f reaches 1;
 //      on a locked pressure surface an outflowing column follows the particle
 //      the deletion pass removed this step;
 //   5. the state the node pass reads.
@@ -91,7 +95,7 @@ uint create_particle(vec3 position, vec3 velocity, float pressure, vec3 spin, ui
 }
 
 void main() {
-    uint site = gl_GlobalInvocationID.x;
+    uint site = (OPEN_SITE_PASS == 0u) ? gl_GlobalInvocationID.x / OPEN_SITE_VOXELS : gl_GlobalInvocationID.x;
     if (site >= OPEN_SITE_COUNT) return;
     OpenSite open_site = open_sites[site];
     if (open_site.flow.w == 0.0) return;
@@ -110,13 +114,55 @@ void main() {
     uint site_voxel = open_voxel_of(site_position, site_inside_grid);
     if (!site_inside_grid) return;                                    // a site of another slab
 
+    if (OPEN_SITE_PASS == 0u) {
+        // ---- pass 0: the fit's sums over the fluid particles of ONE neighbour voxel of the site (a thread per
+        // site and voxel: a site's whole neighbourhood in one thread is a serial walk as long as a force
+        // particle's, and a dispatch of that few threads costs as much as the walk)
+        uint part = gl_GlobalInvocationID.x % OPEN_SITE_VOXELS;
+        ivec3 neighbor_coord = own_coord_of(site_voxel)
+            + ivec3(int(part % 3u) - 1, int((part / 3u) % 3u) - 1, int(part / 9u) - 1);
+        vec4 moments = vec4(0.0);
+        vec4 pressure_velocity = vec4(0.0);
+        vec4 spin_sums = vec4(0.0);
+        if (in_own_grid(neighbor_coord)) {
+            uint neighbor_voxel_id = own_voxel_id_of(neighbor_coord);
+            uint neighbor_count = min(inside_particle_count[neighbor_voxel_id], MAX_PARTICLES_PER_VOXEL);
+            for (uint slot_index = 0u; slot_index < neighbor_count; slot_index++) {
+                uint neighbor_particle_id =
+                    inside_particle_index[neighbor_voxel_id * MAX_PARTICLES_PER_VOXEL + slot_index];
+                if (neighbor_particle_id == INSIDE_SLOT_EMPTY) break;
+                if (material_parameters[material[neighbor_particle_id]].kind != MATERIAL_FLUID) continue;
+                vec4 neighbor_position_voxel_id = position_voxel_id[neighbor_particle_id];
+                if (uint(round(neighbor_position_voxel_id.w)) == VOXEL_ID_DEAD) continue;
+                vec3 offset = neighbor_position_voxel_id.xyz - site_position;
+                if (DIMENSION == 2u) offset.z = 0.0;
+                float distance = length(offset);
+                if (distance >= SMOOTHING_LENGTH) continue;
+                float weight = evaluate_kernel(distance);
+                float normal_distance = dot(offset, inward);
+                float neighbor_pressure = density_pressure[neighbor_particle_id].y;
+                moments += weight * vec4(1.0, normal_distance, normal_distance * normal_distance, neighbor_pressure);
+                pressure_velocity += weight * vec4(normal_distance * neighbor_pressure,
+                                                   velocity_mass[neighbor_particle_id].xyz);
+#ifdef MICROPOLAR
+                spin_sums.xyz += weight * angular_velocity[neighbor_particle_id].xyz;
+#endif
+            }
+        }
+        uint base = 3u * (site * OPEN_SITE_VOXELS + part);
+        open_site_sums[base]      = moments;
+        open_site_sums[base + 1u] = pressure_velocity;
+        open_site_sums[base + 2u] = spin_sums;
+        return;
+    }
+
     OpenSiteState state = open_site_state[site];
     float phase_before = state.phase.x;
 
     // ---- 1. the column's nodes, once, at the depths of the phase before this step, with the last values -------
     if (state.phase.z == 0.0) {
         for (uint layer = 0u; layer < OPEN_NODE_LAYERS; layer++) {
-            float depth = (float(layer) + 1.0 - phase_before) * OPEN_SPACING;
+            float depth = (float(layer) + 1.0 - phase_before) * OPEN_NORMAL_SPACING;
             uint counter = create_particle(site_position + depth * outward, state.velocity.xyz,
                                            state.pressure.x - state.pressure.y * depth, state.spin.xyz,
                                            OPEN_NODE_GROUP, 2u);
@@ -125,7 +171,7 @@ void main() {
         state.phase.z = 1.0;
     }
 
-    // ---- 2. the one-sided fit of the fluid at the site -------------------------------------------------------
+    // ---- 2. the one-sided fit of the fluid at the site: the sums of pass 0, added over the neighbour voxels ---
     float weight_sum = 0.0;
     float first_moment = 0.0;
     float second_moment = 0.0;
@@ -133,41 +179,17 @@ void main() {
     float pressure_moment = 0.0;
     vec3  velocity_sum = vec3(0.0);
     vec3  spin_sum = vec3(0.0);
-    ivec3 site_coord = own_coord_of(site_voxel);
-    int neighbor_z_range = int(NEIGHBOR_Z_RANGE);
-    for (int delta_x = -1; delta_x <= 1; delta_x++) {
-        for (int delta_z = -neighbor_z_range; delta_z <= neighbor_z_range; delta_z++) {
-            for (int delta_y = -1; delta_y <= 1; delta_y++) {
-                ivec3 neighbor_coord = site_coord + ivec3(delta_x, delta_y, delta_z);
-                if (!in_own_grid(neighbor_coord)) continue;
-                uint neighbor_voxel_id = own_voxel_id_of(neighbor_coord);
-                uint neighbor_count = min(inside_particle_count[neighbor_voxel_id], MAX_PARTICLES_PER_VOXEL);
-                for (uint slot_index = 0u; slot_index < neighbor_count; slot_index++) {
-                    uint neighbor_particle_id =
-                        inside_particle_index[neighbor_voxel_id * MAX_PARTICLES_PER_VOXEL + slot_index];
-                    if (neighbor_particle_id == INSIDE_SLOT_EMPTY) break;
-                    if (material_parameters[material[neighbor_particle_id]].kind != MATERIAL_FLUID) continue;
-                    vec4 neighbor_position_voxel_id = position_voxel_id[neighbor_particle_id];
-                    if (uint(round(neighbor_position_voxel_id.w)) == VOXEL_ID_DEAD) continue;
-                    vec3 offset = neighbor_position_voxel_id.xyz - site_position;
-                    if (DIMENSION == 2u) offset.z = 0.0;
-                    float distance = length(offset);
-                    if (distance >= SMOOTHING_LENGTH) continue;
-                    float weight = evaluate_kernel(distance);
-                    float normal_distance = dot(offset, inward);
-                    float neighbor_pressure = density_pressure[neighbor_particle_id].y;
-                    weight_sum      += weight;
-                    first_moment    += weight * normal_distance;
-                    second_moment   += weight * normal_distance * normal_distance;
-                    pressure_sum    += weight * neighbor_pressure;
-                    pressure_moment += weight * normal_distance * neighbor_pressure;
-                    velocity_sum    += weight * velocity_mass[neighbor_particle_id].xyz;
-#ifdef MICROPOLAR
-                    spin_sum        += weight * angular_velocity[neighbor_particle_id].xyz;
-#endif
-                }
-            }
-        }
+    for (uint part = 0u; part < OPEN_SITE_VOXELS; part++) {
+        uint base = 3u * (site * OPEN_SITE_VOXELS + part);
+        vec4 moments = open_site_sums[base];
+        vec4 pressure_velocity = open_site_sums[base + 1u];
+        weight_sum      += moments.x;
+        first_moment    += moments.y;
+        second_moment   += moments.z;
+        pressure_sum    += moments.w;
+        pressure_moment += pressure_velocity.x;
+        velocity_sum    += pressure_velocity.yzw;
+        spin_sum        += open_site_sums[base + 2u].xyz;
     }
     bool supported = weight_sum > 0.0;
 
@@ -183,13 +205,14 @@ void main() {
     float pressure_slope = 0.0;
     float boundary_pressure = open_surface.normal_pressure.w;
     if (!pressure_surface) {
-        float normal_speed = open_site.flow.x;
+        bool ramp_oscillation = (open_surface.grid.w & OPEN_FLAG_RAMP_OSCILLATION) != 0u;
+        float normal_speed = (ramp_oscillation ? 1.0 : ramp) * open_site.flow.x;
         if (open_surface.time.y > 0.0) {
             uint period = uint(open_surface.time.y);
             float angle = 6.28318530717959 * float(step_number % period) / float(period);
-            normal_speed += open_site.flow.y * cos(angle) + open_site.flow.z * sin(angle);
+            normal_speed += ramp * (open_site.flow.y * cos(angle) + open_site.flow.z * sin(angle));
         }
-        node_velocity = ramp * normal_speed * inward;
+        node_velocity = normal_speed * inward;
         node_spin = ramp * open_site.spin.xyz;
         // the fluid's pressure as a line along the normal, p = P_0 + g s (weighted least squares)
         float determinant = weight_sum * second_moment - first_moment * first_moment;
@@ -213,6 +236,14 @@ void main() {
                 - open_surface.time.w * TIMESTEP * (state.pressure.z - open_surface.normal_pressure.w);
         }
         state.pressure.w = normal_speed_out;
+        if (normal_speed_out < 0.0) {
+            // inflow through a pressure surface: the fluid enters along the normal, and the given pressure is the
+            // total pressure of the fluid outside (at rest), p = p_b - rho v_n^2 / 2 at the plane. Without this an
+            // inflow through a plane of given pressure feeds itself.
+            node_velocity = normal_speed_out * outward;
+            boundary_pressure -= 0.5 * material_parameters[OPEN_FLUID_GROUP].rest_density
+                               * normal_speed_out * normal_speed_out;
+        }
         plane_pressure = boundary_pressure;
         // the line through p_b at the plane: g = sum w s (p - p_b) / sum w s^2
         if (supported && second_moment > 1e-6 * weight_sum * OPEN_SPACING * OPEN_SPACING) {
@@ -222,20 +253,23 @@ void main() {
 
     // ---- 4. the phase ----------------------------------------------------------------------------------------
     float phase = phase_before;
-    float advance = dot(node_velocity, inward) * TIMESTEP / OPEN_SPACING;
+    float advance = dot(node_velocity, inward) * TIMESTEP / OPEN_NORMAL_SPACING;
     bool locked = pressure_surface && (open_surface.grid.w & OPEN_FLAG_LOCKED) != 0u;
     if (locked && advance <= 0.0) {
         if (state.phase.w > 0.0) {
-            phase = clamp(1.0 - (state.phase.w - 1.0) / OPEN_SPACING, 0.0, 0.999999);   // the first node there
+            phase = clamp(1.0 - (state.phase.w - 1.0) / OPEN_NORMAL_SPACING, 0.0, 0.999999);   // the first node there
         } else {
             phase = max(phase + advance, 0.0);
         }
     } else {
         phase += advance;
+        // a velocity surface with the given flow into the fluid: a fluid particle that left through the plane this
+        // step goes back into its column (one more node), so the net flow through the surface stays the given one
+        if (!pressure_surface && state.phase.w > 0.0 && advance > 0.0) phase += 1.0;
         if (phase >= 1.0) {
-            phase -= 1.0;
-            uint counter = create_particle(site_position + (phase * OPEN_SPACING) * inward, node_velocity,
-                                           plane_pressure + pressure_slope * phase * OPEN_SPACING, node_spin,
+            phase = min(phase - 1.0, 0.999999);
+            uint counter = create_particle(site_position + (phase * OPEN_NORMAL_SPACING) * inward, node_velocity,
+                                           plane_pressure + pressure_slope * phase * OPEN_NORMAL_SPACING, node_spin,
                                            OPEN_FLUID_GROUP, 0u);
             if (counter != OPEN_COUNTER_NONE) atomicAdd(open_counters[4u * surface + counter], 1u);
         }

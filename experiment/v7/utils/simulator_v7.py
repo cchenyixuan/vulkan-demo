@@ -2007,10 +2007,10 @@ class SphSimulatorV7:
         ] if self._micropolar else []
 
         # Open surfaces (only on a case with them; shaders/open_boundary.glsl): the surface table, the site table,
-        # the site state (written by open_sites.comp) and the counters, set 0 bindings 22-25.
+        # the site state (written by open_sites.comp), the counters and the sites' fit sums, set 0 bindings 22-26.
         open_boundary_specs = [
             _BufferSpec(name, 0, binding, max(size, 16), BSU | TRANSFER)
-            for binding, (name, size) in zip((22, 23, 24, 25), self._open_boundary.buffer_sizes().items())
+            for binding, (name, size) in zip((22, 23, 24, 25, 26), self._open_boundary.buffer_sizes().items())
         ] if self._open_boundary is not None else []
 
         return [
@@ -3005,19 +3005,31 @@ class SphSimulatorV7:
 
     def _record_open_boundary_dispatches(self, cmd, per_particle_groups: int) -> None:
         """After predict (and its barrier), before update_voxel: the fluid particles beyond an open plane are
-        deleted, the sites are updated (fit, phase, births), the nodes move and take their values; a barrier after
-        each."""
+        deleted, the sites are updated (the fit's sums per site and neighbour voxel, then fit, phase, births), the
+        nodes move and take their values; a barrier after each of the four dispatches."""
         open_boundary = self._open_boundary
+        # DIAGNOSTIC (timing only, experiment/open_boundary/pipe.py timing): V7_OPEN_BOUNDARY_SKIP_DISPATCH = 1 (all
+        # three) or a comma list of delete, sites, nodes: the case with its buffers and pipelines but without those
+        # dispatches, so the same state steps with and without them
+        skipped = os.environ.get("V7_OPEN_BOUNDARY_SKIP_DISPATCH", "0")
+        skipped = {"delete", "sites", "nodes"} if skipped == "1" else set(skipped.split(","))
         workgroup = self.case.capacities.workgroup_size
-        self._bind_pipeline_and_sets(cmd, "open_particles_delete")
-        vkCmdDispatch(cmd, per_particle_groups, 1, 1)
-        self._record_compute_barrier(cmd)
-        self._bind_pipeline_and_sets(cmd, "open_sites")
-        vkCmdDispatch(cmd, (open_boundary.site_count + workgroup - 1) // workgroup, 1, 1)
-        self._record_compute_barrier(cmd)
-        self._bind_pipeline_and_sets(cmd, "open_particles_nodes")
-        vkCmdDispatch(cmd, per_particle_groups, 1, 1)
-        self._record_compute_barrier(cmd)
+        if "delete" not in skipped:
+            self._bind_pipeline_and_sets(cmd, "open_particles_delete")
+            vkCmdDispatch(cmd, per_particle_groups, 1, 1)
+            self._record_compute_barrier(cmd)
+        if "sites" not in skipped:
+            from experiment.v7.utils.open_boundary_v7 import SITE_VOXELS
+            self._bind_pipeline_and_sets(cmd, "open_sites_sums")
+            vkCmdDispatch(cmd, (open_boundary.site_count * SITE_VOXELS + workgroup - 1) // workgroup, 1, 1)
+            self._record_compute_barrier(cmd)
+            self._bind_pipeline_and_sets(cmd, "open_sites")
+            vkCmdDispatch(cmd, (open_boundary.site_count + workgroup - 1) // workgroup, 1, 1)
+            self._record_compute_barrier(cmd)
+        if "nodes" not in skipped:
+            self._bind_pipeline_and_sets(cmd, "open_particles_nodes")
+            vkCmdDispatch(cmd, per_particle_groups, 1, 1)
+            self._record_compute_barrier(cmd)
 
     def _defrag_set0_bindings(self) -> tuple:
         """Set 0 bindings defrag permutes (scratch twin, set 4 binding, fill and copy-back): the nine of
@@ -3780,8 +3792,10 @@ class SphSimulatorV7:
         if self._open_boundary is not None:
             # open surfaces: the sites' kernel and the two passes of the particles' kernel (spec const 197)
             open_entries = self._global_entries() + self._open_boundary.spec_entries()
+            pipelines["open_sites_sums"] = self._create_pipeline(shader=self.shader_modules["open_sites"],
+                                                                 entries=open_entries + [(199, 'I', 0)])
             pipelines["open_sites"] = self._create_pipeline(shader=self.shader_modules["open_sites"],
-                                                            entries=open_entries)
+                                                            entries=open_entries + [(199, 'I', 1)])
             pipelines["open_particles_delete"] = self._create_pipeline(
                 shader=self.shader_modules["open_particles"], entries=open_entries + [(197, 'I', 0)])
             pipelines["open_particles_nodes"] = self._create_pipeline(
