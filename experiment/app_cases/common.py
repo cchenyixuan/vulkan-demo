@@ -425,7 +425,7 @@ class BlockMonitor:
         block = {"end_time": float(end_time), "measures": measures, "means": {}, "standard_errors": {}}
         for name, kind, _ in self.criteria:
             if kind == "relative":
-                values = np.asarray([row[name] for row in samples], dtype=np.float64)
+                values = np.asarray([row[name] for row in samples if name in row], dtype=np.float64)
                 block["means"][name] = float(values.mean())
                 block["standard_errors"][name] = float(values.std(ddof=1) / math.sqrt(values.size)) \
                     if values.size > 1 else 0.0
@@ -487,6 +487,16 @@ class RunSpecification:
     axis_heights: Optional[np.ndarray] = None      # v_z on the axis by MLS at these heights (None: no axis)
     mode_heights: tuple = ()                       # the planes of the azimuthal modes
     largest_speed: float = 1.0
+    initial_restart: Optional[Callable] = None     # (case) -> the restart dict of a step-0 state (a given start)
+    checkpoint_samples: int = 0                    # > 0: also a checkpoint every this many samples inside a window
+    # the (r, z) sums (and the axis profile and azimuthal modes) only every this many samples; on the other samples
+    # sample_measures gets means = None and the window's means do not count the sample
+    grid_samples: int = 1
+    on_start: Optional[Callable] = None            # (run directory, the step the run starts or resumes from)
+    on_checkpoint: Optional[Callable] = None       # (run directory, step), with every checkpoint
+    on_end: Optional[Callable] = None              # (run directory), before the summary
+    # "step", "time", "out" of the sample being taken (for sample_measures and block_measures)
+    context: dict = dataclasses.field(default_factory=dict)
 
 
 def add_run_options(parser) -> None:
@@ -581,7 +591,8 @@ def run_case(spec: RunSpecification, arguments) -> int:
                    "block_modes": np.zeros(mode_shape, dtype=np.complex128)}
     block_rows: list = []
     latest: dict = {}
-    progress = {"window_filled": 0, "block_filled": 0, "end_reason": None, "time_offset": 0.0}
+    progress = {"window_filled": 0, "block_filled": 0, "end_reason": None, "time_offset": 0.0,
+                "window_grid": 0, "block_grid": 0}          # the samples in the window's and the block's sums
 
     # the start: this run's checkpoint, else an interpolated state, else rest
     saved = None if arguments.fresh else chapter.read_checkpoint(checkpoint_path)
@@ -597,6 +608,15 @@ def run_case(spec: RunSpecification, arguments) -> int:
         block_rows.extend(json.loads(str(extra["block_rows"])))
         progress["block_filled"] = int(extra["block_filled"])
         progress["time_offset"] = float(extra["time_offset"])
+        if "window_filled" in extra:                       # a checkpoint inside a window (checkpoint_samples)
+            for key in window_sums:
+                window_sums[key] = extra[f"window_{key}"].astype(np.float64)
+            accumulated["window_axis"] = extra["window_axis"].astype(np.float64)
+            accumulated["window_modes"] = extra["window_modes"].astype(np.complex128)
+            progress["window_filled"] = int(extra["window_filled"])
+        progress["window_grid"] = int(extra["window_grid"]) if "window_grid" in extra else progress["window_filled"]
+        progress["block_grid"] = int(extra["block_grid"]) if "block_grid" in extra \
+            else progress["block_filled"] * window_samples
         rows = [json.loads(line) for line in series_path.read_text(encoding="utf-8").splitlines() if line.strip()]
         series_path.write_text("".join(json.dumps(row) + "\n" for row in rows if row["step"] <= restart["step"]),
                                encoding="utf-8", newline="\n")
@@ -622,10 +642,27 @@ def run_case(spec: RunSpecification, arguments) -> int:
             (out / "initial_state.json").write_text(json.dumps(restart.pop("report"), indent=1), encoding="utf-8",
                                                     newline="\n")
             print(f"{tag} {label}: starting from {previous} by interpolation (support {support:g})", flush=True)
+        elif spec.initial_restart is not None:
+            restart = spec.initial_restart(case)
+            print(f"{tag} {label}: starting from the tool's given state", flush=True)
     fields_directory.mkdir(exist_ok=True)
     blocks_directory.mkdir(exist_ok=True)
     start_step = int(restart["step"]) if restart is not None else 0
+    if spec.on_start is not None:
+        spec.on_start(out, start_step)
     began = time.perf_counter()
+
+    def save_checkpoint(simulators: list, step: int) -> None:
+        chapter.write_checkpoint(checkpoint_path, simulators, step, monitor=monitor.dump(),
+                                 block_rows=json.dumps(block_rows), block_filled=progress["block_filled"],
+                                 time_offset=progress["time_offset"], block_axis=accumulated["block_axis"],
+                                 block_modes=accumulated["block_modes"], window_filled=progress["window_filled"],
+                                 window_grid=progress["window_grid"], block_grid=progress["block_grid"],
+                                 window_axis=accumulated["window_axis"], window_modes=accumulated["window_modes"],
+                                 **{f"block_{key}": values for key, values in block_sums.items()},
+                                 **{f"window_{key}": values for key, values in window_sums.items()})
+        if spec.on_checkpoint is not None:
+            spec.on_checkpoint(out, step)
 
     def write_fields(path: pathlib.Path, sums: dict, axis_sum: np.ndarray, mode_sum: np.ndarray, samples: int,
                      step: int) -> tuple:
@@ -647,8 +684,9 @@ def run_case(spec: RunSpecification, arguments) -> int:
         state = read_state(simulators, micropolar)
         latest["state"] = state
         speed = np.sqrt((state["velocities"] ** 2).sum(axis=1))
-        sums = grid.sums(state)
-        means = grid.means(sums)
+        take_grid = (step // sample_steps) % max(1, spec.grid_samples) == 0
+        sums = grid.sums(state) if take_grid else None
+        means = grid.means(sums) if take_grid else None
         volume = spec.fluid_volume / max(state["alive"], 1)
         positions, velocities = state["positions"], state["velocities"]
         row = {"step": step, "time": now, "time_units": (progress["time_offset"] + now) / unit,
@@ -666,10 +704,11 @@ def run_case(spec: RunSpecification, arguments) -> int:
             row["spin_energy"] = float(0.5 * volume * p["micro_inertia"] * spin_square.sum())
             row["spin_maximum"] = float(np.sqrt(spin_square.max()))
         row["energy"] = row["kinetic_energy"] + row.get("spin_energy", 0.0)
-        if spec.mode_heights:
+        if spec.mode_heights and take_grid:
             modes = azimuthal_modes(state, spec.mode_heights, grid.spacing, grid.radial_edges)
             row["asymmetry"] = [[round(float(value), 6) for value in plane]
                                 for plane in mode_ratios(modes, grid.radial_edges)]
+        spec.context.update(step=step, time=now, out=out)
         row.update(spec.sample_measures(state, means))
         with open(series_path, "a", encoding="utf-8", newline="\n") as handle:
             handle.write(json.dumps(row) + "\n")
@@ -680,12 +719,14 @@ def run_case(spec: RunSpecification, arguments) -> int:
                                       f"{bool(np.isfinite(speed).all())}, mean density error "
                                       f"{row['density_error_mean']:+.4f} (limit {MEAN_DENSITY_LIMIT})")
             raise EndOfRun(progress["end_reason"])
-        for key in window_sums:
-            window_sums[key] += sums[key]
-        if spec.axis_heights is not None:
-            accumulated["window_axis"] += axis_profile(state, spec.axis_heights, p["support"])
-        if spec.mode_heights:
-            accumulated["window_modes"] += modes
+        if take_grid:
+            for key in window_sums:
+                window_sums[key] += sums[key]
+            if spec.axis_heights is not None:
+                accumulated["window_axis"] += axis_profile(state, spec.axis_heights, p["support"])
+            if spec.mode_heights:
+                accumulated["window_modes"] += modes
+            progress["window_grid"] += 1
         block_rows.append(row)
         progress["window_filled"] += 1
         print(f"{tag} {label} t = {row['time_units']:.2f}: E {row['energy']:.6e}, max |v| "
@@ -694,10 +735,15 @@ def run_case(spec: RunSpecification, arguments) -> int:
                           if key.startswith("torque_") and isinstance(value, float))
               + f"; {row['steps_per_second']:.1f} steps/s", flush=True)
         if progress["window_filled"] < window_samples:
+            if spec.checkpoint_samples and progress["window_filled"] % spec.checkpoint_samples == 0 \
+                    and step < total_steps:
+                save_checkpoint(simulators, step)
             return
         # a window is complete
         write_fields(fields_directory / f"w{step:010d}.npz", window_sums, accumulated["window_axis"],
-                     accumulated["window_modes"], window_samples, step)
+                     accumulated["window_modes"], max(progress["window_grid"], 1), step)
+        progress["block_grid"] += progress["window_grid"]
+        progress["window_grid"] = 0
         for key in block_sums:
             block_sums[key] += window_sums[key]
             window_sums[key][:] = 0.0
@@ -708,7 +754,8 @@ def run_case(spec: RunSpecification, arguments) -> int:
         progress["window_filled"] = 0
         progress["block_filled"] += 1
         if progress["block_filled"] == block_windows:
-            samples = window_samples * block_windows
+            samples = max(progress["block_grid"], 1)
+            progress["block_grid"] = 0
             block_means, stream, axis = write_fields(blocks_directory / f"b{step:010d}.npz", block_sums,
                                                      accumulated["block_axis"], accumulated["block_modes"], samples,
                                                      step)
@@ -732,11 +779,7 @@ def run_case(spec: RunSpecification, arguments) -> int:
         if (out / "stop").exists() and progress["end_reason"] is None:
             progress["end_reason"] = "stopped by the stop file"
         if step < total_steps:
-            chapter.write_checkpoint(checkpoint_path, simulators, step, monitor=monitor.dump(),
-                                     block_rows=json.dumps(block_rows), block_filled=progress["block_filled"],
-                                     time_offset=progress["time_offset"], block_axis=accumulated["block_axis"],
-                                     block_modes=accumulated["block_modes"],
-                                     **{f"block_{key}": values for key, values in block_sums.items()})
+            save_checkpoint(simulators, step)
         if progress["end_reason"] is not None:
             raise EndOfRun(progress["end_reason"])
 
@@ -749,6 +792,8 @@ def run_case(spec: RunSpecification, arguments) -> int:
     except EndOfRun as end:
         print(f"{tag} {label}: {end}", flush=True)
     elapsed = time.perf_counter() - began
+    if spec.on_end is not None:
+        spec.on_end(out)
     state = latest.get("state")
     rows = [json.loads(line) for line in series_path.read_text(encoding="utf-8").splitlines() if line.strip()] \
         if series_path.exists() else []

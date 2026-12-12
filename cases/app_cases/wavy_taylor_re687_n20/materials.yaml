@@ -1,0 +1,10 @@
+# wavy Taylor vortices re687_n20, radius ratio 0.868, Re = 687 (5.97 Re_c), d / dx = 20
+app_fluid:
+  kind: fluid
+  rest_density: 1000.0
+  viscosity: 0.001455604075691412
+
+app_wall:
+  kind: boundary
+  rest_density: 1000.0
+  viscosity: 0.001455604075691412

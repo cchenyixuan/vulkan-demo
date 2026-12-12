@@ -67,7 +67,7 @@ def run_segment(command: list, environment: dict, directory: pathlib.Path, heart
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--tool", required=True, choices=("rotating_lid", "taylor_couette_cells"))
+    parser.add_argument("--tool", required=True, choices=("rotating_lid", "taylor_couette_cells", "wavy_taylor_couette"))
     parser.add_argument("--retries", type=int, default=5)
     parser.add_argument("--heartbeat-timeout", type=float, default=1800.0)
     parser.add_argument("--boot-timeout", type=float, default=3600.0)
