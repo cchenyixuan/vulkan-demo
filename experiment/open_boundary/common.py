@@ -66,13 +66,14 @@ def solver_status(simulators: list) -> dict:
 
 
 def run_open_case(case, devices: list, total_steps: int, sample_steps: int, on_sample, tag: str,
-                  pool_safety: float = 1.6, any_device: bool = False) -> dict:
-    """run_chain on a case with open surfaces: the pool takes the nodes and the births between two defrags."""
+                  pool_safety: float = 1.6, any_device: bool = False, restart=None) -> dict:
+    """run_chain on a case with open surfaces: the pool takes the nodes and the births between two defrags. restart:
+    run_chain's restart dict (the case then carries the saved site state, open_boundary_v7.with_open_boundary)."""
     os.environ["V7_DELTA_DENSITY"] = "1"
     from experiment.wall_crossing.chain_runner import run_chain
     return run_chain(case, devices, total_steps, sample_steps, on_sample,
                      expected_uuids=None if any_device else [UUIDS[device] for device in devices],
-                     pool_safety=pool_safety, application_name=tag)
+                     pool_safety=pool_safety, application_name=tag, restart=restart)
 
 
 def write_json(path: pathlib.Path, value) -> None:
