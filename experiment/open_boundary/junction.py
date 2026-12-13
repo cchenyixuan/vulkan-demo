@@ -3,7 +3,8 @@ junction.py - the open-surface case C4 (claude/open_boundary_design.md, section 
 cavopulmonary connection. Two caval pipes along y (the lower one from below, the upper one from above; their axes
 x = -offset / 2 and x = +offset / 2) join a pulmonary pipe along x; all of diameter D = 1. Velocity inlets at the two
 caval ends (parabolas; the lower pipe's mean speed U = 1, the upper one's --upper-flow of it), pressure outlets at
-the two pulmonary ends (the left one at --pressure-difference, the right one at 0). Re = U D / nu, c0 = 25 U, h =
+the two pulmonary ends (the left one at --pressure-difference, the right one at 0). Re = U D / nu, c0 = 25 U
+(10 --largest-speed), h =
 4 dx, Newtonian. The wall is a closed triangle mesh of the union of the three pipes (implicit_mesh.py; walls.obj is
 written beside case.yaml at every run), on a grid of two spacings.
 
@@ -49,7 +50,7 @@ def parameters(arguments) -> dict:
     spacing = DIAMETER / arguments.resolution
     support = duct.SUPPORT_SPACINGS * spacing
     viscosity = SPEED * DIAMETER / arguments.reynolds
-    sound = 10.0 * LARGEST_SPEED
+    sound = 10.0 * getattr(arguments, "largest_speed", LARGEST_SPEED)
     cfl = min(duct.COURANT_NUMBER, 0.25 * spacing ** 2 / (11.5 * viscosity) * sound / support)
     return {"reynolds": arguments.reynolds, "resolution": arguments.resolution, "offset": arguments.offset,
             "length": arguments.length, "upper_flow": arguments.upper_flow, "spacing": spacing, "support": support,
@@ -374,6 +375,8 @@ def main() -> int:
     run.add_argument("--pressure-difference", type=float, default=0.0, help="left outlet - right outlet, rho U^2")
     run.add_argument("--ramp-time", type=float, default=2.0)
     run.add_argument("--pressure-term", choices=("switch", "difference"), default="switch")
+    run.add_argument("--largest-speed", type=float, default=LARGEST_SPEED,
+                     help="the largest speed assumed, in U: c0 = 10 times it (default 2.5, c0 = 25 U)")
     run.add_argument("--time", type=float, default=120.0)
     run.add_argument("--minimum-time", type=float, default=30.0)
     run.add_argument("--sample-time", type=float, default=0.5)
