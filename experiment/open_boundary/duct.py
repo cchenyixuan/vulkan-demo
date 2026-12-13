@@ -104,7 +104,7 @@ numerics:
   defrag_cadence: {cadence}
   defrag_order: prefix
   wall_boundary: crossing
-  wall_crossing:
+{pressure_term_line}  wall_crossing:
     geometry:
       mesh:
         files:
@@ -240,6 +240,9 @@ def parameters(arguments, shape: Shape) -> dict:
             "timestep": cfl * support / sound, "cadence": CADENCE, "end": (2 * SUPPORT_SPACINGS + 3) * spacing,
             "inlet": shape.inlet, "outlet": shape.outlet,
             "delta_coefficient": getattr(arguments, "delta_coefficient", 0.1),
+            "pressure_term": getattr(arguments, "pressure_term", "switch"),
+            "pressure_term_line": "" if getattr(arguments, "pressure_term", "switch") == "switch"
+            else f"  pressure_term: {arguments.pressure_term}" + chr(10),
             "density_diffusion": "false" if getattr(arguments, "delta_coefficient", 0.1) == 0.0 else "true",
             "viscous_number": 11.5 * viscosity * cfl * support / sound / spacing ** 2}
 
@@ -820,6 +823,9 @@ def main() -> int:
     run.add_argument("--window-samples", type=int, default=20)
     run.add_argument("--relaxation-rate", type=float, default=5.0)
     run.add_argument("--largest-speed", type=float, default=None, help="c0 = 10 x this (default: the shape's)")
+    run.add_argument("--pressure-term", choices=("switch", "difference"), default="switch",
+                     help="numerics.pressure_term of the case: switch (the solver's default: the sum form where "
+                          "P_i > 0) or difference (holds a pressure level against the walls, report section 11)")
     run.add_argument("--cadence", type=int, default=None,
                      help="DIAGNOSTIC: the defrag cadence in steps (default 100); samples are whole cadences")
     run.add_argument("--extremes-from", type=float, default=None,

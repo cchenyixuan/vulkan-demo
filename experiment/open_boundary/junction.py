@@ -56,6 +56,9 @@ def parameters(arguments) -> dict:
             "viscosity": viscosity, "sound": sound, "cfl": cfl, "timestep": cfl * support / sound,
             "cadence": duct.CADENCE, "end": (2 * duct.SUPPORT_SPACINGS + 3) * spacing,
             "delta_coefficient": 0.1, "density_diffusion": "true",
+            "pressure_term": getattr(arguments, "pressure_term", "switch"),
+            "pressure_term_line": "" if getattr(arguments, "pressure_term", "switch") == "switch"
+            else f"  pressure_term: {arguments.pressure_term}" + chr(10),
             "viscous_number": 11.5 * viscosity * cfl * support / sound / spacing ** 2}
 
 
@@ -370,6 +373,7 @@ def main() -> int:
     run.add_argument("--upper-flow", type=float, default=2.0 / 3.0)
     run.add_argument("--pressure-difference", type=float, default=0.0, help="left outlet - right outlet, rho U^2")
     run.add_argument("--ramp-time", type=float, default=2.0)
+    run.add_argument("--pressure-term", choices=("switch", "difference"), default="switch")
     run.add_argument("--time", type=float, default=120.0)
     run.add_argument("--minimum-time", type=float, default=30.0)
     run.add_argument("--sample-time", type=float, default=0.5)
