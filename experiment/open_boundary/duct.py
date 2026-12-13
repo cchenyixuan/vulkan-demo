@@ -295,6 +295,9 @@ def command_run(arguments) -> int:
     for key, value in DEFAULTS[arguments.shape].items():
         if getattr(arguments, key) is None:
             setattr(arguments, key, value)
+    if arguments.cadence is not None:
+        global CADENCE
+        CADENCE = int(arguments.cadence)
     shape = SHAPES[arguments.shape](arguments)
     if arguments.largest_speed is not None:
         # a test of the low Mach number of a duct's wide parts: c0 = 10 x this instead of the shape's largest speed
@@ -420,6 +423,19 @@ def command_run(arguments) -> int:
         row["density_extreme_at"] = [float(position[worst, 0]), float(radius[worst]), float(density_error[worst])]
         row["speed_maximum_at"] = [float(position[fastest, 0]), float(radius[fastest])]
         row["density_beyond_one_percent"] = int((np.abs(density_error) > 0.01).sum())
+        if arguments.extremes_from is not None and row["time"] >= arguments.extremes_from:
+            # DIAGNOSTIC: the particles with a density error beyond 0.5 %, a speed beyond 1.15 x the largest speed
+            # the shape expects, or a place beyond the wall
+            unusual = (np.abs(density_error) > 0.005) | (speed > 1.15 * shape.largest_speed) \
+                | (radius > shape.wall_radius(position[:, 0]) + 0.25 * spacing)
+            directory = out / "extremes"
+            directory.mkdir(exist_ok=True)
+            np.savez_compressed(directory / f"s{step:010d}.npz", step=np.int64(step), time=np.float64(row["time"]),
+                                positions=position[unusual].astype(np.float32),
+                                velocities=velocity[unusual].astype(np.float32),
+                                density_error=density_error[unusual].astype(np.float32),
+                                pressures=fluid["pressures"][unusual].astype(np.float32))
+            row["unusual"] = int(unusual.sum())
         for name, place in shape.sections.items():
             chosen = np.abs(position[:, 0] - place) < 0.5 * support
             row[f"flow_{name}"] = float(velocity[chosen, 0].sum() * volume / support) / flow_rate
@@ -804,6 +820,10 @@ def main() -> int:
     run.add_argument("--window-samples", type=int, default=20)
     run.add_argument("--relaxation-rate", type=float, default=5.0)
     run.add_argument("--largest-speed", type=float, default=None, help="c0 = 10 x this (default: the shape's)")
+    run.add_argument("--cadence", type=int, default=None,
+                     help="DIAGNOSTIC: the defrag cadence in steps (default 100); samples are whole cadences")
+    run.add_argument("--extremes-from", type=float, default=None,
+                     help="DIAGNOSTIC: from this time on every sample writes the unusual particles to extremes/")
     run.add_argument("--delta-coefficient", type=float, default=0.1,
                      help="DIAGNOSTIC: the density diffusion's coefficient (0 = the term off; the default 0.1)")
     run.add_argument("--device", default="1")
