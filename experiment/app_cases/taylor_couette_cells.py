@@ -346,18 +346,25 @@ def command_analyse(arguments) -> int:
 
 
 def onset(rows: list) -> dict:
-    """Re_c from the straight line of A^2 against Re through the runs above the onset: the runs whose A^2 exceeds
-    four times the largest A^2 of the runs below Re = 60 (the end plates' cells), at most the first four of them."""
+    """Re_c from the straight line of A^2 against Re through the runs just above the onset. A run is above the onset
+    when the torque on the middle part of the inner cylinder (|z| < 3 d) exceeds the Couette value by more than 1 %:
+    Taylor vortices in the middle raise it, the end plates' cells alone do not. The line takes the first three such
+    runs (the amplitude law holds near the onset only); the bracket is the largest Re without vortices and the
+    smallest Re with them."""
     rows = sorted(rows, key=lambda row: row["parameters"]["reynolds"])
     reynolds = np.array([row["parameters"]["reynolds"] for row in rows], dtype=np.float64)
     square = np.array([row["amplitude"] ** 2 for row in rows])
-    floor = square[reynolds < 60.0].max() if (reynolds < 60.0).any() else 0.0
-    chosen = np.nonzero(square > 4.0 * floor)[0][:4]
+    above = np.array([row["torque_middle_over_couette"] > 1.01 for row in rows])
+    bracket = [float(reynolds[~above].max()) if (~above).any() else None,
+               float(reynolds[above].min()) if above.any() else None]
+    chosen = np.nonzero(above)[0][:3]
     if chosen.size < 2:
-        return {"critical_reynolds": None, "runs": int(chosen.size)}
+        return {"critical_reynolds": None, "runs": int(chosen.size), "bracket": bracket}
     slope, intercept = np.polyfit(reynolds[chosen], square[chosen], 1)
+    nearest = np.polyfit(reynolds[chosen[:2]], square[chosen[:2]], 1)
     return {"critical_reynolds": float(-intercept / slope), "slope": float(slope),
-            "fitted_reynolds": reynolds[chosen].tolist(), "runs": int(chosen.size)}
+            "critical_reynolds_nearest_two": float(-nearest[1] / nearest[0]),
+            "fitted_reynolds": reynolds[chosen].tolist(), "runs": int(chosen.size), "bracket": bracket}
 
 
 def command_table(arguments) -> int:
