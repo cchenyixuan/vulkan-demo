@@ -59,7 +59,9 @@ RUNS = {
     "re1000_n064": (1000, 64, None, "zero"),                    # A7
     "re1854_n064_mp": (1854, 64, 1.0 / 12.0, "zero"),           # A8
     "re1854_n096_mp": (1854, 96, 1.0 / 12.0, "zero"),           # A9
-    "re1854_n096_mp_follow": (1854, 96, 1.0 / 12.0, "follow"),  # A10
+    "re1854_n096_mp_follow": (1854, 96, 1.0 / 12.0, "follow"),  # the first plan's A10 (not run)
+    "re1854_n064_mp_follow": (1854, 64, 1.0 / 12.0, "follow"),  # A10 (l / dx = 5.3)
+    "re1800_n064": (1800, 64, None, "zero"),                    # A11 (optional)
     "smoke_n032": (1854, 32, None, "zero"),                     # S1
     "smoke_n032_mp_follow": (1854, 32, 1.0 / 6.0, "follow"),    # S3
 }

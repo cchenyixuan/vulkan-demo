@@ -458,8 +458,12 @@ class BlockMonitor:
         return json.dumps({"blocks": self.blocks, "comparisons": self.comparisons, "converged_at": self.converged_at})
 
     def load(self, text: str) -> None:
+        """The saved blocks and comparisons. The time of convergence is found again against this run's minimum, so
+        that a run continued with a larger --minimum-time goes on instead of ending at its first block."""
         saved = json.loads(text)
-        self.blocks, self.comparisons, self.converged_at = saved["blocks"], saved["comparisons"], saved["converged_at"]
+        self.blocks, self.comparisons = saved["blocks"], saved["comparisons"]
+        self.converged_at = next((float(row["end_time"]) for row in self.comparisons
+                                  if row["consecutive"] and row["end_time"] >= self.minimum - 1e-9), None)
 
 
 # ------------------------------------------------------------------------------------------------ the run
