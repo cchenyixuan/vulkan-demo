@@ -627,9 +627,11 @@ def read_stenosis_reference(reynolds: float) -> dict:
     return {place: (np.array(rows)[:, 0], np.array(rows)[:, 3] / 0.5) for place, rows in zones.items()}
 
 
-def load_fields(directory: pathlib.Path, windows: int) -> dict:
-    """The means over the last `windows` windows of a run (weighted by the particle counts)."""
-    paths = sorted((directory / "fields").glob("w*.npz"))[-windows:]
+def load_fields(directory: pathlib.Path, windows: int, last_step: int | None = None) -> dict:
+    """The means over the last `windows` windows of a run (weighted by the particle counts); with last_step, the
+    last windows that end at or before that step."""
+    paths = [path for path in sorted((directory / "fields").glob("w*.npz"))
+             if last_step is None or int(path.stem[1:]) <= last_step][-windows:]
     if not paths:
         raise SystemExit(f"{directory}: no window yet")
     total = None
@@ -698,7 +700,7 @@ def command_compare(arguments) -> int:
         if getattr(arguments, key) is None:
             setattr(arguments, key, value)
     shape = SHAPES[arguments.shape](arguments)
-    fields = load_fields(directory, arguments.windows)
+    fields = load_fields(directory, arguments.windows, arguments.last_step)
     centres = fields["axial_centres"]
     wall = shape.wall_radius(centres)
     # the wall pressure (the two outermost filled radial cells) and the section's mean pressure, over rho U^2
@@ -845,6 +847,8 @@ def main() -> int:
     compare.add_argument("--inlet-length", type=float, default=None)
     compare.add_argument("--outlet-length", type=float, default=None)
     compare.add_argument("--windows", type=int, default=2, help="the last windows of the run to average")
+    compare.add_argument("--last-step", type=int, default=None,
+                         help="take the windows that end at or before this step (default: the run's last ones)")
     arguments = parser.parse_args()
     return {"run": command_run, "fetch": command_fetch, "compare": command_compare}[arguments.command](arguments)
 

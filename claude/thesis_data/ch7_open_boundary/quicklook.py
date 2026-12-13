@@ -44,8 +44,12 @@ specification.loader.exec_module(style)
 DATA = HERE / "data"
 LOGS = REPOSITORY_ROOT / "logs" / "open_boundary"
 # run -> the label of its line
-NOZZLE_RUNS = {"nozzle_re500_n20": r"$\delta = 0.1$", "nozzle_re500_n20_delta003": r"$\delta = 0.03$"}
-STENOSIS_RUNS = {"stenosis_re500_n40": r"$D/\Delta x = 40$"}
+# the nozzle: the run with the difference form of the pressure term (window t = 21 - 42), and the run with the
+# default pressure term on the short outlet (window t = 42 - 63), which passes 0.905 of the flow rate
+NOZZLE_RUNS = {"nozzle_re500_n20_long_difference": "pressure term: difference",
+               "nozzle_re500_n20": "default pressure term"}
+STENOSIS_RUNS = {"stenosis_re500_n40_difference": "pressure term: difference",
+                 "stenosis_re500_n40": "default pressure term"}
 JUNCTION_RUNS = {"junction_offset1_n32": "offset $D$", "junction_offset0_n32": "no offset",
                  "junction_offset1_n40": r"offset $D$, $D/\Delta x = 40$"}
 REFERENCE_MARKERS = ("o", "s", "^", "D", "v")
