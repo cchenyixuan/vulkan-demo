@@ -1,0 +1,421 @@
+{
+ "run": "re1854_n096",
+ "state": "running, not converged",
+ "blocks": [
+  {
+   "block": {
+    "end_time": 49.99999999999999,
+    "measures": {
+     "stagnation_points": [],
+     "bubbles": [],
+     "stream_extreme": -0.007257507293824643,
+     "stagnation_points_from_stationary_lid": []
+    },
+    "means": {
+     "torque_lid": 0.024399748038931794,
+     "energy": 0.026922170395622752
+    },
+    "standard_errors": {
+     "torque_lid": 5.8839002263599054e-05,
+     "energy": 0.0008029218957345823
+    }
+   },
+   "comparison": null
+  },
+  {
+   "block": {
+    "end_time": 99.99999999999999,
+    "measures": {
+     "stagnation_points": [],
+     "bubbles": [],
+     "stream_extreme": -0.007478993307168418,
+     "stagnation_points_from_stationary_lid": []
+    },
+    "means": {
+     "torque_lid": 0.024147913171029045,
+     "energy": 0.038209621155961646
+    },
+    "standard_errors": {
+     "torque_lid": 1.4110205366383582e-05,
+     "energy": 0.00031588118045945083
+    }
+   },
+   "comparison": {
+    "end_time": 99.99999999999999,
+    "pass": false,
+    "consecutive": false,
+    "detail": {
+     "torque_lid": {
+      "change": 0.010428846009140147,
+      "limit": 0.002,
+      "pass": false
+     },
+     "energy": {
+      "change": 0.295408601782951,
+      "limit": 0.024801176057473073,
+      "pass": false
+     },
+     "stagnation_points": {
+      "change": 0.0,
+      "limit": 0.005,
+      "pass": true
+     }
+    }
+   }
+  },
+  {
+   "block": {
+    "end_time": 149.99999999999997,
+    "measures": {
+     "stagnation_points": [
+      0.7117654797011637,
+      1.4108941604646439
+     ],
+     "bubbles": [
+      {
+       "lower": 0.7117654797011637,
+       "upper": 1.4108941604646439,
+       "radius": 0.09700980194840776,
+       "stream_extreme": 2.10557457017716e-06
+      }
+     ],
+     "stream_extreme": -0.007686664368419393,
+     "stagnation_points_from_stationary_lid": [
+      0.5891058395353561,
+      1.2882345202988363
+     ]
+    },
+    "means": {
+     "torque_lid": 0.023675377983399568,
+     "energy": 0.044643524585730864
+    },
+    "standard_errors": {
+     "torque_lid": 1.049890029924903e-05,
+     "energy": 0.0001532705604647305
+    }
+   },
+   "comparison": {
+    "end_time": 149.99999999999997,
+    "pass": false,
+    "consecutive": false,
+    "detail": {
+     "torque_lid": {
+      "change": 0.01995892897510673,
+      "limit": 0.002,
+      "pass": false
+     },
+     "energy": {
+      "change": 0.1441172821696441,
+      "limit": 0.010299627676376572,
+      "pass": false
+     },
+     "stagnation_points": {
+      "change": Infinity,
+      "limit": 0.005,
+      "pass": false
+     }
+    }
+   }
+  },
+  {
+   "block": {
+    "end_time": 199.99999999999997,
+    "measures": {
+     "stagnation_points": [
+      0.7445628429371175,
+      1.5000282724903868
+     ],
+     "bubbles": [
+      {
+       "lower": 0.7445628429371175,
+       "upper": 1.5000282724903868,
+       "radius": 0.22941376459098065,
+       "stream_extreme": 7.022117900350335e-05
+      }
+     ],
+     "stream_extreme": -0.007768698733921193,
+     "stagnation_points_from_stationary_lid": [
+      0.49997172750961316,
+      1.2554371570628824
+     ]
+    },
+    "means": {
+     "torque_lid": 0.023641296220214776,
+     "energy": 0.04656829450365807
+    },
+    "standard_errors": {
+     "torque_lid": 7.053030929606753e-06,
+     "energy": 7.101741324950048e-05
+    }
+   },
+   "comparison": {
+    "end_time": 199.99999999999997,
+    "pass": false,
+    "consecutive": false,
+    "detail": {
+     "torque_lid": {
+      "change": 0.001441619903888748,
+      "limit": 0.002,
+      "pass": true
+     },
+     "energy": {
+      "change": 0.041332196904398336,
+      "limit": 0.0045750492265025,
+      "pass": false
+     },
+     "stagnation_points": {
+      "change": 0.08913411202574295,
+      "limit": 0.005,
+      "pass": false
+     }
+    }
+   }
+  },
+  {
+   "block": {
+    "end_time": 249.99999999999997,
+    "measures": {
+     "stagnation_points": [
+      0.7951011180126215,
+      1.5485067588569652
+     ],
+     "bubbles": [
+      {
+       "lower": 0.7951011180126215,
+       "upper": 1.5485067588569652,
+       "radius": 0.23101772257824163,
+       "stream_extreme": 6.978502808036155e-05
+      }
+     ],
+     "stream_extreme": -0.007829541291046125,
+     "stagnation_points_from_stationary_lid": [
+      0.4514932411430348,
+      1.2048988819873785
+     ]
+    },
+    "means": {
+     "torque_lid": 0.023605857228949024,
+     "energy": 0.04753204102132224
+    },
+    "standard_errors": {
+     "torque_lid": 3.176164044576724e-06,
+     "energy": 1.742697755767064e-05
+    }
+   },
+   "comparison": {
+    "end_time": 249.99999999999997,
+    "pass": false,
+    "consecutive": false,
+    "detail": {
+     "torque_lid": {
+      "change": 0.0015012795732023524,
+      "limit": 0.002,
+      "pass": true
+     },
+     "energy": {
+      "change": 0.02027572342689526,
+      "limit": 0.002,
+      "pass": false
+     },
+     "stagnation_points": {
+      "change": 0.05053827507550401,
+      "limit": 0.005,
+      "pass": false
+     }
+    }
+   }
+  },
+  {
+   "block": {
+    "end_time": 299.99999999999994,
+    "measures": {
+     "stagnation_points": [
+      0.8143787594213902,
+      1.096916174273988,
+      1.166991402144059,
+      1.5664067688132537
+     ],
+     "bubbles": [
+      {
+       "lower": 0.8143787594213902,
+       "upper": 1.096916174273988,
+       "radius": 0.07476494560952165,
+       "stream_extreme": 8.217932502039965e-07
+      },
+      {
+       "lower": 1.166991402144059,
+       "upper": 1.5664067688132537,
+       "radius": 0.22917036128002546,
+       "stream_extreme": 6.590799519282102e-05
+      }
+     ],
+     "stream_extreme": -0.007834160729937438,
+     "stagnation_points_from_stationary_lid": [
+      0.4335932311867463,
+      0.833008597855941,
+      0.9030838257260121,
+      1.1856212405786097
+     ]
+    },
+    "means": {
+     "torque_lid": 0.023590914406970264,
+     "energy": 0.04789368176876219
+    },
+    "standard_errors": {
+     "torque_lid": 2.22968331044712e-06,
+     "energy": 5.331450670897427e-06
+    }
+   },
+   "comparison": {
+    "end_time": 299.99999999999994,
+    "pass": false,
+    "consecutive": false,
+    "detail": {
+     "torque_lid": {
+      "change": 0.0006334142764023053,
+      "limit": 0.002,
+      "pass": true
+     },
+     "energy": {
+      "change": 0.007550907219578749,
+      "limit": 0.002,
+      "pass": false
+     },
+     "stagnation_points": {
+      "change": Infinity,
+      "limit": 0.005,
+      "pass": false
+     }
+    }
+   }
+  },
+  {
+   "block": {
+    "end_time": 349.99999999999994,
+    "measures": {
+     "stagnation_points": [
+      0.821653150970838,
+      1.0745984273082614,
+      1.1994868851420997,
+      1.5722888786015219
+     ],
+     "bubbles": [
+      {
+       "lower": 0.821653150970838,
+       "upper": 1.0745984273082614,
+       "radius": 0.07185188073066338,
+       "stream_extreme": 6.787581707530924e-07
+      },
+      {
+       "lower": 1.1994868851420997,
+       "upper": 1.5722888786015219,
+       "radius": 0.2301115993998609,
+       "stream_extreme": 6.685667541547321e-05
+      }
+     ],
+     "stream_extreme": -0.0078340234645412,
+     "stagnation_points_from_stationary_lid": [
+      0.4277111213984781,
+      0.8005131148579003,
+      0.9254015726917386,
+      1.178346849029162
+     ]
+    },
+    "means": {
+     "torque_lid": 0.023587515755094407,
+     "energy": 0.04803476091293108
+    },
+    "standard_errors": {
+     "torque_lid": 2.2117427686961845e-06,
+     "energy": 2.665171001996504e-06
+    }
+   },
+   "comparison": {
+    "end_time": 349.99999999999994,
+    "pass": false,
+    "consecutive": false,
+    "detail": {
+     "torque_lid": {
+      "change": 0.00014408689372567854,
+      "limit": 0.002,
+      "pass": true
+     },
+     "energy": {
+      "change": 0.002937021887641135,
+      "limit": 0.002,
+      "pass": false
+     },
+     "stagnation_points": {
+      "change": 0.032495482998040615,
+      "limit": 0.005,
+      "pass": false
+     }
+    }
+   }
+  },
+  {
+   "block": {
+    "end_time": 399.99999999999994,
+    "measures": {
+     "stagnation_points": [
+      0.8257799864274734,
+      1.0702065394467795,
+      1.2058101712767624,
+      1.5738490752905445
+     ],
+     "bubbles": [
+      {
+       "lower": 0.8257799864274734,
+       "upper": 1.0702065394467795,
+       "radius": 0.06989677663769903,
+       "stream_extreme": 6.30460589552943e-07
+      },
+      {
+       "lower": 1.2058101712767624,
+       "upper": 1.5738490752905445,
+       "radius": 0.23062255823157857,
+       "stream_extreme": 6.733135555778296e-05
+      }
+     ],
+     "stream_extreme": -0.00783529675265392,
+     "stagnation_points_from_stationary_lid": [
+      0.4261509247094555,
+      0.7941898287232376,
+      0.9297934605532205,
+      1.1742200135725267
+     ]
+    },
+    "means": {
+     "torque_lid": 0.02358480399006278,
+     "energy": 0.04809165897221819
+    },
+    "standard_errors": {
+     "torque_lid": 1.829577204078522e-06,
+     "energy": 1.4006524844094983e-06
+    }
+   },
+   "comparison": {
+    "end_time": 399.99999999999994,
+    "pass": false,
+    "consecutive": false,
+    "detail": {
+     "torque_lid": {
+      "change": 0.00011497933299636036,
+      "limit": 0.002,
+      "pass": true
+     },
+     "energy": {
+      "change": 0.0011831169999766227,
+      "limit": 0.002,
+      "pass": true
+     },
+     "stagnation_points": {
+      "change": 0.006323286134662709,
+      "limit": 0.005,
+      "pass": false
+     }
+    }
+   }
+  }
+ ]
+}
