@@ -1,0 +1,78 @@
+{
+ "name": "stenosis_re500_n40",
+ "parameters": {
+  "shape": "stenosis",
+  "reynolds": 500.0,
+  "resolution": 40,
+  "spacing": 0.025,
+  "support": 0.1,
+  "viscosity": 0.002,
+  "sound": 46.0,
+  "cfl": 0.15,
+  "timestep": 0.0003260869565217391,
+  "cadence": 100,
+  "end": 0.275,
+  "inlet": -3.0,
+  "outlet": 20.0,
+  "delta_coefficient": 0.1,
+  "density_diffusion": "true",
+  "viscous_number": 0.011999999999999999
+ },
+ "stations": [
+  -2.0,
+  -1.0,
+  0.0,
+  1.0,
+  2.0,
+  3.0,
+  4.0,
+  5.0,
+  6.0,
+  7.0,
+  8.0,
+  9.0,
+  10.0,
+  11.0,
+  12.0,
+  13.0,
+  14.0,
+  15.0
+ ],
+ "sections": {
+  "inlet": -2.0,
+  "throat": 0.0,
+  "behind": 5.0,
+  "outlet": 18.5
+ },
+ "inlet_speed": 1.0,
+ "largest_speed": 4.6,
+ "initial_fluid": 1121454,
+ "particle_volume": 1.5538730353961946e-05,
+ "flow_rate": 0.7853981633974483,
+ "end_reason": "reached the given time",
+ "steps": 450000,
+ "time": 146.7391304347826,
+ "fluid": 1138131,
+ "balance": 0,
+ "born": [
+  41807632,
+  0
+ ],
+ "deleted": [
+  34457762,
+  7333193
+ ],
+ "failed": [
+  0,
+  0
+ ],
+ "outside_walls": 0,
+ "gradient_fallbacks": 0,
+ "correction_fallbacks": 0,
+ "overflow": 0,
+ "speed_maximum": 6.274528263861604,
+ "steps_per_second": 25.703984235695557,
+ "devices": [
+  0
+ ]
+}

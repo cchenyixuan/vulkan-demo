@@ -1,0 +1,92 @@
+{
+ "name": "h3",
+ "parameters": {
+  "reynolds": 100.0,
+  "resolution": 40,
+  "length": 4.0,
+  "spacing": 0.025,
+  "support": 0.07500000000000001,
+  "viscosity": 0.01,
+  "cfl": 0.15,
+  "timestep": 0.0007500000000000001,
+  "sound": 15.0,
+  "end": 0.225,
+  "cadence": 100,
+  "pressure_gradient": -120.0
+ },
+ "options": {
+  "start": "profile",
+  "ramp_time": 0.0,
+  "free_phase": false,
+  "relaxation_rate": 5.0,
+  "time": 30.0
+ },
+ "devices": [
+  1
+ ],
+ "steps": 40000,
+ "time": 30.000000000000004,
+ "window_start": 22.500000000000004,
+ "window_samples": 101,
+ "initial_fluid": 6400,
+ "final_fluid": 6398,
+ "born": [
+  47980,
+  0
+ ],
+ "deleted": [
+  79,
+  47903
+ ],
+ "failed": [
+  0,
+  0
+ ],
+ "balance": 0,
+ "outside_walls": 0,
+ "overflow": 0,
+ "pressure_gradient": -109.21617528755395,
+ "pressure_gradient_exact": -120.0,
+ "pressure_gradient_error": -0.08986520593705039,
+ "pressure_at_outlet_plane": -0.05764701482542023,
+ "pressure_at_inlet_plane": 436.8070541353904,
+ "pressure_drop_exact": 480.0,
+ "profile_errors": {
+  "inlet": {
+   "root_mean_square": 0.0008937602872825494,
+   "largest": 0.0020833591392475093,
+   "peak": 0.997385083754173
+  },
+  "middle": {
+   "root_mean_square": 0.0030296365675315,
+   "largest": 0.005699322850558482,
+   "peak": 0.9937829127000426
+  },
+  "outlet": {
+   "root_mean_square": 0.0043465131920835546,
+   "largest": 0.007436611764727689,
+   "peak": 0.9919890935072396
+  }
+ },
+ "flow_rate_mean": {
+  "inlet": 0.9986739340702395,
+  "middle": 1.0002031620917686,
+  "outlet": 1.0052276512017786
+ },
+ "flow_rate_deviation": {
+  "inlet": 0.011659597181590335,
+  "middle": 0.0163670025719354,
+  "outlet": 0.017334100199399977
+ },
+ "pressure_probe_mean": {
+  "inlet": 413.4685450745797,
+  "middle": 219.06240417054477,
+  "outlet": 16.108530932421484
+ },
+ "pressure_probe_deviation": {
+  "inlet": 7.519567994337519,
+  "middle": 5.828894897011022,
+  "outlet": 5.266802188552105
+ },
+ "steps_per_second": 1624.0262074918376
+}

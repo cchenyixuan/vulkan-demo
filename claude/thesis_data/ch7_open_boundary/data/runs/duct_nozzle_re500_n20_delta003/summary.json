@@ -1,0 +1,72 @@
+{
+ "name": "nozzle_re500_n20_delta003",
+ "parameters": {
+  "shape": "nozzle",
+  "reynolds": 500.0,
+  "resolution": 20,
+  "spacing": 0.05,
+  "support": 0.2,
+  "viscosity": 0.002,
+  "sound": 20.0,
+  "cfl": 0.15,
+  "timestep": 0.0015,
+  "cadence": 100,
+  "end": 0.55,
+  "inlet": -27.67128181961771,
+  "outlet": 36.0,
+  "delta_coefficient": 0.03,
+  "density_diffusion": "true",
+  "viscous_number": 0.0138
+ },
+ "stations": [
+  -22.0,
+  -16.0,
+  -12.0,
+  -5.0,
+  -2.0,
+  0.0,
+  2.0,
+  4.0,
+  6.0,
+  8.0,
+  15.0,
+  20.0
+ ],
+ "sections": {
+  "pipe": -21.67128181961771,
+  "throat": -5.0,
+  "behind": 9.0,
+  "outlet": 33.0
+ },
+ "inlet_speed": 0.1111111111111111,
+ "largest_speed": 2.0,
+ "initial_fluid": 2931478,
+ "particle_volume": 0.00012500437787049158,
+ "flow_rate": 0.7853981633974483,
+ "end_reason": "failed: overflow",
+ "steps": 74900,
+ "time": 113.4,
+ "fluid": 2360,
+ "balance": -3051185,
+ "born": [
+  14886279,
+  167479
+ ],
+ "deleted": [
+  14199685,
+  732006
+ ],
+ "failed": [
+  0,
+  0
+ ],
+ "outside_walls": 80,
+ "gradient_fallbacks": 233223,
+ "correction_fallbacks": 356993,
+ "overflow": 750,
+ "speed_maximum": 7233.4129666872805,
+ "steps_per_second": 10.622127787060814,
+ "devices": [
+  1
+ ]
+}

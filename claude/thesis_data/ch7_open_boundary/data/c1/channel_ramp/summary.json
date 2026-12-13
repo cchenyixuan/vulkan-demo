@@ -1,0 +1,92 @@
+{
+ "name": "ramp",
+ "parameters": {
+  "reynolds": 100.0,
+  "resolution": 40,
+  "length": 4.0,
+  "spacing": 0.025,
+  "support": 0.1,
+  "viscosity": 0.01,
+  "cfl": 0.15,
+  "timestep": 0.001,
+  "sound": 15.0,
+  "end": 0.275,
+  "cadence": 100,
+  "pressure_gradient": -120.0
+ },
+ "options": {
+  "start": "rest",
+  "ramp_time": 3.0,
+  "free_phase": false,
+  "relaxation_rate": 0.0,
+  "time": 30.0
+ },
+ "devices": [
+  1
+ ],
+ "steps": 30000,
+ "time": 30.0,
+ "window_start": 22.5,
+ "window_samples": 76,
+ "initial_fluid": 6400,
+ "final_fluid": 6387,
+ "born": [
+  45594,
+  0
+ ],
+ "deleted": [
+  18,
+  45589
+ ],
+ "failed": [
+  0,
+  0
+ ],
+ "balance": 0,
+ "outside_walls": 0,
+ "overflow": 0,
+ "pressure_gradient": -115.52533277219128,
+ "pressure_gradient_exact": -120.0,
+ "pressure_gradient_error": -0.0372888935650727,
+ "pressure_at_outlet_plane": -10.129261771815209,
+ "pressure_at_inlet_plane": 451.9720693169499,
+ "pressure_drop_exact": 480.0,
+ "profile_errors": {
+  "inlet": {
+   "root_mean_square": 0.0002708667693125392,
+   "largest": 0.0006137663838490329,
+   "peak": 0.9988910679754458
+  },
+  "middle": {
+   "root_mean_square": 0.0005619912199983152,
+   "largest": 0.00089080847917448,
+   "peak": 0.999051912521404
+  },
+  "outlet": {
+   "root_mean_square": 0.001980456622075959,
+   "largest": 0.003690745483614514,
+   "peak": 0.9977668048667657
+  }
+ },
+ "flow_rate_mean": {
+  "inlet": 0.999651470157857,
+  "middle": 0.9992390973150338,
+  "outlet": 1.000103792811952
+ },
+ "flow_rate_deviation": {
+  "inlet": 0.007457556729466562,
+  "middle": 0.006406986842986509,
+  "outlet": 0.006120925063704459
+ },
+ "pressure_probe_mean": {
+  "inlet": 428.28250901937145,
+  "middle": 221.16887713532765,
+  "outlet": 20.182646710445134
+ },
+ "pressure_probe_deviation": {
+  "inlet": 6.687484918283317,
+  "middle": 5.002926515472998,
+  "outlet": 2.668406874819622
+ },
+ "steps_per_second": 1439.6082261810668
+}

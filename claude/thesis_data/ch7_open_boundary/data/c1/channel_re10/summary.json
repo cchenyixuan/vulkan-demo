@@ -1,0 +1,92 @@
+{
+ "name": "re10",
+ "parameters": {
+  "reynolds": 10.0,
+  "resolution": 40,
+  "length": 2.0,
+  "spacing": 0.025,
+  "support": 0.1,
+  "viscosity": 0.1,
+  "cfl": 0.020380434782608692,
+  "timestep": 0.0001358695652173913,
+  "sound": 15.0,
+  "end": 0.275,
+  "cadence": 100,
+  "pressure_gradient": -1200.0
+ },
+ "options": {
+  "start": "profile",
+  "ramp_time": 0.0,
+  "free_phase": false,
+  "relaxation_rate": 5.0,
+  "time": 30.0
+ },
+ "devices": [
+  1
+ ],
+ "steps": 220500,
+ "time": 29.95923913043478,
+ "window_start": 22.469429347826086,
+ "window_samples": 79,
+ "initial_fluid": 3200,
+ "final_fluid": 3180,
+ "born": [
+  48102,
+  0
+ ],
+ "deleted": [
+  188,
+  47934
+ ],
+ "failed": [
+  0,
+  0
+ ],
+ "balance": 0,
+ "outside_walls": 0,
+ "overflow": 0,
+ "pressure_gradient": -1168.8026773200893,
+ "pressure_gradient_exact": -1200.0,
+ "pressure_gradient_error": -0.025997768899925555,
+ "pressure_at_outlet_plane": 10.322172839104496,
+ "pressure_at_inlet_plane": 2347.927527479283,
+ "pressure_drop_exact": 2400.0,
+ "profile_errors": {
+  "inlet": {
+   "root_mean_square": 0.001469123230914096,
+   "largest": 0.0017488725153813611,
+   "peak": 1.0007745789868692
+  },
+  "middle": {
+   "root_mean_square": 0.0031635346480254033,
+   "largest": 0.003722613854480805,
+   "peak": 1.0028425681997073
+  },
+  "outlet": {
+   "root_mean_square": 0.004784283787463036,
+   "largest": 0.005431141713687415,
+   "peak": 1.0037629376199846
+  }
+ },
+ "flow_rate_mean": {
+  "inlet": 0.9987340134315048,
+  "middle": 0.999646074028945,
+  "outlet": 0.9978003912186838
+ },
+ "flow_rate_deviation": {
+  "inlet": 0.007729513486964963,
+  "middle": 0.007746560128908072,
+  "outlet": 0.010719541642463184
+ },
+ "pressure_probe_mean": {
+  "inlet": 2113.5723271556635,
+  "middle": 1179.4405589863568,
+  "outlet": 248.62396649462252
+ },
+ "pressure_probe_deviation": {
+  "inlet": 6.030493261052477,
+  "middle": 4.691734267424332,
+  "outlet": 4.170751858053199
+ },
+ "steps_per_second": 1692.3188057058398
+}

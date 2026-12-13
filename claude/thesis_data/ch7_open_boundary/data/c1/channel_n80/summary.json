@@ -1,0 +1,92 @@
+{
+ "name": "n80",
+ "parameters": {
+  "reynolds": 100.0,
+  "resolution": 80,
+  "length": 4.0,
+  "spacing": 0.0125,
+  "support": 0.05,
+  "viscosity": 0.01,
+  "cfl": 0.10190217391304349,
+  "timestep": 0.0003396739130434783,
+  "sound": 15.0,
+  "end": 0.1375,
+  "cadence": 100,
+  "pressure_gradient": -120.0
+ },
+ "options": {
+  "start": "profile",
+  "ramp_time": 0.0,
+  "free_phase": false,
+  "relaxation_rate": 5.0,
+  "time": 30.0
+ },
+ "devices": [
+  1
+ ],
+ "steps": 88200,
+ "time": 29.959239130434785,
+ "window_start": 22.46942934782609,
+ "window_samples": 74,
+ "initial_fluid": 25600,
+ "final_fluid": 25573,
+ "born": [
+  192223,
+  0
+ ],
+ "deleted": [
+  523,
+  191727
+ ],
+ "failed": [
+  0,
+  0
+ ],
+ "balance": 0,
+ "outside_walls": 0,
+ "overflow": 0,
+ "pressure_gradient": -115.94089086671727,
+ "pressure_gradient_exact": -120.0,
+ "pressure_gradient_error": -0.03382590944402275,
+ "pressure_at_outlet_plane": -2.317347133215776,
+ "pressure_at_inlet_plane": 461.4462163336533,
+ "pressure_drop_exact": 480.0,
+ "profile_errors": {
+  "inlet": {
+   "root_mean_square": 0.00015466428544454942,
+   "largest": 0.0002456011996787577,
+   "peak": 0.999621795215286
+  },
+  "middle": {
+   "root_mean_square": 0.0006446110887585986,
+   "largest": 0.0008970457038983692,
+   "peak": 0.9998447159962871
+  },
+  "outlet": {
+   "root_mean_square": 0.0012302546191455897,
+   "largest": 0.001830545680845545,
+   "peak": 0.9998853515717953
+  }
+ },
+ "flow_rate_mean": {
+  "inlet": 1.0000994186475558,
+  "middle": 0.9994131904170924,
+  "outlet": 0.9984022507159278
+ },
+ "flow_rate_deviation": {
+  "inlet": 0.004951281594303458,
+  "middle": 0.0052372796202201635,
+  "outlet": 0.00488608990698123
+ },
+ "pressure_probe_mean": {
+  "inlet": 449.29622543550016,
+  "middle": 229.59743882168166,
+  "outlet": 12.691740269528507
+ },
+ "pressure_probe_deviation": {
+  "inlet": 1.2780851904092478,
+  "middle": 0.811702537873427,
+  "outlet": 0.8098512966622003
+ },
+ "steps_per_second": 1456.216637702869
+}

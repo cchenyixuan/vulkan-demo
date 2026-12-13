@@ -1,0 +1,74 @@
+{
+ "name": "nozzle_re500_n20_long_difference",
+ "parameters": {
+  "shape": "nozzle",
+  "reynolds": 500.0,
+  "resolution": 20,
+  "spacing": 0.05,
+  "support": 0.2,
+  "viscosity": 0.002,
+  "sound": 20.0,
+  "cfl": 0.15,
+  "timestep": 0.0015,
+  "cadence": 100,
+  "end": 0.55,
+  "inlet": -27.67128181961771,
+  "outlet": 66.0,
+  "delta_coefficient": 0.1,
+  "pressure_term": "difference",
+  "pressure_term_line": "  pressure_term: difference\n",
+  "density_diffusion": "true",
+  "viscous_number": 0.0138
+ },
+ "stations": [
+  -22.0,
+  -16.0,
+  -12.0,
+  -5.0,
+  -2.0,
+  0.0,
+  2.0,
+  4.0,
+  6.0,
+  8.0,
+  15.0,
+  20.0
+ ],
+ "sections": {
+  "pipe": -21.67128181961771,
+  "throat": -5.0,
+  "behind": 16.5,
+  "outlet": 63.0
+ },
+ "inlet_speed": 0.1111111111111111,
+ "largest_speed": 2.0,
+ "initial_fluid": 4628280,
+ "particle_volume": 0.0001249935370695688,
+ "flow_rate": 0.7853981633974483,
+ "end_reason": "stopped by the file stop",
+ "steps": 94500,
+ "time": 142.8,
+ "fluid": 4564475,
+ "balance": 0,
+ "born": [
+  893328,
+  404
+ ],
+ "deleted": [
+  0,
+  957537
+ ],
+ "failed": [
+  0,
+  0
+ ],
+ "outside_walls": 0,
+ "gradient_fallbacks": 0,
+ "correction_fallbacks": 0,
+ "overflow": 0,
+ "speed_maximum": 2.569677053350734,
+ "steps_per_second": 9.160970476481221,
+ "devices": [
+  0
+ ]
+}

@@ -1,0 +1,129 @@
+{
+ "name": "t4_m5_developed",
+ "parameters": {
+  "reynolds": 100.0,
+  "resolution": 40,
+  "length": 4.0,
+  "spacing": 0.025,
+  "support": 0.1,
+  "far_viscosity": 0.01,
+  "sound": 20.0,
+  "end": 0.275,
+  "pipe_radius": 0.5,
+  "kind": "micropolar",
+  "viscosity": 0.016,
+  "viscosity_transfer": -0.004,
+  "viscosity_rotation": 0.00015000000000000004,
+  "micro_inertia": 0.010000000000000002,
+  "coupling": 0.012,
+  "micropolar_length": 0.1,
+  "cfl": 0.15,
+  "timestep": 0.00075,
+  "cadence": 100
+ },
+ "options": {
+  "start": "profile",
+  "ramp_time": 0.0,
+  "relaxation_rate": 5.0,
+  "time": 12.0,
+  "inlet_spin": "developed"
+ },
+ "devices": [
+  1
+ ],
+ "cuts": [],
+ "steps": 16000,
+ "time": 12.0,
+ "window_start": 9.0,
+ "window_samples": 21,
+ "initial_fluid": 202239,
+ "final_fluid": 202224,
+ "fluid_mean": 202192.7142857143,
+ "born": [
+  606020,
+  0
+ ],
+ "deleted": [
+  0,
+  606035
+ ],
+ "failed": [
+  0,
+  0
+ ],
+ "balance": 0,
+ "outside_walls": 0,
+ "overflow": 0,
+ "pressure_gradient": -404.69686780912605,
+ "pressure_gradient_exact": -408.06256387763364,
+ "pressure_gradient_error": -0.008247990299636632,
+ "pressure_at_outlet_plane": -15.047764672943003,
+ "profile_errors": {
+  "x0.25": {
+   "velocity_root_mean_square": 0.00033486284464601866,
+   "velocity_on_axis": 1.0676687489446455,
+   "spin_root_mean_square_over_largest": 0.005070336492658344,
+   "spin_largest": 2.2744133994787696
+  },
+  "x0.75": {
+   "velocity_root_mean_square": 0.0007387422063885195,
+   "velocity_on_axis": 1.068346097446704,
+   "spin_root_mean_square_over_largest": 0.005458642304720151,
+   "spin_largest": 2.2727949977837625
+  },
+  "x1.25": {
+   "velocity_root_mean_square": 0.0009219579782882536,
+   "velocity_on_axis": 1.068790591685503,
+   "spin_root_mean_square_over_largest": 0.005498675994842255,
+   "spin_largest": 2.272305784772862
+  },
+  "x1.75": {
+   "velocity_root_mean_square": 0.0010146181963114414,
+   "velocity_on_axis": 1.0690186532385626,
+   "spin_root_mean_square_over_largest": 0.0055366954058097785,
+   "spin_largest": 2.2717037423033895
+  },
+  "x2.25": {
+   "velocity_root_mean_square": 0.0010965090252520657,
+   "velocity_on_axis": 1.0692790144452542,
+   "spin_root_mean_square_over_largest": 0.005612562747658225,
+   "spin_largest": 2.2714797232763466
+  },
+  "x2.75": {
+   "velocity_root_mean_square": 0.0011648572565980237,
+   "velocity_on_axis": 1.06944511059003,
+   "spin_root_mean_square_over_largest": 0.005724567479925188,
+   "spin_largest": 2.271577150686703
+  },
+  "x3.25": {
+   "velocity_root_mean_square": 0.001268188831906199,
+   "velocity_on_axis": 1.0695832580348166,
+   "spin_root_mean_square_over_largest": 0.005808254251342157,
+   "spin_largest": 2.271978531741863
+  },
+  "x3.75": {
+   "velocity_root_mean_square": 0.0010989626748443883,
+   "velocity_on_axis": 1.0663421800804798,
+   "spin_root_mean_square_over_largest": 0.007794287045037559,
+   "spin_largest": 2.2738951740550553
+  }
+ },
+ "flow_rate_mean": {
+  "inlet": 0.9994614585903618,
+  "middle": 1.0003806135004571,
+  "outlet": 0.9997767292357455
+ },
+ "flow_rate_deviation": {
+  "inlet": 0.00412713867135002,
+  "middle": 0.0016882343079086101,
+  "outlet": 0.002137317546725932
+ },
+ "pressure_probe_deviation": {
+  "inlet": 1.529363108906909,
+  "middle": 1.0816011475087615,
+  "outlet": 0.892665460689319
+ },
+ "steps_per_second": 48.43684113178332,
+ "spin_largest_exact": 2.2814901295897707,
+ "velocity_on_axis_exact": 1.068948847705781
+}

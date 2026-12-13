@@ -1,0 +1,106 @@
+{
+ "name": "t3_a4_ramp",
+ "parameters": {
+  "reynolds": 400.0,
+  "resolution": 20,
+  "length": 4.0,
+  "spacing": 0.05,
+  "support": 0.2,
+  "far_viscosity": 0.0025,
+  "sound": 20.0,
+  "end": 0.55,
+  "pipe_radius": 0.5,
+  "kind": "newtonian",
+  "viscosity": 0.0025,
+  "coupling": 0.0,
+  "cfl": 0.15,
+  "timestep": 0.0015,
+  "cadence": 100,
+  "period_steps": 26400,
+  "frequency": 0.15866629563584814,
+  "womersley": 3.9832938083431424,
+  "oscillation": 0.5
+ },
+ "options": {
+  "start": "profile",
+  "ramp_time": 20.0,
+  "relaxation_rate": 5.0,
+  "time": 158.4,
+  "inlet_spin": "half_vorticity"
+ },
+ "devices": [
+  0
+ ],
+ "cuts": [],
+ "steps": 105600,
+ "time": 158.4,
+ "window_start": 121.275,
+ "window_samples": 8,
+ "initial_fluid": 25280,
+ "final_fluid": 25182,
+ "fluid_mean": 25254.125,
+ "born": [
+  985388,
+  0
+ ],
+ "deleted": [
+  0,
+  985486
+ ],
+ "failed": [
+  0,
+  0
+ ],
+ "balance": 0,
+ "outside_walls": 0,
+ "overflow": 0,
+ "pressure_gradient": -79.1653644249791,
+ "pressure_gradient_exact": -80.0,
+ "pressure_gradient_error": -0.010432944687761236,
+ "pressure_at_outlet_plane": -35.61067794785856,
+ "profile_errors": {
+  "inlet": {
+   "velocity_root_mean_square": 0.005261939231463088,
+   "velocity_on_axis": 0.994153281673789
+  },
+  "middle": {
+   "velocity_root_mean_square": 0.007496613568599425,
+   "velocity_on_axis": 1.004073696436396
+  },
+  "outlet": {
+   "velocity_root_mean_square": 0.013340106797617447,
+   "velocity_on_axis": 1.0243113979645306
+  }
+ },
+ "flow_rate_mean": {
+  "inlet": 1.0019315377631537,
+  "middle": 0.998378096714607,
+  "outlet": 0.9989134908695794
+ },
+ "flow_rate_deviation": {
+  "inlet": 0.3502813542797852,
+  "middle": 0.3548014602971144,
+  "outlet": 0.3515922038580567
+ },
+ "pressure_probe_deviation": {
+  "inlet": 434.710718439904,
+  "middle": 327.9237891133594,
+  "outlet": 221.38777450038648
+ },
+ "steps_per_second": 205.3493259446703,
+ "phase_errors": [
+  0.0032707961260243887,
+  0.0013927824188970095,
+  0.0010235452311935778,
+  0.0014054687211032483,
+  0.0006562221730699664,
+  0.0033316152735865536,
+  0.005100390750314363,
+  0.005099742301139702
+ ],
+ "pressure_slope_mean": -79.08250375652585,
+ "pressure_harmonic_amplitude": 111.7637417726234,
+ "pressure_harmonic_amplitude_exact": 112.5030852920313,
+ "pressure_harmonic_amplitude_error": -0.006571762165355155,
+ "pressure_harmonic_phase_error_degrees": -1.7657165461973583
+}

@@ -1,0 +1,64 @@
+{
+ "name": "check_pipe_mesh",
+ "parameters": {
+  "shape": "pipe",
+  "reynolds": 100.0,
+  "resolution": 20,
+  "spacing": 0.05,
+  "support": 0.2,
+  "viscosity": 0.01,
+  "sound": 20.0,
+  "cfl": 0.15,
+  "timestep": 0.0015,
+  "cadence": 100,
+  "end": 0.55,
+  "inlet": 0.0,
+  "outlet": 4.0,
+  "viscous_number": 0.06899999999999999
+ },
+ "stations": [
+  0.5,
+  1.0,
+  1.5,
+  2.0,
+  2.5,
+  3.0,
+  3.5
+ ],
+ "sections": {
+  "inlet": 0.5,
+  "middle": 2.0,
+  "outlet": 3.5
+ },
+ "inlet_speed": 1.0,
+ "largest_speed": 2.0,
+ "initial_fluid": 25281,
+ "particle_volume": 0.00012426694567421357,
+ "flow_rate": 0.7853981633974483,
+ "end_reason": "reached the given time",
+ "steps": 7200,
+ "time": 10.8,
+ "fluid": 25215,
+ "balance": 0,
+ "born": [
+  70138,
+  0
+ ],
+ "deleted": [
+  2014,
+  68190
+ ],
+ "failed": [
+  0,
+  0
+ ],
+ "outside_walls": 0,
+ "gradient_fallbacks": 0,
+ "correction_fallbacks": 0,
+ "overflow": 0,
+ "speed_maximum": 2.100254901105487,
+ "steps_per_second": 165.6627229545005,
+ "devices": [
+  1
+ ]
+}

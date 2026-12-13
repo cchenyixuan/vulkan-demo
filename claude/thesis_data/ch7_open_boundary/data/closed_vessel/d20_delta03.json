@@ -1,0 +1,152 @@
+[
+ {
+  "step": 200,
+  "acoustic_time": 30.0,
+  "alive": 32232,
+  "density_excess": 0.0025639443818408214,
+  "density_excess_core": 0.0025699775839385097,
+  "density_excess_near_wall": 0.00255234888572331,
+  "pressure": 1033.5006296513363,
+  "speed_maximum_over_sound": 0.00046821446746777
+ },
+ {
+  "step": 400,
+  "acoustic_time": 60.0,
+  "alive": 32232,
+  "density_excess": 0.001987733289569915,
+  "density_excess_core": 0.001992126885531409,
+  "density_excess_near_wall": 0.0019792890299394905,
+  "pressure": 799.8507157470369,
+  "speed_maximum_over_sound": 0.0003427414852436705
+ },
+ {
+  "step": 600,
+  "acoustic_time": 90.0,
+  "alive": 32232,
+  "density_excess": 0.0015606713171785191,
+  "density_excess_core": 0.0015639626978760646,
+  "density_excess_near_wall": 0.0015543410959681925,
+  "pressure": 627.1991713053537,
+  "speed_maximum_over_sound": 0.00025819261830277695
+ },
+ {
+  "step": 800,
+  "acoustic_time": 120.0,
+  "alive": 32232,
+  "density_excess": 0.0012366924032802817,
+  "density_excess_core": 0.0012392004859071992,
+  "density_excess_near_wall": 0.0012318686775236731,
+  "pressure": 496.5161804905539,
+  "speed_maximum_over_sound": 0.00019677721669889912
+ },
+ {
+  "step": 1000,
+  "acoustic_time": 150.0,
+  "alive": 32232,
+  "density_excess": 0.000987020973799435,
+  "density_excess_core": 0.0009889658060151518,
+  "density_excess_near_wall": 0.0009832784686920615,
+  "pressure": 395.9794395278245,
+  "speed_maximum_over_sound": 0.00015590039076306705
+ },
+ {
+  "step": 1200,
+  "acoustic_time": 180.0,
+  "alive": 32232,
+  "density_excess": 0.0007920279402011676,
+  "density_excess_core": 0.0007935518630575178,
+  "density_excess_near_wall": 0.0007890933823908597,
+  "pressure": 317.56498744867076,
+  "speed_maximum_over_sound": 0.00012202768554855994
+ },
+ {
+  "step": 1400,
+  "acoustic_time": 210.0,
+  "alive": 32232,
+  "density_excess": 0.0006381729680533521,
+  "density_excess_core": 0.0006393785526315199,
+  "density_excess_near_wall": 0.0006358494996732134,
+  "pressure": 255.75844983943315,
+  "speed_maximum_over_sound": 9.749914888386244e-05
+ },
+ {
+  "step": 1600,
+  "acoustic_time": 240.0,
+  "alive": 32232,
+  "density_excess": 0.0005158719890694385,
+  "density_excess_core": 0.0005168317389772081,
+  "density_excess_near_wall": 0.0005140202640132596,
+  "pressure": 206.66843568778683,
+  "speed_maximum_over_sound": 7.616458604592838e-05
+ },
+ {
+  "step": 1800,
+  "acoustic_time": 270.0,
+  "alive": 32232,
+  "density_excess": 0.0004180293524187473,
+  "density_excess_core": 0.0004187970359470494,
+  "density_excess_near_wall": 0.00041654737911622775,
+  "pressure": 167.42159710133984,
+  "speed_maximum_over_sound": 6.107338094070846e-05
+ },
+ {
+  "step": 2000,
+  "acoustic_time": 300.0,
+  "alive": 32232,
+  "density_excess": 0.00033944565774790547,
+  "density_excess_core": 0.0003400628018910279,
+  "density_excess_near_wall": 0.00033825347043547893,
+  "pressure": 135.91661741929423,
+  "speed_maximum_over_sound": 4.669148258245054e-05
+ },
+ {
+  "step": 2200,
+  "acoustic_time": 330.0,
+  "alive": 32232,
+  "density_excess": 0.0002760497869709333,
+  "density_excess_core": 0.0002765471102113004,
+  "density_excess_near_wall": 0.00027508880210747044,
+  "pressure": 110.5114070769722,
+  "speed_maximum_over_sound": 3.6752084974173385e-05
+ },
+ {
+  "step": 2400,
+  "acoustic_time": 360.0,
+  "alive": 32232,
+  "density_excess": 0.00022479449704082555,
+  "density_excess_core": 0.00022519698630274476,
+  "density_excess_near_wall": 0.00022401590164400353,
+  "pressure": 89.97846469254256,
+  "speed_maximum_over_sound": 2.9355186854758594e-05
+ },
+ {
+  "step": 2600,
+  "acoustic_time": 390.0,
+  "alive": 32232,
+  "density_excess": 0.0001832537936419243,
+  "density_excess_core": 0.0001835800805962684,
+  "density_excess_near_wall": 0.0001826218226355092,
+  "pressure": 73.34183105862623,
+  "speed_maximum_over_sound": 2.3469719286304792e-05
+ },
+ {
+  "step": 2800,
+  "acoustic_time": 420.0,
+  "alive": 32232,
+  "density_excess": 0.0001495246387528404,
+  "density_excess_core": 0.00014978994723313654,
+  "density_excess_near_wall": 0.00014901034809611247,
+  "pressure": 59.83669338986133,
+  "speed_maximum_over_sound": 1.9124266125276047e-05
+ },
+ {
+  "step": 3000,
+  "acoustic_time": 450.0,
+  "alive": 32232,
+  "density_excess": 0.00012209952884378872,
+  "density_excess_core": 0.00012231536499140994,
+  "density_excess_near_wall": 0.0001216810228092946,
+  "pressure": 48.85770667010544,
+  "speed_maximum_over_sound": 1.5695810265695903e-05
+ }
+]

@@ -1,0 +1,87 @@
+{
+ "name": "t2_n32",
+ "parameters": {
+  "reynolds": 100.0,
+  "resolution": 32,
+  "length": 4.0,
+  "spacing": 0.03125,
+  "support": 0.125,
+  "far_viscosity": 0.01,
+  "sound": 20.0,
+  "end": 0.34375,
+  "pipe_radius": 0.5,
+  "kind": "newtonian",
+  "viscosity": 0.01,
+  "coupling": 0.0,
+  "cfl": 0.15,
+  "timestep": 0.0009375,
+  "cadence": 100
+ },
+ "options": {
+  "start": "profile",
+  "ramp_time": 0.0,
+  "relaxation_rate": 5.0,
+  "time": 20.0,
+  "inlet_spin": "half_vorticity"
+ },
+ "devices": [
+  1
+ ],
+ "cuts": [],
+ "steps": 21400,
+ "time": 20.0625,
+ "window_start": 15.046875,
+ "window_samples": 27,
+ "initial_fluid": 103936,
+ "final_fluid": 104079,
+ "fluid_mean": 104068.07407407407,
+ "born": [
+  527026,
+  0
+ ],
+ "deleted": [
+  6230,
+  520653
+ ],
+ "failed": [
+  0,
+  0
+ ],
+ "balance": 0,
+ "outside_walls": 0,
+ "overflow": 0,
+ "pressure_gradient": -314.2323061429239,
+ "pressure_gradient_exact": -320.0,
+ "pressure_gradient_error": -0.018024043303362824,
+ "pressure_at_outlet_plane": -12.203310396662118,
+ "profile_errors": {
+  "inlet": {
+   "velocity_root_mean_square": 0.0006484739068438973,
+   "velocity_on_axis": 0.9976011552470071
+  },
+  "middle": {
+   "velocity_root_mean_square": 0.001228978930902726,
+   "velocity_on_axis": 0.9967240516728179
+  },
+  "outlet": {
+   "velocity_root_mean_square": 0.002613317695891118,
+   "velocity_on_axis": 0.9943614446598551
+  }
+ },
+ "flow_rate_mean": {
+  "inlet": 1.001035488142736,
+  "middle": 0.9991585894596037,
+  "outlet": 1.001184336174007
+ },
+ "flow_rate_deviation": {
+  "inlet": 0.004203672563980225,
+  "middle": 0.0031491412182961024,
+  "outlet": 0.0029921051996966426
+ },
+ "pressure_probe_deviation": {
+  "inlet": 3.128185180124245,
+  "middle": 2.1819458949016455,
+  "outlet": 2.2798447911096775
+ },
+ "steps_per_second": 141.37598703407252
+}

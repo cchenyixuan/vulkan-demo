@@ -1,0 +1,152 @@
+[
+ {
+  "step": 200,
+  "acoustic_time": 30.0,
+  "alive": 32232,
+  "density_excess": 0.003299987792968695,
+  "density_excess_core": 0.003299987792968695,
+  "density_excess_near_wall": 0.003299987792968695,
+  "pressure": 1333.1351318359375,
+  "speed_maximum_over_sound": 0.0
+ },
+ {
+  "step": 400,
+  "acoustic_time": 60.0,
+  "alive": 32232,
+  "density_excess": 0.003299987792968695,
+  "density_excess_core": 0.003299987792968695,
+  "density_excess_near_wall": 0.003299987792968695,
+  "pressure": 1333.1351318359375,
+  "speed_maximum_over_sound": 0.0
+ },
+ {
+  "step": 600,
+  "acoustic_time": 90.0,
+  "alive": 32232,
+  "density_excess": 0.003299987792968695,
+  "density_excess_core": 0.003299987792968695,
+  "density_excess_near_wall": 0.003299987792968695,
+  "pressure": 1333.1351318359375,
+  "speed_maximum_over_sound": 0.0
+ },
+ {
+  "step": 800,
+  "acoustic_time": 120.0,
+  "alive": 32232,
+  "density_excess": 0.003299987792968695,
+  "density_excess_core": 0.003299987792968695,
+  "density_excess_near_wall": 0.003299987792968695,
+  "pressure": 1333.1351318359375,
+  "speed_maximum_over_sound": 0.0
+ },
+ {
+  "step": 1000,
+  "acoustic_time": 150.0,
+  "alive": 32232,
+  "density_excess": 0.003299987792968695,
+  "density_excess_core": 0.003299987792968695,
+  "density_excess_near_wall": 0.003299987792968695,
+  "pressure": 1333.1351318359375,
+  "speed_maximum_over_sound": 0.0
+ },
+ {
+  "step": 1200,
+  "acoustic_time": 180.0,
+  "alive": 32232,
+  "density_excess": 0.003299987792968695,
+  "density_excess_core": 0.003299987792968695,
+  "density_excess_near_wall": 0.003299987792968695,
+  "pressure": 1333.1351318359375,
+  "speed_maximum_over_sound": 0.0
+ },
+ {
+  "step": 1400,
+  "acoustic_time": 210.0,
+  "alive": 32232,
+  "density_excess": 0.003299987792968695,
+  "density_excess_core": 0.003299987792968695,
+  "density_excess_near_wall": 0.003299987792968695,
+  "pressure": 1333.1351318359375,
+  "speed_maximum_over_sound": 0.0
+ },
+ {
+  "step": 1600,
+  "acoustic_time": 240.0,
+  "alive": 32232,
+  "density_excess": 0.003299987792968695,
+  "density_excess_core": 0.003299987792968695,
+  "density_excess_near_wall": 0.003299987792968695,
+  "pressure": 1333.1351318359375,
+  "speed_maximum_over_sound": 0.0
+ },
+ {
+  "step": 1800,
+  "acoustic_time": 270.0,
+  "alive": 32232,
+  "density_excess": 0.003299987792968695,
+  "density_excess_core": 0.003299987792968695,
+  "density_excess_near_wall": 0.003299987792968695,
+  "pressure": 1333.1351318359375,
+  "speed_maximum_over_sound": 0.0
+ },
+ {
+  "step": 2000,
+  "acoustic_time": 300.0,
+  "alive": 32232,
+  "density_excess": 0.003299987792968695,
+  "density_excess_core": 0.003299987792968695,
+  "density_excess_near_wall": 0.003299987792968695,
+  "pressure": 1333.1351318359375,
+  "speed_maximum_over_sound": 0.0
+ },
+ {
+  "step": 2200,
+  "acoustic_time": 330.0,
+  "alive": 32232,
+  "density_excess": 0.003299987792968695,
+  "density_excess_core": 0.003299987792968695,
+  "density_excess_near_wall": 0.003299987792968695,
+  "pressure": 1333.1351318359375,
+  "speed_maximum_over_sound": 0.0
+ },
+ {
+  "step": 2400,
+  "acoustic_time": 360.0,
+  "alive": 32232,
+  "density_excess": 0.003299987792968695,
+  "density_excess_core": 0.003299987792968695,
+  "density_excess_near_wall": 0.003299987792968695,
+  "pressure": 1333.1351318359375,
+  "speed_maximum_over_sound": 0.0
+ },
+ {
+  "step": 2600,
+  "acoustic_time": 390.0,
+  "alive": 32232,
+  "density_excess": 0.003299987792968695,
+  "density_excess_core": 0.003299987792968695,
+  "density_excess_near_wall": 0.003299987792968695,
+  "pressure": 1333.1351318359375,
+  "speed_maximum_over_sound": 0.0
+ },
+ {
+  "step": 2800,
+  "acoustic_time": 420.0,
+  "alive": 32232,
+  "density_excess": 0.003299987792968695,
+  "density_excess_core": 0.003299987792968695,
+  "density_excess_near_wall": 0.003299987792968695,
+  "pressure": 1333.1351318359375,
+  "speed_maximum_over_sound": 0.0
+ },
+ {
+  "step": 3000,
+  "acoustic_time": 450.0,
+  "alive": 32232,
+  "density_excess": 0.003299987792968695,
+  "density_excess_core": 0.003299987792968695,
+  "density_excess_near_wall": 0.003299987792968695,
+  "pressure": 1333.1351318359375,
+  "speed_maximum_over_sound": 0.0
+ }
+]

@@ -1,0 +1,74 @@
+{
+ "name": "check_pipe8_delta0.03",
+ "parameters": {
+  "shape": "pipe",
+  "reynolds": 100.0,
+  "resolution": 20,
+  "spacing": 0.05,
+  "support": 0.2,
+  "viscosity": 0.01,
+  "sound": 20.0,
+  "cfl": 0.15,
+  "timestep": 0.0015,
+  "cadence": 100,
+  "end": 0.55,
+  "inlet": 0.0,
+  "outlet": 8.0,
+  "delta_coefficient": 0.03,
+  "density_diffusion": "true",
+  "viscous_number": 0.06899999999999999
+ },
+ "stations": [
+  0.5,
+  1.0,
+  1.5,
+  2.0,
+  2.5,
+  3.0,
+  3.5,
+  4.0,
+  4.5,
+  5.0,
+  5.5,
+  6.0,
+  6.5,
+  7.0,
+  7.5
+ ],
+ "sections": {
+  "inlet": 0.5,
+  "middle": 4.0,
+  "outlet": 7.5
+ },
+ "inlet_speed": 1.0,
+ "largest_speed": 2.0,
+ "initial_fluid": 50560,
+ "particle_volume": 0.0001242718612970646,
+ "flow_rate": 0.7853981633974483,
+ "end_reason": "reached the given time",
+ "steps": 9600,
+ "time": 14.4,
+ "fluid": 50602,
+ "balance": 0,
+ "born": [
+  93339,
+  0
+ ],
+ "deleted": [
+  2335,
+  90962
+ ],
+ "failed": [
+  0,
+  0
+ ],
+ "outside_walls": 0,
+ "gradient_fallbacks": 0,
+ "correction_fallbacks": 0,
+ "overflow": 0,
+ "speed_maximum": 2.162780819179701,
+ "steps_per_second": 151.74438180877434,
+ "devices": [
+  1
+ ]
+}
