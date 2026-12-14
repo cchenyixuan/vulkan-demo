@@ -1,0 +1,96 @@
+"""
+matched_onset.py - the onset Reynolds number of the micropolar groups of case B3 with the SPH bias of case B1 taken
+off at a matched fitting range (claude/app_cases_report.md, section 4.1).
+
+The straight line through A^2 against Re bends down, so its zero depends on how far above the onset the fitted runs
+lie (B1: 70.66 from Re 72, 73 and 68.00 from Re 75, 80). The bias of B1 is taken off only when B1 is fitted at the
+same Re / Re_c as the micropolar group: for a micropolar fit with zero Re_m through runs at Re_i, the Newtonian A^2 is
+interpolated (piecewise linear between the B1 runs with vortices) at Re_c,N * Re_i / Re_m, and Re_c,N is iterated
+until it is the zero of the line through those interpolated points. The corrected onset is Re_m * 68.19 / Re_c,N.
+
+    data/matched_onset.json   per group and fitting set: runs, zero, matched Newtonian points and zero, corrected
+                              onset, deviation from the linear theory
+
+Run from the repository root after quicklook.py:  python claude/thesis_data/ch7_taylor_couette/matched_onset.py
+"""
+import json
+import pathlib
+
+import numpy as np
+
+HERE = pathlib.Path(__file__).resolve().parent
+TABLE = HERE / "data" / "taylor_couette.json"
+OUTPUT = HERE / "data" / "matched_onset.json"
+VORTEX_THRESHOLD = 1.01        # the criterion of the tool: middle torque over the laminar value
+# linear theory for infinite cylinders, kappa / mu = 3, j = l^2, Re with mu + kappa / 2, outer cylinder no-spin
+# (supplement of 2026-12-13); the key is (d / l, inner cylinder rotation)
+THEORY = {(2, "zero"): 102.1, (4, "zero"): 91.8, (2, "follow"): 94.9, (4, "follow"): 84.1}
+
+
+def group_key(row: dict) -> tuple:
+    parameters = row["parameters"]
+    return parameters["resolution"], parameters["gap_over_length"], parameters["inner_rotation"]
+
+
+def line_zero(reynolds_numbers, squared_amplitudes) -> float:
+    slope, intercept = np.polyfit(np.asarray(reynolds_numbers, float), np.asarray(squared_amplitudes, float), 1)
+    return float(-intercept / slope)
+
+
+def matched_newtonian_zero(ratios, newtonian_reynolds, newtonian_squared_amplitudes, first_guess: float) -> tuple:
+    newtonian_zero = first_guess
+    for iteration_index in range(200):
+        points = ratios * newtonian_zero
+        values = np.interp(points, newtonian_reynolds, newtonian_squared_amplitudes)
+        updated = line_zero(points, values)
+        if abs(updated - newtonian_zero) < 1e-9:
+            break
+        newtonian_zero = updated
+    return newtonian_zero, points
+
+
+def main() -> None:
+    table = json.loads(TABLE.read_text(encoding="utf-8"))
+    theory_newtonian = table["critical_reynolds_linear_theory"]
+    groups = {}
+    for row in table["runs"].values():
+        groups.setdefault(group_key(row), []).append(row)
+    newtonian = sorted((row for row in groups[(20, None, "zero")] if row["torque_middle_over_laminar"] > VORTEX_THRESHOLD),
+                       key=lambda row: row["parameters"]["reynolds"])
+    newtonian_reynolds = np.array([row["parameters"]["reynolds"] for row in newtonian], float)
+    newtonian_squared_amplitudes = np.array([row["amplitude"] ** 2 for row in newtonian])
+    result = {"newtonian_runs": [row["name"] for row in newtonian], "theory_newtonian": theory_newtonian, "groups": {}}
+    for (resolution, gap_over_length, inner_rotation), rows in sorted(groups.items(), key=str):
+        if gap_over_length is None or resolution != 20:
+            continue
+        theory = THEORY[(gap_over_length, inner_rotation)]
+        above = sorted((row for row in rows if row["torque_middle_over_laminar"] > VORTEX_THRESHOLD),
+                       key=lambda row: row["parameters"]["reynolds"])
+        # (runs taken, number of runs the set needs)
+        fitting_sets = {"first_two": (above[:2], 2), "first_three": (above[:3], 3), "second_and_third": (above[1:3], 2)}
+        entries = {}
+        for label, (fitted, needed) in fitting_sets.items():
+            if len(fitted) < needed:
+                continue
+            reynolds_numbers = np.array([row["parameters"]["reynolds"] for row in fitted], float)
+            micropolar_zero = line_zero(reynolds_numbers, [row["amplitude"] ** 2 for row in fitted])
+            ratios = reynolds_numbers / micropolar_zero
+            newtonian_zero, newtonian_points = matched_newtonian_zero(
+                ratios, newtonian_reynolds, newtonian_squared_amplitudes, theory_newtonian)
+            corrected = micropolar_zero * theory_newtonian / newtonian_zero
+            entries[label] = {"runs": [row["name"] for row in fitted], "zero": micropolar_zero,
+                              "ratios": ratios.tolist(), "newtonian_points": newtonian_points.tolist(),
+                              "newtonian_zero": newtonian_zero,
+                              "newtonian_bias": newtonian_zero / theory_newtonian - 1.0,
+                              "corrected": corrected, "deviation_from_theory": corrected / theory - 1.0}
+            print(f"m{gap_over_length} {inner_rotation:6s} {label:16s} Re {reynolds_numbers.astype(int).tolist()}: "
+                  f"zero {micropolar_zero:7.2f}; Newtonian at {np.round(newtonian_points, 1).tolist()} -> "
+                  f"{newtonian_zero:6.2f} ({100 * (newtonian_zero / theory_newtonian - 1):+.2f} %); corrected "
+                  f"{corrected:7.2f}, theory {theory}, {100 * (corrected / theory - 1):+.2f} %")
+        result["groups"][f"m{gap_over_length}_{inner_rotation}"] = {"theory": theory, "fits": entries}
+    OUTPUT.write_text(json.dumps(result, indent=1), encoding="utf-8", newline="\n")
+    print(f"[ch7_taylor_couette] {OUTPUT.relative_to(HERE.parents[2])}")
+
+
+if __name__ == "__main__":
+    main()

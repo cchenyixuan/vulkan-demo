@@ -1,0 +1,12 @@
+# Taylor-Couette flow with end plates re083_n20_m4, Re = 83, d / dx = 20, micropolar d / l = 4 (the inner cylinder zero)
+app_fluid:
+  kind: fluid
+  rest_density: 1000.0
+  viscosity: 0.01927710843373494
+  viscosity_transfer: -0.004819277108433735
+  viscosity_rotation: 0.0011295180722891568
+
+app_wall:
+  kind: boundary
+  rest_density: 1000.0
+  viscosity: 0.01927710843373494
