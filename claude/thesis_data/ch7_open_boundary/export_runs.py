@@ -28,7 +28,8 @@ RUNS = {"duct": ("nozzle_re500_n20", "nozzle_re500_n20_delta003", "nozzle_re500_
                  "stenosis_re500_n40_difference", "check_pipe_mesh", "check_pipe_mach001", "check_pipe8_delta0.03",
                  "check_pipe8_delta0.1", "check_pipe8_delta0.3", "check_pipe8_difference", "smoke_nozzle",
                  "check_nozzle_delta0.03", "check_nozzle_delta0.3", "check_nozzle_difference"),
-        "junction": ("junction_offset1_n32", "junction_offset0_n32", "junction_offset1_n40")}
+        "junction": ("junction_offset1_n32", "junction_offset0_n32", "junction_offset1_n40",
+                     "junction_offset0_n32_c40")}
 # the tests after the inlet fix (the runs without the harmonic's ramp are left out: they fail by design)
 FIXED = {"channel": ("base",), "pipe": ("t2", "t3_a4_ramp", "t3_a8_ramp", "t4_m5_developed", "t5_k2")}
 
