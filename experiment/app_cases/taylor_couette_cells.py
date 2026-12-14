@@ -303,6 +303,7 @@ def analyse(directory: pathlib.Path) -> dict:
         return float(np.mean([row[key] for row in block_rows]))
 
     couette = p["couette_torque"]
+    laminar = laminar_torque_over_couette(p)
     asymmetry = np.array([row["asymmetry"] for row in block_rows])
     result.update(
         block_end=float(block["time"]) / summary["time_unit"], samples=int(block["samples"]),
@@ -315,6 +316,8 @@ def analyse(directory: pathlib.Path) -> dict:
         torque_plates_over_couette=mean("torque_plates") / couette,
         torque_middle_over_couette=mean("torque_inner_middle") / (couette * 2.0 * MIDDLE / HEIGHT),
         torque_outer_middle_over_couette=mean("torque_outer_middle") / (couette * 2.0 * MIDDLE / HEIGHT),
+        laminar_torque_over_couette=laminar,
+        torque_middle_over_laminar=mean("torque_inner_middle") / (laminar * couette * 2.0 * MIDDLE / HEIGHT),
         torque_sum_over_inner=mean("torque_sum") / mean("torque_inner"),
         torque_inner_bins_over_couette=(np.mean([row["torque_inner_bins"] for row in block_rows], axis=0)
                                         / (couette * TORQUE_BIN / HEIGHT)).tolist(),
@@ -345,16 +348,34 @@ def command_analyse(arguments) -> int:
     return 0
 
 
+def laminar_torque_over_couette(p: dict) -> float:
+    """The torque of the laminar flow between infinite cylinders over T_C (the Newtonian one of viscosity
+    far_viscosity): 1 for the Newtonian fluid; for the micropolar fluid the closed form of
+    experiment/validation/micropolar_couette_reference.py with the walls' micro-rotation (the inner cylinder 0 or
+    Omega_i, the outer 0). It depends on l / d and kappa / mu only, not on Re."""
+    if p["kind"] != "micropolar":
+        return 1.0
+    from experiment.validation import micropolar_couette_reference as couette_reference
+    material = couette_reference.eringen_parameters_from_solver_parameters(
+        1.0, p["viscosity"], p["coupling"], p["viscosity_rotation"])
+    inner_spin = OMEGA if p["inner_rotation"] == "follow" else 0.0
+    solution = couette_reference.solve_micropolar_couette(
+        INNER, OUTER, material.shear_viscosity, material.coupling_viscosity, material.spin_viscosity,
+        OMEGA * INNER, 0.0, inner_spin, 0.0)
+    # the solution's torque is the moment of the outer fluid on the inner one (negative); T_C is per height HEIGHT
+    return float(-couette_reference.torque_per_unit_length_from_constant(solution) * HEIGHT / p["couette_torque"])
+
+
 def onset(rows: list) -> dict:
     """Re_c from the straight line of A^2 against Re through the runs just above the onset. A run is above the onset
-    when the torque on the middle part of the inner cylinder (|z| < 3 d) exceeds the Couette value by more than 1 %:
-    Taylor vortices in the middle raise it, the end plates' cells alone do not. The line takes the first three such
-    runs (the amplitude law holds near the onset only); the bracket is the largest Re without vortices and the
-    smallest Re with them."""
+    when the torque on the middle part of the inner cylinder (|z| < 3 d) exceeds the laminar value
+    (laminar_torque_over_couette: T_C for the Newtonian fluid) by more than 1 %: Taylor vortices in the middle raise
+    it, the end plates' cells alone do not. The line takes the first three such runs (the amplitude law holds near
+    the onset only); the bracket is the largest Re without vortices and the smallest Re with them."""
     rows = sorted(rows, key=lambda row: row["parameters"]["reynolds"])
     reynolds = np.array([row["parameters"]["reynolds"] for row in rows], dtype=np.float64)
     square = np.array([row["amplitude"] ** 2 for row in rows])
-    above = np.array([row["torque_middle_over_couette"] > 1.01 for row in rows])
+    above = np.array([row["torque_middle_over_laminar"] > 1.01 for row in rows])
     bracket = [float(reynolds[~above].max()) if (~above).any() else None,
                float(reynolds[above].min()) if above.any() else None]
     chosen = np.nonzero(above)[0][:3]
@@ -395,7 +416,8 @@ def command_table(arguments) -> int:
         wavelength = "-" if row["wavelength"] is None else f"{row['wavelength']:.3f}"
         print(f"{label:>24}: Re {row['parameters']['reynolds']:4d}, t = {row['time_units']:5.1f} "
               f"({row['end_reason']}); A {row['amplitude']:.5f}, cells {row['cells']:2d}, wavelength {wavelength} d; "
-              f"T / T_C {row['torque_inner_over_couette']:.4f} (middle {row['torque_middle_over_couette']:.4f}; outer "
+              f"T / T_C {row['torque_inner_over_couette']:.4f} (middle {row['torque_middle_over_couette']:.4f}, "
+              f"{row['torque_middle_over_laminar']:.4f} of the laminar value; outer "
               f"{row['torque_outer_over_couette']:+.4f}, plates {row['torque_plates_over_couette']:+.4f}); "
               f"m = 1 .. 4 of the mean u_z at z = 0 "
               + ", ".join(f"{value:.1e}" for value in row["mode_amplitudes_of_mean_field"][0][1:]) + " U")

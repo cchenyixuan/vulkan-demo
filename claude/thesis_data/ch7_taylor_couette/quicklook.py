@@ -6,7 +6,8 @@ from data/.
     fig_b1_onset          (a) A^2 against Re (A = the largest |u_r| of the azimuthal mean at mid-gap within |z| < 3 d,
                           after its mean over the height is taken off), with the straight line through the runs above
                           the onset and its zero Re_c; (b) the torque on the inner cylinder over the laminar Couette
-                          torque T_C = 64 pi mu, whole height and the middle section |z| < 3 d
+                          torque T_C = 64 pi mu, whole height and the middle section |z| < 3 d; the dashed lines
+                          are the micropolar groups' laminar torques (infinite cylinders, closed form)
     fig_b2_stream_function   the Stokes stream function in the meridional plane at Re = 100 (z horizontal)
 
     data/taylor_couette.json   the table claude/app_cases/taylor_couette.json (copy)
@@ -99,6 +100,11 @@ def main() -> None:
                                    (torque_axis, [row["torque_middle_over_couette"] for row in rows], "none")):
             axis.plot(reynolds, values, linestyle="none", marker=marker, markersize=style.MARKER_SIZE, color=colour,
                       fillstyle=fill, label=LABELS.get(key, key) if (axis is onset_axis) else None)
+        # the laminar torque of the group between infinite cylinders (1 for the Newtonian fluid, drawn once below)
+        laminar = rows[0].get("laminar_torque_over_couette", 1.0)
+        if laminar != 1.0:
+            torque_axis.plot(reynolds[[0, -1]] + np.array([-2.0, 2.0]), [laminar, laminar], color=colour,
+                             linewidth=0.6, linestyle=(0, (2, 2)))
         onset = table["onsets"].get(key, {})
         if onset.get("critical_reynolds"):
             line = np.array([onset["critical_reynolds"], max(onset["fitted_reynolds"])])
