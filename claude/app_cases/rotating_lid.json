@@ -21,6 +21,173 @@
  },
  "height": 2.0,
  "runs": {
+  "re1000_n064": {
+   "name": "re1000_n064",
+   "parameters": {
+    "name": "re1000_n064",
+    "reynolds": 1000,
+    "resolution": 64,
+    "lid_rotation": "zero",
+    "far_viscosity": 0.001,
+    "spacing": 0.015625,
+    "support": 0.0625,
+    "sound": 10.0,
+    "cfl": 0.15,
+    "timestep": 0.0009375,
+    "kind": "newtonian",
+    "viscosity": 0.001,
+    "wall_viscosity": 0.001,
+    "coupling": 0.0,
+    "length": null,
+    "cadence": 1067,
+    "cadences_per_sample": 1
+   },
+   "particles": 1650176,
+   "devices": [
+    1
+   ],
+   "end_reason": "converged",
+   "converged_at": 300.09375,
+   "time_units": 300.09375,
+   "block_end": 300.09375,
+   "samples": 50,
+   "stagnation_points_from_rotating_lid": [],
+   "stagnation_points_from_stationary_lid": [],
+   "bubbles": [],
+   "axis_velocity_extremes": [
+    -0.1138870897677158,
+    0.0012367299088624632
+   ],
+   "stream_extreme": -0.009522262697969809,
+   "energy": 0.04921929360201663,
+   "angular_momentum": 0.36955383318556784,
+   "torque_lid": 0.03250930619845238,
+   "torque_side": -0.03188481236485688,
+   "torque_top": -0.00030666398804097417,
+   "torque_lid_inner": 0.02365457783331598,
+   "torque_side_upper": -0.01921087808781051,
+   "torque_sum_over_lid": 0.009776580392529354,
+   "angular_momentum_rate_over_lid": -3.8915487039548905e-05,
+   "torque_coefficient": 0.06501861239690476,
+   "asymmetry_instant_mean": [
+    [
+     0.03594247999999999,
+     0.036718360000000005,
+     0.03738063999999999,
+     0.03717256
+    ],
+    [
+     0.04910489999999999,
+     0.050231660000000004,
+     0.053774179999999984,
+     0.052990119999999995
+    ],
+    [
+     0.06197222,
+     0.06267299999999999,
+     0.06709986000000004,
+     0.07394402
+    ]
+   ],
+   "asymmetry_of_mean_field": [
+    [
+     0.005534595035222174,
+     0.005543212853607885,
+     0.006429981491815505,
+     0.004990236776087495
+    ],
+    [
+     0.008292878640137653,
+     0.007641178158135662,
+     0.0076870935834161555,
+     0.007048719502670407
+    ],
+    [
+     0.007421818716379484,
+     0.010288911438889357,
+     0.008183011628080133,
+     0.010275743616745008
+    ]
+   ],
+   "mode_amplitudes_of_mean_field": [
+    [
+     0.0410498801885713,
+     0.0002271944630881318,
+     0.00022754822350035215,
+     0.0002639499698537575,
+     0.00020484862177099397
+    ],
+    [
+     0.0390025154818864,
+     0.00032344312755137384,
+     0.0002980251694125384,
+     0.0002998159864978982,
+     0.00027491779153037717
+    ],
+    [
+     0.03489436166009284,
+     0.0002589796264649917,
+     0.00035902499683727147,
+     0.00028554096721897335,
+     0.0003585655140890908
+    ]
+   ],
+   "mode_heights": [
+    0.5,
+    1.0,
+    1.5
+   ],
+   "speed_maximum": 0.898835876809927,
+   "density_error_maximum": 0.0035284171104430495,
+   "gradient_fallbacks": 0,
+   "steps_per_second": 42.047920517052106,
+   "comparisons": [
+    {
+     "end_time": 250.078125,
+     "pass": true,
+     "consecutive": false,
+     "detail": {
+      "torque_lid": {
+       "change": 0.00011650970840525756,
+       "limit": 0.002,
+       "pass": true
+      },
+      "energy": {
+       "change": 0.00046728013590042653,
+       "limit": 0.002,
+       "pass": true
+      },
+      "stagnation_points": {
+       "change": 0.0,
+       "limit": 0.005,
+       "pass": true
+      }
+     }
+    },
+    {
+     "end_time": 300.09375,
+     "pass": true,
+     "consecutive": true,
+     "detail": {
+      "torque_lid": {
+       "change": 5.0355804652864326e-05,
+       "limit": 0.002,
+       "pass": true
+      },
+      "energy": {
+       "change": 0.0005118217446896739,
+       "limit": 0.002,
+       "pass": true
+      },
+      "stagnation_points": {
+       "change": 0.0,
+       "limit": 0.005,
+       "pass": true
+      }
+     }
+    }
+   ]
+  },
   "re1492_n096": {
    "name": "re1492_n096",
    "parameters": {
