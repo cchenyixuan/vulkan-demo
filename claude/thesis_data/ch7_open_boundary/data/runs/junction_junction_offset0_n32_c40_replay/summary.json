@@ -22,41 +22,41 @@
  },
  "initial_fluid": 393616,
  "particle_volume": 3.0514476871176478e-05,
- "end_reason": "reached the given time",
- "steps": 88000,
- "time": 41.25,
+ "end_reason": "failed: overflow",
+ "steps": 180400,
+ "time": 85.078125,
  "window_means": {
-  "flow_lower": -0.7964934824650696,
-  "pressure_lower": 1.2398835879200494,
-  "head_flux_lower": -1.785126687797335,
-  "flow_upper": -0.5326952050379811,
-  "pressure_upper": 1.9291290745303034,
-  "head_flux_upper": -1.264911828306265,
-  "flow_left": 0.6678131931059957,
-  "pressure_left": 0.04156138961985419,
-  "head_flux_left": 0.47771158364828514,
-  "flow_right": 0.6658463944516895,
-  "pressure_right": 0.035497154811812495,
-  "head_flux_right": 0.4768060705648402,
-  "power_loss": 2.0955208618904746,
-  "left_share": 0.5007418505354663,
-  "inflow_over_given": 1.0154253596061076,
-  "outflow_over_given": 1.0188408756561793
+  "flow_lower": -0.7539806950410808,
+  "pressure_lower": 807.5216677949263,
+  "head_flux_lower": 30.908700963249636,
+  "flow_upper": -0.4999099772026264,
+  "pressure_upper": NaN,
+  "head_flux_upper": -1.1922613704242329,
+  "flow_left": 0.5845945578231285,
+  "pressure_left": 4999.212144087659,
+  "head_flux_left": -109421.79722886314,
+  "flow_right": 0.6250105118279414,
+  "pressure_right": -5388943.521712818,
+  "head_flux_right": 2195857.6156195328,
+  "power_loss": -2086465.5348302624,
+  "left_share": NaN,
+  "inflow_over_given": 0.9579019132051471,
+  "outflow_over_given": 0.9240702049151238
  },
- "developed_pipe_loss": 0.4418630790338688,
- "fluid": 396275,
- "balance": 0,
+ "developed_pipe_loss": 0.37910818937082197,
+ "fluid": 1898,
+ "balance": -435468,
  "born": [
-  1046888,
-  697788,
-  0,
-  0
+  2187304,
+  1458096,
+  23677,
+  21583
  ],
  "deleted": [
-  0,
-  0,
-  871709,
-  870308
+  41,
+  50,
+  1825576,
+  1821243
  ],
  "failed": [
   0,
@@ -64,13 +64,13 @@
   0,
   0
  ],
- "outside_walls": 0,
- "gradient_fallbacks": 0,
- "correction_fallbacks": 0,
- "overflow": 0,
- "speed_maximum": 3.6006670414668025,
- "steps_per_second": 76.29581750200948,
+ "outside_walls": 71,
+ "gradient_fallbacks": 92651,
+ "correction_fallbacks": 129568,
+ "overflow": 60,
+ "speed_maximum": 6423.690250249295,
+ "steps_per_second": 172.82793712292872,
  "devices": [
-  1
+  0
  ]
 }

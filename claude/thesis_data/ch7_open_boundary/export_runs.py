@@ -11,7 +11,8 @@ data/, so that the thesis figures can be drawn without the run directories.
                                        convergence.jsonl, summary.json; for the nozzle run of the short outlet also
                                        the series up to its two failures after a resume; for the run without offset
                                        at c0 = 40 U (failed at t = 36.1) also its replay from the checkpoint at
-                                       t = 30.9 to 41.25 (junction_offset0_n32_c40_replay)
+                                       t = 30.9 (junction_offset0_n32_c40_replay; to 41.25, then continued
+                                       towards 120 from its checkpoint, failed at t = 85.1)
 
 Run from the repository root:  python claude/thesis_data/ch7_open_boundary/export_runs.py
 """

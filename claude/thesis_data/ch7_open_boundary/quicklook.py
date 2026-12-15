@@ -52,7 +52,9 @@ STENOSIS_RUNS = {"stenosis_re500_n40_difference": "pressure term: difference",
                  "stenosis_re500_n40": "default pressure term"}
 JUNCTION_RUNS = {"junction_offset1_n32": "offset $D$", "junction_offset0_n32": "no offset",
                  "junction_offset1_n40": r"offset $D$, $D/\Delta x = 40$",
-                 "junction_offset0_n32_c40": r"no offset, $c_0 = 40U$"}
+                 # c0 = 40 U: the replay from the checkpoint at t = 30.9 (the same trajectory as the first run up
+                 # to there, failed at t = 85.1; the first run failed at t = 36.1)
+                 "junction_offset0_n32_c40_replay": r"no offset, $c_0 = 40U$"}
 REFERENCE_MARKERS = ("o", "s", "^", "D", "v")
 
 
