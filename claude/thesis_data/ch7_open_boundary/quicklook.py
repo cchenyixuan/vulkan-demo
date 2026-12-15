@@ -199,9 +199,12 @@ def junction_figures() -> None:
                          color="white", linewidth=0.4, density=1.6, arrowsize=0.4)
         summary = json.loads((DATA / f"{name}_summary.json").read_text(encoding="utf-8"))
         means = summary["window_means"]
-        # two lines: the run; the left outlet's share of the outflow and the power loss over rho U^3 D^2
-        panel.set_title(f"{JUNCTION_RUNS[name]}\nshare {means['left_share']:.3f}, loss {means['power_loss']:.2f}",
-                        fontsize=style.FONT_SIZE - 2)
+        # two lines: the run; the left outlet's share of the outflow and the power loss over rho U^3 D^2 (a failed
+        # run's last window takes in the failure, so its title gives the time of the failure; the field is the last
+        # window written before it)
+        second_line = (f"failed at t = {summary['time']:.1f}" if summary["end_reason"].startswith("failed")
+                       else f"share {means['left_share']:.3f}, loss {means['power_loss']:.2f}")
+        panel.set_title(f"{JUNCTION_RUNS[name]}\n{second_line}", fontsize=style.FONT_SIZE - 2)
         panel.set_aspect("equal")
         panel.set_xlim(-2.5, 2.5)
         panel.set_ylim(-2.5, 2.5)

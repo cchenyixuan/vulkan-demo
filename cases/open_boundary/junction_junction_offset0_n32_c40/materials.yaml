@@ -1,0 +1,10 @@
+# an idealised cavopulmonary junction, caval offset 0 D, Reynolds number 500, the upper inflow 0.666667 of the lower one
+duct_fluid:
+  kind: fluid
+  rest_density: 1000.0
+  viscosity: 0.002
+
+duct_wall:
+  kind: boundary
+  rest_density: 1000.0
+  viscosity: 0.002

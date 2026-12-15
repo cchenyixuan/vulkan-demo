@@ -9,7 +9,9 @@ data/, so that the thesis figures can be drawn without the run directories.
     data/closed_vessel/<name>.json     the closed pipe at rest with a density excess (report 11.2): every sample
     data/runs/<tool>_<label>/          C2 - C4: series.jsonl (every sample: counters, flow rates, pressure drop),
                                        convergence.jsonl, summary.json; for the nozzle run of the short outlet also
-                                       the series up to its two failures after a resume
+                                       the series up to its two failures after a resume; for the run without offset
+                                       at c0 = 40 U (failed at t = 36.1) also its replay from the checkpoint at
+                                       t = 30.9 to 41.25 (junction_offset0_n32_c40_replay)
 
 Run from the repository root:  python claude/thesis_data/ch7_open_boundary/export_runs.py
 """
@@ -29,7 +31,7 @@ RUNS = {"duct": ("nozzle_re500_n20", "nozzle_re500_n20_delta003", "nozzle_re500_
                  "check_pipe8_delta0.1", "check_pipe8_delta0.3", "check_pipe8_difference", "smoke_nozzle",
                  "check_nozzle_delta0.03", "check_nozzle_delta0.3", "check_nozzle_difference"),
         "junction": ("junction_offset1_n32", "junction_offset0_n32", "junction_offset1_n40",
-                     "junction_offset0_n32_c40")}
+                     "junction_offset0_n32_c40", "junction_offset0_n32_c40_replay")}
 # the tests after the inlet fix (the runs without the harmonic's ramp are left out: they fail by design)
 FIXED = {"channel": ("base",), "pipe": ("t2", "t3_a4_ramp", "t3_a8_ramp", "t4_m5_developed", "t5_k2")}
 

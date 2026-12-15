@@ -1,0 +1,76 @@
+{
+ "name": "junction_offset0_n32_c40",
+ "parameters": {
+  "reynolds": 500.0,
+  "resolution": 32,
+  "offset": 0.0,
+  "length": 4.0,
+  "upper_flow": 0.6666666666666666,
+  "spacing": 0.03125,
+  "support": 0.125,
+  "viscosity": 0.002,
+  "sound": 40.0,
+  "cfl": 0.15,
+  "timestep": 0.00046875,
+  "cadence": 100,
+  "end": 0.34375,
+  "delta_coefficient": 0.1,
+  "density_diffusion": "true",
+  "pressure_term": "switch",
+  "pressure_term_line": "",
+  "viscous_number": 0.01104
+ },
+ "initial_fluid": 393616,
+ "particle_volume": 3.0514476871176478e-05,
+ "end_reason": "failed: overflow",
+ "steps": 75900,
+ "time": 36.09375,
+ "window_means": {
+  "flow_lower": -0.7561076678667795,
+  "pressure_lower": 16078.761995445331,
+  "head_flux_lower": -1925.2680569959582,
+  "flow_upper": -0.5004573404204742,
+  "pressure_upper": -9.145386731535096,
+  "head_flux_upper": -1.1929126412316309,
+  "flow_left": 0.6163365502183473,
+  "pressure_left": 33704.17624366875,
+  "head_flux_left": 2956.941251716472,
+  "flow_right": 0.6151269168327469,
+  "pressure_right": 1735444021.863081,
+  "head_flux_right": -1005913200.8883808,
+  "power_loss": 1005912170.4080988,
+  "left_share": NaN,
+  "inflow_over_given": 0.9599449554490794,
+  "outflow_over_given": 0.9407687904876723
+ },
+ "developed_pipe_loss": 0.3863497430384806,
+ "fluid": 2286,
+ "balance": -544673,
+ "born": [
+  912756,
+  608364,
+  84982,
+  76004
+ ],
+ "deleted": [
+  86,
+  61,
+  763819,
+  764797
+ ],
+ "failed": [
+  0,
+  0,
+  0,
+  0
+ ],
+ "outside_walls": 55,
+ "gradient_fallbacks": 259613,
+ "correction_fallbacks": 386619,
+ "overflow": 96,
+ "speed_maximum": 5950.892129658166,
+ "steps_per_second": 172.734024153905,
+ "devices": [
+  1
+ ]
+}
