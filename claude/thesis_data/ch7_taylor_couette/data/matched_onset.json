@@ -13,7 +13,24 @@
  "groups": {
   "m2_follow": {
    "theory": 94.9,
-   "fits": {}
+   "fits": {},
+   "above": [
+    "re109_n20_m2_follow"
+   ],
+   "single_run_estimates": {
+    "m2_zero": {
+     "matched_reynolds": 117.99306739219739,
+     "ratio": 1.1529198734084123,
+     "estimate": 94.5425632032519,
+     "deviation_from_theory": -0.0037664572892318615
+    },
+    "m4_zero": {
+     "matched_reynolds": 106.4625726072789,
+     "ratio": 1.1560089975857115,
+     "estimate": 94.28992354526918,
+     "deviation_from_theory": -0.006428624391262683
+    }
+   }
   },
   "m2_zero": {
    "theory": 102.1,
@@ -78,7 +95,13 @@
      "corrected": 102.3276624247614,
      "deviation_from_theory": 0.002229798479543632
     }
-   }
+   },
+   "above": [
+    "re112_n20_m2",
+    "re117_n20_m2",
+    "re128_n20_m2",
+    "re143_n20_m2"
+   ]
   },
   "m4_zero": {
    "theory": 91.8,
@@ -143,7 +166,13 @@
      "corrected": 92.11556353128502,
      "deviation_from_theory": 0.003437511234041679
     }
-   }
+   },
+   "above": [
+    "re101_n20_m4",
+    "re106_n20_m4",
+    "re115_n20_m4",
+    "re128_n20_m4"
+   ]
   }
  }
 }

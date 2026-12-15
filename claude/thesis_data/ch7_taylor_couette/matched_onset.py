@@ -8,8 +8,12 @@ same Re / Re_c as the micropolar group: for a micropolar fit with zero Re_m thro
 interpolated (piecewise linear between the B1 runs with vortices) at Re_c,N * Re_i / Re_m, and Re_c,N is iterated
 until it is the zero of the line through those interpolated points. The corrected onset is Re_m * 68.19 / Re_c,N.
 
+A group with a single run above the onset (m_l = 2 follow) gets an estimate from its amplitude alone (see the end of
+main()).
+
     data/matched_onset.json   per group and fitting set: runs, zero, matched Newtonian points and zero, corrected
-                              onset, deviation from the linear theory
+                              onset, deviation from the linear theory; for a single run above the onset, the
+                              estimate from each group with a line
 
 Run from the repository root after quicklook.py:  python claude/thesis_data/ch7_taylor_couette/matched_onset.py
 """
@@ -60,6 +64,7 @@ def main() -> None:
     newtonian_reynolds = np.array([row["parameters"]["reynolds"] for row in newtonian], float)
     newtonian_squared_amplitudes = np.array([row["amplitude"] ** 2 for row in newtonian])
     result = {"newtonian_runs": [row["name"] for row in newtonian], "theory_newtonian": theory_newtonian, "groups": {}}
+    above_by_group = {}
     for (resolution, gap_over_length, inner_rotation), rows in sorted(groups.items(), key=str):
         if gap_over_length is None or resolution != 20:
             continue
@@ -87,7 +92,35 @@ def main() -> None:
                   f"zero {micropolar_zero:7.2f}; Newtonian at {np.round(newtonian_points, 1).tolist()} -> "
                   f"{newtonian_zero:6.2f} ({100 * (newtonian_zero / theory_newtonian - 1):+.2f} %); corrected "
                   f"{corrected:7.2f}, theory {theory}, {100 * (corrected / theory - 1):+.2f} %")
-        result["groups"][f"m{gap_over_length}_{inner_rotation}"] = {"theory": theory, "fits": entries}
+        result["groups"][f"m{gap_over_length}_{inner_rotation}"] = {"theory": theory, "fits": entries,
+                                                                     "above": [row["name"] for row in above]}
+        above_by_group[f"m{gap_over_length}_{inner_rotation}"] = above
+    # a group with a single run above the onset has no line; its onset is estimated by the amplitude alone: the
+    # Re at which a group with a line reaches the same A^2, over that group's corrected onset (first-three fit), gives
+    # Re / Re_c at that amplitude, and the single run's Re divided by that ratio is the estimate. This
+    # assumes A^2 against Re / Re_c is the same curve in both groups (m_l = 2 and 4 no-spin agree to 0.3 %).
+    for key, above in above_by_group.items():
+        if len(above) != 1:
+            continue
+        single = above[0]
+        estimates = {}
+        for reference_key, reference_above in above_by_group.items():
+            reference_fit = result["groups"][reference_key]["fits"].get("first_three")
+            if reference_fit is None:
+                continue
+            reference_reynolds = [row["parameters"]["reynolds"] for row in reference_above]
+            reference_squared_amplitudes = [row["amplitude"] ** 2 for row in reference_above]
+            matched_reynolds = float(np.interp(single["amplitude"] ** 2, reference_squared_amplitudes,
+                                               reference_reynolds))
+            ratio = matched_reynolds / reference_fit["corrected"]
+            estimate = single["parameters"]["reynolds"] / ratio
+            theory = result["groups"][key]["theory"]
+            estimates[reference_key] = {"matched_reynolds": matched_reynolds, "ratio": ratio, "estimate": estimate,
+                                        "deviation_from_theory": estimate / theory - 1.0}
+            print(f"{key} single run {single['name']} (A^2 {single['amplitude'] ** 2:.5f}): {reference_key} reaches it "
+                  f"at Re {matched_reynolds:.2f}, Re / Re_c {ratio:.4f} -> estimate {estimate:.2f}, theory {theory}, "
+                  f"{100 * (estimate / theory - 1):+.2f} %")
+        result["groups"][key]["single_run_estimates"] = estimates
     OUTPUT.write_text(json.dumps(result, indent=1), encoding="utf-8", newline="\n")
     print(f"[ch7_taylor_couette] {OUTPUT.relative_to(HERE.parents[2])}")
 
