@@ -11,6 +11,10 @@
  ],
  "theory_newtonian": 68.2,
  "groups": {
+  "m2_follow": {
+   "theory": 94.9,
+   "fits": {}
+  },
   "m2_zero": {
    "theory": 102.1,
    "fits": {
