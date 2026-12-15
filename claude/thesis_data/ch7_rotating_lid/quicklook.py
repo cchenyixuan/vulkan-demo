@@ -110,11 +110,16 @@ def main() -> None:
     save(figure, "fig_a1_axis_velocity")
 
     # ---- a2: psi
-    names = sorted(runs, key=lambda name: (runs[name]["parameters"]["kind"], runs[name]["parameters"]["reynolds"],
+    names = sorted(runs, key=lambda name: (runs[name]["parameters"]["kind"] != "newtonian",
+                                           runs[name]["parameters"]["reynolds"],
                                            runs[name]["parameters"]["resolution"], name))
-    columns = max(1, len(names))
-    figure, axes = plt.subplots(1, columns, figsize=(min(style.WIDE, 1.5 * columns + 0.6), 3.4), squeeze=False)
-    for axis, name in zip(axes[0], names):
+    columns = max(1, min(5, len(names)))
+    rows = -(-len(names) // columns)
+    figure, axes = plt.subplots(rows, columns, figsize=(min(style.WIDE, 1.3 * columns + 0.6), 3.3 * rows),
+                                squeeze=False)
+    for axis in axes.flat[len(names):]:
+        axis.set_visible(False)
+    for axis, name in zip(axes.flat, names):
         block = block_of(name)
         stream = block["stream_function"].astype(np.float64)
         centres = 0.5 * (block["axial_edges"][1:] + block["axial_edges"][:-1])
@@ -129,14 +134,15 @@ def main() -> None:
         axis.set_aspect("equal")
         axis.set_xlim(0.0, 1.0)
         axis.set_ylim(0.0, height)
-        axis.set_xticks((0.0, 0.5, 1.0))
+        axis.set_xticks((0.0, 1.0))
         axis.set_xlabel(style.math(r"r\,/\,R"))
         p = runs[name]["parameters"]
-        axis.set_title(f"Re {p['reynolds']}, {p['resolution']}" + ("" if p["kind"] == "newtonian" else
-                                                                    (", mp" + (" follow" if p["lid_rotation"] == "follow"
-                                                                               else ""))),
+        variant = "" if p["kind"] == "newtonian" else ("\nmp, lid follow" if p["lid_rotation"] == "follow"
+                                                         else "\nmp, lid no-spin")
+        axis.set_title(f"Re {p['reynolds']}, R/dx {p['resolution']}" + variant,
                        fontsize=style.FONT_SIZE - 2.0, pad=3.0)
-    axes[0][0].set_ylabel(style.math(r"z\,/\,R"))
+    for row_axes in axes:
+        row_axes[0].set_ylabel(style.math(r"z\,/\,R"))
     figure.tight_layout()
     save(figure, "fig_a2_stream_function")
 
