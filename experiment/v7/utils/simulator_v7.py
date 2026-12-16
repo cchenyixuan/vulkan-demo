@@ -817,6 +817,7 @@ TRANSPORT_SET0_BINDINGS = DEFRAG_SET0_BINDINGS
 # case builds exactly the lists above.
 MICROPOLAR_DEFRAG_SET0_BINDINGS = (18, 19)        # angular_velocity, angular_acceleration (both read after a defrag)
 _MICROPOLAR_SUFFIX = "_micropolar"                # compile_shaders_v7.MICROPOLAR_SUFFIX
+_MICROPOLAR_FREE_WALL_SUFFIX = "_free_wall"       # compile_shaders_v7.MICROPOLAR_FREE_WALL_SUFFIX (force only)
 # the kernels besides force with a MICROPOLAR build (compile_shaders_v7.MICROPOLAR_KERNELS)
 MICROPOLAR_KERNEL_MODULES = ("predict", "bootstrap_half_kick", "defrag", "ghost_send_lanes", "expand_ghost_lists",
                              "install_migrations")
@@ -3027,6 +3028,9 @@ class SphSimulatorV7:
             if self.case.physics.micropolar_initial == "half_vorticity":
                 raise ValueError("physics.micropolar.initial half_vorticity: one slab only in this round (the "
                                  "bootstrap's extra pass does not exchange w before the bootstrap force)")
+        if getattr(self.case.physics, "micropolar_wall_micro_rotation", "body") == "free":
+            # physics.micropolar.wall_micro_rotation: free (the MICROPOLAR_FREE_WALL builds of force)
+            return _MICROPOLAR_SUFFIX + _MICROPOLAR_FREE_WALL_SUFFIX
         return _MICROPOLAR_SUFFIX
 
     def _micropolar_entries(self) -> list:

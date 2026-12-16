@@ -172,6 +172,13 @@ MICROPOLAR_VARIANTS = (
         *(("WALL_CROSSING_NEAR_WALL_LANES",) if lanes else ()), "MICROPOLAR"))
       for items in ((), ("zero_z",)) for factored in (False, True) for lanes in (False, True)),
 )
+# The free wall of the micro-rotation (physics.micropolar.wall_micro_rotation: free; shaders/micropolar.glsl,
+# claude/micropolar_mechanism_report.md, the scan of kappa): force's MICROPOLAR builds once more with
+# MICROPOLAR_FREE_WALL (<module>_micropolar_free_wall). The other MICROPOLAR kernels do not read a wall.
+MICROPOLAR_FREE_WALL_SUFFIX = "_free_wall"
+MICROPOLAR_FREE_WALL_VARIANTS = tuple(
+    (name + MICROPOLAR_FREE_WALL_SUFFIX, source, (*macros, "MICROPOLAR_FREE_WALL"))
+    for name, source, macros in MICROPOLAR_VARIANTS if source == "force_lean.comp")
 
 # General geometry phase 2, round 6 (triangle meshes; shaders/wall_boundary.glsl, the WALL_CROSSING_MESH section): the
 # WALL_CROSSING_MESH builds of crossing's modules (<module>_mesh, the copies with the macro: the signed-distance
@@ -256,6 +263,8 @@ SHADER_VARIANTS = (
     ("predict_position_compensation", "predict.comp", ("POSITION_COMPENSATION",)),
     # the micropolar terms on wall_boundary crossing (MICROPOLAR_VARIANTS above)
     *MICROPOLAR_VARIANTS,
+    # the free wall of the micro-rotation (MICROPOLAR_FREE_WALL_VARIANTS above)
+    *MICROPOLAR_FREE_WALL_VARIANTS,
     # general geometry phase 2 round 6: triangle meshes (MESH_VARIANTS above)
     *MESH_VARIANTS,
     # general geometry phase 2 round 6: the wall-volume experiment (WALL_VOLUME_VARIANTS above), and the fluid

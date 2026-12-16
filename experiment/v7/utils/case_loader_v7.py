@@ -35,6 +35,7 @@ from experiment.v7.utils.case_v7 import (
     GridLayout,
     InitialParticles,
     MICROPOLAR_INITIAL_CHOICES,
+    MICROPOLAR_WALL_CHOICES,
     MICROPOLAR_READOUT_MAXIMUM_BODIES,
     KIND_BOUNDARY,
     KIND_FLUID,
@@ -659,7 +660,7 @@ def load_case_v7(case_yaml_path: str | pathlib.Path) -> CaseV7:
     # key of the geometry's bodies (micro_rotation).
     micropolar_block = phys.get("micropolar") or {}
     unknown_micropolar_keys = set(micropolar_block) - {"enabled", "micro_inertia", "initial", "readout_bodies",
-                                                       "diagnostics"}
+                                                       "diagnostics", "wall_micro_rotation"}
     if unknown_micropolar_keys:
         raise ValueError(f"physics.micropolar: unknown keys {sorted(unknown_micropolar_keys)}")
     micropolar_enabled = bool(micropolar_block.get("enabled", False))
@@ -670,6 +671,10 @@ def load_case_v7(case_yaml_path: str | pathlib.Path) -> CaseV7:
     if micropolar_initial not in MICROPOLAR_INITIAL_CHOICES:
         raise ValueError(f"physics.micropolar.initial: {micropolar_initial!r}, expected one of "
                          f"{', '.join(MICROPOLAR_INITIAL_CHOICES)}")
+    micropolar_wall_micro_rotation = str(micropolar_block.get("wall_micro_rotation", "body"))
+    if micropolar_wall_micro_rotation not in MICROPOLAR_WALL_CHOICES:
+        raise ValueError(f"physics.micropolar.wall_micro_rotation: {micropolar_wall_micro_rotation!r}, expected one "
+                         f"of {', '.join(MICROPOLAR_WALL_CHOICES)}")
     micropolar_readout_bodies = int(micropolar_block.get("readout_bodies", 0)) if micropolar_enabled else 0
     if not 0 <= micropolar_readout_bodies <= MICROPOLAR_READOUT_MAXIMUM_BODIES:
         raise ValueError(f"physics.micropolar.readout_bodies: {micropolar_readout_bodies}, expected 0 (off) to "
@@ -699,6 +704,8 @@ def load_case_v7(case_yaml_path: str | pathlib.Path) -> CaseV7:
         # physics.micropolar.diagnostics (default false): force also writes every particle's curl v and lap w
         # (micropolar.glsl, MICROPOLAR_DIAGNOSTICS); the run itself does not change
         micropolar_diagnostics=bool(micropolar_block.get("diagnostics", False)) and micropolar_enabled,
+        # physics.micropolar.wall_micro_rotation (default body): free = the MICROPOLAR_FREE_WALL builds of force
+        micropolar_wall_micro_rotation=micropolar_wall_micro_rotation if micropolar_enabled else "body",
     )
 
     # --- Numerics ---------------------------------------------------------
@@ -836,6 +843,14 @@ def load_case_v7(case_yaml_path: str | pathlib.Path) -> CaseV7:
             _print_micropolar_report(micropolar_coefficient_report(
                 name, material.viscosity, material.viscosity_transfer, material.viscosity_rotation,
                 micro_inertia, timestep, 2.0 * particle_radius))
+            if micropolar_wall_micro_rotation == "free":
+                # the free wall continues the fluid's own w into the wall: only without the diffusion of w (with
+                # xi > 0 the equation of w needs a wall condition, which this rule does not give)
+                if material.viscosity_rotation != 0.0:
+                    raise ValueError(f"physics.micropolar.wall_micro_rotation: free needs xi = 0 (material {name} "
+                                     f"has viscosity_rotation = {material.viscosity_rotation})")
+                print(f"[case_loader_v7]   wall_micro_rotation: free (a wall pair takes the fluid's own w continued "
+                      f"linearly; no body's micro-rotation is read)")
     # E39 B1: in 2-D every particle stays on z = 0 (positions are flattened below); the fused correction + density
     # kernel drops the z terms of its 2-D accumulators, which is exact only if nothing ever moves a particle in z.
     if dimension == 2:

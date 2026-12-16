@@ -42,6 +42,9 @@ layout(constant_id = 165) const float WALL_CROSSING_SHIFT_VOLUME_INVERSE_REFEREN
 #endif
 #include "micropolar.glsl"
 #endif
+#if defined(MICROPOLAR_FREE_WALL) && !defined(MICROPOLAR)
+#error MICROPOLAR_FREE_WALL is an item of the MICROPOLAR builds
+#endif
 
 // ============================================================================
 // force.comp - δ-plus WCSPH acceleration + particle shifting (stage 5).
@@ -323,6 +326,12 @@ void process_particle(uint self_particle_id) {
     vec3 curl_angular_velocity      = vec3(0.0);
     vec3 curl_velocity              = vec3(0.0);
     vec3 laplacian_angular_velocity = vec3(0.0);
+#ifdef MICROPOLAR_FREE_WALL
+    // the free wall (micropolar.glsl): g_f of each component of w over the fluid segment, a particle near a wall
+    vec3 fluid_angular_velocity_gradient_sum_x = vec3(0.0);
+    vec3 fluid_angular_velocity_gradient_sum_y = vec3(0.0);
+    vec3 fluid_angular_velocity_gradient_sum_z = vec3(0.0);
+#endif
 #ifdef LEAN_FORCE_FACTORED
     mat3 micropolar_correction_matrix = USE_KCG_CORRECTION
         ? unpack_correction_inverse(self_particle_id)
@@ -513,6 +522,16 @@ void process_particle(uint self_particle_id) {
                     laplacian_angular_velocity += 2.0 * neighbor_volume_dynamic * angular_velocity_difference
                         * dot(position_difference_neighbor_to_self, micropolar_kernel_gradient)
                         / (distance * distance + EPS_H_SQUARED);
+#ifdef MICROPOLAR_FREE_WALL
+                    // the free wall: g_f(w) += V_j (w_j - w_i) grad W_ij, component by component (the raw gradient,
+                    // as the pressure's g_f)
+                    if (self_wall_segment) {
+                        vec3 weighted_kernel_gradient = neighbor_volume_dynamic * kernel_gradient_raw;
+                        fluid_angular_velocity_gradient_sum_x -= angular_velocity_difference.x * weighted_kernel_gradient;
+                        fluid_angular_velocity_gradient_sum_y -= angular_velocity_difference.y * weighted_kernel_gradient;
+                        fluid_angular_velocity_gradient_sum_z -= angular_velocity_difference.z * weighted_kernel_gradient;
+                    }
+#endif
 #endif
 
                     // ==== Particle shifting (PST) ===========================
@@ -578,6 +597,11 @@ void process_particle(uint self_particle_id) {
     // ========================================================================
 #ifdef WALL_CROSSING_NEAR_WALL_LANES
     fluid_pressure_gradient_sum = lanes_sum(fluid_pressure_gradient_sum);
+#ifdef MICROPOLAR_FREE_WALL
+    fluid_angular_velocity_gradient_sum_x = lanes_sum(fluid_angular_velocity_gradient_sum_x);
+    fluid_angular_velocity_gradient_sum_y = lanes_sum(fluid_angular_velocity_gradient_sum_y);
+    fluid_angular_velocity_gradient_sum_z = lanes_sum(fluid_angular_velocity_gradient_sum_z);
+#endif
 #endif
     if (self_wall_segment) {
 #ifdef WALL_CROSSING_MESH
@@ -603,6 +627,20 @@ void process_particle(uint self_particle_id) {
                 wall_crossing_symmetric_matrix(fluid_inverse_diagonal_and_xy, fluid_inverse_xz_and_yz)
                 * fluid_pressure_gradient_sum;
         }
+#ifdef MICROPOLAR_FREE_WALL
+        // the free wall: the one-sided gradient of each component of w, G_w = A_f^-1 g_f(w); 0 on a fallback of the
+        // inversion (the wall pairs then take w_j = w_i)
+        vec3 one_sided_angular_velocity_gradient_x = vec3(0.0);
+        vec3 one_sided_angular_velocity_gradient_y = vec3(0.0);
+        vec3 one_sided_angular_velocity_gradient_z = vec3(0.0);
+        if (fluid_inverse_xz_and_yz.w != 0.0) {
+            mat3 fluid_correction_inverse =
+                wall_crossing_symmetric_matrix(fluid_inverse_diagonal_and_xy, fluid_inverse_xz_and_yz);
+            one_sided_angular_velocity_gradient_x = fluid_correction_inverse * fluid_angular_velocity_gradient_sum_x;
+            one_sided_angular_velocity_gradient_y = fluid_correction_inverse * fluid_angular_velocity_gradient_sum_y;
+            one_sided_angular_velocity_gradient_z = fluid_correction_inverse * fluid_angular_velocity_gradient_sum_z;
+        }
+#endif
         vec3 gravity_body = vec3(GRAVITY_X, GRAVITY_Y, GRAVITY_Z);
         float wall_density = self_params.rest_density;
         for (int delta_x = -1; delta_x <= 1; delta_x++) {
@@ -734,9 +772,19 @@ void process_particle(uint self_particle_id) {
                         vec3 micropolar_velocity_difference = wall_crossing_rule_velocity_difference(
                             wall_crossing_rule(rule_base, WALL_CROSSING_RULE_VISCOUS_VELOCITY), extrapolation_factor,
                             self_velocity, wall_velocity, crossed_wall_normal);
+#ifdef MICROPOLAR_FREE_WALL
+                        // the free wall (physics.micropolar.wall_micro_rotation: free): the record holds the fluid's
+                        // own w continued linearly to its place, w_i - w_j = G_w (r_i - r_j); no value of the wall
+                        // enters c curl w (xi = 0 in such a case: the loader refuses xi > 0)
+                        vec3 angular_velocity_difference = vec3(
+                            dot(one_sided_angular_velocity_gradient_x, position_difference_neighbor_to_self),
+                            dot(one_sided_angular_velocity_gradient_y, position_difference_neighbor_to_self),
+                            dot(one_sided_angular_velocity_gradient_z, position_difference_neighbor_to_self));
+#else
                         vec3 angular_velocity_difference = extrapolation_factor
                             * (self_angular_velocity
                                - wall_crossing_body_micro_rotation(wall_velocity_body, wall_velocity_point));
+#endif
                         vec3 pair_curl_angular_velocity = neighbor_volume
                             * cross(angular_velocity_difference, micropolar_kernel_gradient);
                         vec3 pair_curl_velocity = neighbor_volume

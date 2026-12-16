@@ -37,6 +37,17 @@
 // [5 B + b] = (w_b, 1) for such a body and 0 for the others, and passes B as MICROPOLAR_GIVEN_ROTATION_BODIES
 // (0 without such a body: the table is read as before). The pressure and density rows are unchanged.
 //
+// The free wall (physics.micropolar.wall_micro_rotation: free; the MICROPOLAR_FREE_WALL builds of force,
+// <module>_micropolar_free_wall; claude/micropolar_mechanism_report.md, the scan of kappa): for a fluid without the
+// diffusion of w (xi = 0) the equation of w has no wall condition, and a wall value in c curl w is a traction the
+// fluid does not have. A wall pair then takes the fluid's own w continued linearly to the record's place,
+//
+//   w_i - w_j = G_w (r_i - r_j),   G_w = A_f^-1 sum_fluid V_j (w_j - w_i) grad W_ij   (component by component)
+//
+// with A_f^-1 the fluid-only matrix the pressure rule's one-sided gradient uses (wall_boundary.glsl; G_w = 0 where
+// its inversion falls back: w_j = w_i). The sum over all pairs is then exact for a linear w beside a wall, and no
+// body's micro-rotation is read. c curl v keeps the viscous rule's v_i - v_j. The loader refuses xi > 0 with it.
+//
 // Time integration: w is stored at half steps like v. predict kicks w^(n+1/2) = w^(n-1/2) + dt alpha^n; force
 // evaluates alpha from v^(n+1/2), w^(n+1/2), rho^(n+1); bootstrap_half_kick sets w^(-1/2) = w^0 - dt/2 alpha^0.
 //

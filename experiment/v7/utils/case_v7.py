@@ -43,6 +43,9 @@ KIND_ROTOR    = 3
 # ============================================================================
 
 MICROPOLAR_INITIAL_CHOICES = ("zero", "half_vorticity")     # case.yaml physics.micropolar.initial
+# case.yaml physics.micropolar.wall_micro_rotation: body (default) = a wall pair takes its body's micro-rotation w_b;
+# free = the fluid's own w continued linearly (the MICROPOLAR_FREE_WALL builds; a fluid with xi = 0 only)
+MICROPOLAR_WALL_CHOICES = ("body", "free")
 MICROPOLAR_READOUT_MAXIMUM_BODIES = 4                        # micropolar.glsl
 
 
@@ -76,6 +79,7 @@ class PhysicsConstants:
     micropolar_initial: str = "zero"          # MICROPOLAR_INITIAL_CHOICES: w_0 = 0 or curl v_0 / 2
     micropolar_readout_bodies: int = 0        # > 0: force writes the read-out of bodies 0 .. n - 1 (spec const 172)
     micropolar_diagnostics: bool = False      # force writes curl v and lap w per particle (spec const 188)
+    micropolar_wall_micro_rotation: str = "body"   # MICROPOLAR_WALL_CHOICES
 
 
 # case.yaml numerics.wall_boundary (E37: simple, adami; crossing: the crossing-fraction walls of an axis-aligned
