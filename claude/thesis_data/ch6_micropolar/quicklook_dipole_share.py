@@ -30,12 +30,16 @@ the lower baseline (Newtonian, viscosity nu (1 - s / 2)), series A (xi = 0, w(0)
 
 A field file that is already there is kept (--refresh writes every one again).
 
+The second figure also carries the runs at W / dx = 1000 that the table holds (crosses, shifted right; the dotted
+line is the upper baseline at that resolution).
+
 Run from the repository root:  python claude/thesis_data/ch6_micropolar/quicklook_dipole_share.py [--refresh]
 """
 import json
 import sys
 
 import matplotlib.pyplot as plt
+import matplotlib.ticker
 import numpy as np
 
 import style
@@ -44,6 +48,8 @@ from experiment.wall_crossing import micropolar_dipole_sensitivity as tool
 
 TABLE = "claude/micropolar_crossing/dipole_share.json"
 RESOLUTION = 500
+FINE_RESOLUTION = 1000                         # its runs: crosses in the second figure, shifted right by FINE_SHIFT
+FINE_SHIFT = 0.035
 FIELD_SHARE = "075"
 FIELD_TIMES = (0.35, 0.45, 0.55, 0.65, 1.0)
 VORTICITY_WINDOW = (0.4, 1.0, 0.0, 0.6)       # x from, to; y from, to (W): figure 04
@@ -144,6 +150,7 @@ def main() -> None:
     runs = style.load_json(TABLE)["runs"]
     chosen = {label: row for label, row in runs.items() if row["resolution"] == RESOLUTION}
     upper = next((row for row in chosen.values() if row["series"] == "upper"), None)
+    fine = {label: row for label, row in runs.items() if row["resolution"] == FINE_RESOLUTION}
     styles = looks()
 
     # ---- Z(t), one panel per s
@@ -202,6 +209,20 @@ def main() -> None:
                 keywords.update(markersize=style.MARKER_SIZE)
             line, = axis.plot([row["share"] for row in rows], [value(row) for row in rows], **keywords)
             handles.setdefault(label_of(rows[0]), line)
+        # the runs at the finer resolution: crosses in the series' colour beside the point they repeat
+        for row in fine.values():
+            if row["series"] == "upper":
+                axis.axhline(value(row), color=style.INK, linewidth=0.7, linestyle=(0, (1, 2)), zorder=1)
+                continue
+            axis.plot([row["share"] + FINE_SHIFT], [value(row)], linestyle="none", marker="x",
+                      color=styles[key_of(row)]["color"], markersize=style.MARKER_SIZE + 1.0, markeredgewidth=1.0,
+                      zorder=5)
+        if any(row["series"] != "upper" for row in fine.values()):
+            cross, = axis.plot([], [], linestyle="none", marker="x", color=style.INK,
+                               markersize=style.MARKER_SIZE + 1.0, markeredgewidth=1.0)
+            handles.setdefault(style.math(rf"W/\Delta x = {FINE_RESOLUTION}") + " (crosses; dotted line)", cross)
+        if title == "cells" or title.startswith("maxima"):
+            axis.yaxis.set_major_locator(matplotlib.ticker.MaxNLocator(integer=True))
         axis.set_xlim(0.15, 1.1)
         axis.set_xticks([0.25, 0.5, 0.75, 1.0])
         axis.set_xlabel(style.math(r"s = \kappa\,/\,(\mu + \kappa)"))
