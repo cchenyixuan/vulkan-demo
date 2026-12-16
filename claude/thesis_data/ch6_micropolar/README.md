@@ -131,6 +131,24 @@ W/Δx = 500，Re = 625，变化都相对牛顿对照。横轴 j/j*，j* = γ/(μ
 
 数据：`data/fig_18_dipole_role2_stream.json`（线）、`data/fig_18_dipole_role2_stream_fields.npz`（八个 ψ 场，W/Δx = 250 的网格）。
 
+### κ 扫描的速览图和场数据（2026-12-16 一轮，不是定稿图）
+
+固定 ν = (μ+κ)/ρ = 0.0016 UW（Re′ = 625），只加大 s = κ/(μ+κ) = 0.25、0.5、0.75、1。两条牛顿基准：上基准黏度 ν（第 6 章已有的 `control_n500` / `control_n1000`），下基准黏度 ν(1 − s/2)。系列 A：γ = 0、w(0) = 0、j = 2(κ/ρ)τ，τ = 0.001、0.1、1 W/U，壁面用新的 build variant（`wall_micro_rotation: free`）；系列 B：j = 6×10⁻⁴ W²、γ = (μ+κ/2) j、w(0) = ½ω、壁面无自旋。表 `claude/micropolar_crossing/dipole_share.json`，说明在 `claude/micropolar_mechanism_report.md` 第 9 节。
+
+- `quicklook_dipole_share_enstrophy.{pdf,png}`：Z(t)，每个 s 一个面板（W/Δx = 500），纵轴对数。黑实线上基准，黑虚线下基准，彩线是系列 A 的三个 τ 和系列 B。
+- `quicklook_dipole_share_counts.{pdf,png}`：随 s 的变化（W/Δx = 500）。(a) 闭合流线区域最多的个数（ψ 的极值，超过初始最大 |ψ| 的 0.2 %，t ≥ 0.2）；(b) 平滑后 |ω| 的局部极大最多的个数（5 % 阈值，σ = 0.012 W）；(c) Z 的第二个极大；(d) 壁面最大涡量。黑横线是上基准，空心方块是下基准。
+
+场数据 `data/dipole_share_<运行名>_fields.npz`，s = 0.75 的五个运行（上基准 `control_n<N>`、下基准 `share_low_s075_n<N>`、系列 A 的 `share_a_s075_tau0001_n<N>` 和 `share_a_s075_tau1_n<N>`、系列 B 的 `share_b_s075_n<N>`），N = 500 和 1000 各一套，每个文件：
+
+| 键 | 形状 | 内容 |
+|---|---|---|
+| `time` | [5] | tU/W = 0.35、0.45、0.55、0.65、1 |
+| `vorticity` | [5, 300, 300] | 涡量，图 04 的窗口 [0.4W, W] × [0, 0.6W]，W/Δx = 500 的结点（N = 1000 的场 2×2 平均到同一网格），下标 [时刻, x, y] |
+| `x_vorticity`、`y_vorticity` | [300] | 结点坐标（W） |
+| `spin_departure` | [5, 300, 300] | w − ½ω，同一窗口（只有微极运行有） |
+| `stream_function` | [5, 250, 250] | 流函数 ψ（∇²ψ = −ω，四壁 ψ = 0），象限 [0, W] × [0, W]，图 18 的网格 W/Δx = 250 |
+| `x_stream`、`y_stream` | [250] | 结点坐标（W） |
+
 ## 重画
 
 ```
@@ -149,6 +167,7 @@ python claude/thesis_data/ch6_micropolar/fig_14_spin_down.py
 python claude/thesis_data/ch6_micropolar/fig_15_dipole_sensitivity.py
 python claude/thesis_data/ch6_micropolar/fig_16_dipole_role2.py
 python claude/thesis_data/ch6_micropolar/fig_18_dipole_role2_stream.py
+python claude/thesis_data/ch6_micropolar/quicklook_dipole_share.py      # κ 扫描的速览图；场数据已有的不重写，--refresh 全部重写
 ```
 
 从仓库根目录运行即可（脚本所在目录自动在导入路径上，`style.py` 再把仓库根目录加进去）。图 06、09、11、14 在刷新数据时要解参考解，各需一两分钟。
