@@ -15,6 +15,17 @@ from data/.
                                axial_velocity (the last block's means)
     data/<run>_series.json     time (d^2 / nu), amplitude, mid_gap_mean, torque_inner, torque_inner_middle, energy
 
+  of the runs in HISTORY_RUNS also the flow on the way (float32, np.savez_compressed):
+    data/<run>_history.npz     from series.jsonl, one sample every 0.1 d^2 / nu:
+                               time (d^2 / nu), axial_centres (240), mid_gap_radial_velocity [time, 240] = u_r(z) at
+                               mid-gap, the same definition (mid_gap: count-weighted mean over the cells within 2 dx of
+                               r = 1.5) as the final state's mid_gap_radial_velocity in taylor_couette.json, but of the
+                               one sample (azimuthal mean of the instantaneous state), not a time mean
+    data/<run>_fields.npz      from fields/, the window means (10 samples over 1 d^2 / nu): time (the end of each
+                               window, d^2 / nu), radial_edges (21), axial_edges (241), radial_velocity,
+                               azimuthal_velocity, axial_velocity [time, 20, 240], stream_function [time, 21, 240]
+                               (on the radial edges), the same quantities as in <run>_block.npz
+
 Run from the repository root:  python claude/thesis_data/ch7_taylor_couette/quicklook.py
 """
 import importlib.util
@@ -41,6 +52,38 @@ from experiment.app_cases import common, taylor_couette_cells as tool           
 DATA = HERE / "data"
 TABLE = common.TABLES / "taylor_couette.json"
 STREAM_RUN = "re100_n20"
+# the runs whose history (u_r(z) at mid-gap at every sample) and window means (every 1 d^2 / nu) are exported too
+HISTORY_RUNS = ("re072_n20", "re073_n20", "re075_n20", "re100_n20", "re107_n20_m2", "re112_n20_m2")
+FIELD_KEYS = ("radial_velocity", "azimuthal_velocity", "axial_velocity", "stream_function")
+
+
+def export_history(name: str, directory: pathlib.Path) -> None:
+    """<name>_history.npz from series.jsonl and <name>_fields.npz from fields/ (see the module's docstring)."""
+    summary = json.loads((directory / "summary.json").read_text(encoding="utf-8"))
+    time_unit = summary["time_unit"]
+    rows = common.read_series(directory)
+    sample_times = np.array([row["time_units"] for row in rows])
+    assert np.all(np.diff(sample_times) > 0.0), f"{name}: series.jsonl not in time order"
+    windows = []
+    for path in sorted((directory / "fields").glob("w*.npz")):
+        with np.load(path) as archive:
+            windows.append({key: archive[key] for key in ("time", "radial_edges", "axial_edges") + FIELD_KEYS})
+    radial_edges, axial_edges = windows[0]["radial_edges"], windows[0]["axial_edges"]
+    for window in windows:
+        assert np.array_equal(window["radial_edges"], radial_edges), f"{name}: radial edges differ between windows"
+        assert np.array_equal(window["axial_edges"], axial_edges), f"{name}: axial edges differ between windows"
+    axial_centres = 0.5 * (axial_edges[1:] + axial_edges[:-1])
+    profiles = np.array([row["mid_gap_radial_velocity"] for row in rows])
+    assert profiles.shape == (len(rows), axial_centres.size), f"{name}: profile length {profiles.shape}"
+    window_times = np.array([float(window["time"]) / time_unit for window in windows])
+    assert np.all(np.diff(window_times) > 0.0), f"{name}: fields/ not in time order"
+    np.savez_compressed(DATA / f"{name}_history.npz", time=sample_times.astype(np.float32),
+                        axial_centres=axial_centres.astype(np.float32),
+                        mid_gap_radial_velocity=profiles.astype(np.float32))
+    np.savez_compressed(DATA / f"{name}_fields.npz", time=window_times.astype(np.float32),
+                        radial_edges=radial_edges.astype(np.float32), axial_edges=axial_edges.astype(np.float32),
+                        **{key: np.stack([window[key] for window in windows]).astype(np.float32)
+                           for key in FIELD_KEYS})
 
 
 def save(figure, stem: str) -> None:
@@ -68,6 +111,8 @@ def export() -> dict:
                     "density_error_mean")
             (DATA / f"{name}_series.json").write_text(
                 json.dumps({key: [row[key] for row in rows] for key in keys}), encoding="utf-8", newline="\n")
+            if name in HISTORY_RUNS:
+                export_history(name, directory)
     return json.loads((DATA / "taylor_couette.json").read_text(encoding="utf-8"))
 
 
