@@ -26,7 +26,17 @@ from data/.
                                azimuthal_velocity, axial_velocity [time, 20, 240], stream_function [time, 21, 240]
                                (on the radial edges), the same quantities as in <run>_block.npz
 
+  the scan of kappa at one rotation rate (Re' = Omega_i R_i d / nu = 65 with nu = (mu + kappa) / rho kept, the share
+  s = kappa / (mu + kappa) = 0.25, 0.5, 0.75; experiment/app_cases/taylor_couette_cells.py, the names share_*):
+    data/taylor_couette_share.json   the table claude/app_cases/taylor_couette_share.json (copy)
+    data/<run>_block.npz, _series.json, _history.npz, _fields.npz of the upper baseline re065_n20 and of every
+                               share run (share_low_* the Newtonian fluid of viscosity nu (1 - s / 2), share_a_*
+                               xi = 0 on the free wall, share_b_* xi = (nu - c / 2) Theta with no-spin walls), the
+                               same arrays as above; time in d^2 / nu_far of the run itself, nu_far = nu (1 - s / 2)
+                               (the run's time_unit; the upper baseline: d^2 / nu)
+
 Run from the repository root:  python claude/thesis_data/ch7_taylor_couette/quicklook.py
+                               python claude/thesis_data/ch7_taylor_couette/quicklook.py share   (only the scan's data)
 """
 import importlib.util
 import json
@@ -84,6 +94,39 @@ def export_history(name: str, directory: pathlib.Path) -> None:
                         radial_edges=radial_edges.astype(np.float32), axial_edges=axial_edges.astype(np.float32),
                         **{key: np.stack([window[key] for window in windows]).astype(np.float32)
                            for key in FIELD_KEYS})
+
+
+SHARE_TABLE = common.TABLES / "taylor_couette_share.json"
+BLOCK_KEYS = ("radial_edges", "axial_edges", "stream_function", "radial_velocity", "azimuthal_velocity",
+              "axial_velocity")
+SERIES_KEYS = ("time_units", "amplitude", "mid_gap_mean", "torque_inner", "torque_inner_middle", "energy",
+               "density_error_mean")
+
+
+def export_share(refresh: bool = False) -> list:
+    """The scan of kappa at one rotation rate (taylor_couette_cells.py share-table; the thesis' chapter 6): the
+    table's copy data/taylor_couette_share.json and, of every run of it (the upper baseline re065_n20 and the share
+    runs), <run>_block.npz, <run>_series.json, <run>_history.npz and <run>_fields.npz as export and export_history
+    write them. A file that is already there is kept (refresh: written again)."""
+    DATA.mkdir(parents=True, exist_ok=True)
+    tool.command_share_table(None)
+    shutil.copyfile(SHARE_TABLE, DATA / "taylor_couette_share.json")
+    written = []
+    for name in json.loads(SHARE_TABLE.read_text(encoding="utf-8"))["runs"]:
+        directory = common.LOGS / tool.TOOL / name
+        if refresh or not (DATA / f"{name}_block.npz").exists():
+            block = common.last_block(directory)
+            np.savez_compressed(DATA / f"{name}_block.npz", **{key: block[key].astype(np.float32) for key in BLOCK_KEYS})
+            written.append(f"{name}_block.npz")
+        if refresh or not (DATA / f"{name}_series.json").exists():
+            rows = common.read_series(directory)
+            (DATA / f"{name}_series.json").write_text(
+                json.dumps({key: [row[key] for row in rows] for key in SERIES_KEYS}), encoding="utf-8", newline="\n")
+            written.append(f"{name}_series.json")
+        if refresh or not (DATA / f"{name}_history.npz").exists() or not (DATA / f"{name}_fields.npz").exists():
+            export_history(name, directory)
+            written += [f"{name}_history.npz", f"{name}_fields.npz"]
+    return written
 
 
 def save(figure, stem: str) -> None:
@@ -186,4 +229,9 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    if len(sys.argv) > 1 and sys.argv[1] == "share":
+        # only the data of the scan of kappa (no figure, no other file written again)
+        names = export_share(refresh="--refresh" in sys.argv[2:])
+        print(f"[ch7_taylor_couette] share: {len(names)} files written" + (": " + ", ".join(names) if names else ""))
+    else:
+        main()

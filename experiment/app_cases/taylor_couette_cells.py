@@ -8,7 +8,22 @@ end plates z = +-6 (body 2; height 12 d); Re = Omega_i R_i d / nu; from rest; c0
 d^2 / nu = Re / Omega_i. Micropolar runs: kappa / mu = 3, m = d / l (2 or 4), j = l^2, w(0) = 0, Re on (mu + kappa /
 2), the walls no-spin or the inner cylinder `follow` (w_b = Omega_i e_z).
 
-A run's name: re<Re>_n<d / dx>[_m<d / l>][_follow], e.g. re100_n20, re110_n20_m2, re090_n20_m2_follow.
+A run's name: re<Re>_n<d / dx>[_m<d / l>][_follow], e.g. re100_n20, re110_n20_m2, re090_n20_m2_follow; a Reynolds
+number that is not a whole number is written with p for the point (re074p286_n20).
+
+The scan of kappa at one rotation rate (claude/app_cases_report.md; the thesis' chapter 6): the coefficient in front
+of lap v, nu = (mu + kappa) / rho, is kept, Re' = Omega_i R_i d / nu, and the share s = c / nu = kappa / (mu + kappa)
+is raised; the Reynolds number of this tool (on mu + kappa / 2) is then Re = Re' / (1 - s / 2). Names
+share_<series>_s<100 s>_n<d / dx>[_rp<Re'>] (Re' = SHARE_REYNOLDS_PRIME without the ending):
+
+    low   the Newtonian fluid of viscosity nu (1 - s / 2) (the lower baseline; the upper one is re<Re'>_n<d / dx>)
+    a     xi = 0, Theta = 2 c SHARE_RELAXATION_TIME (= 0.1 c / Omega_i), w(0) = 0, the free wall of the micro-rotation
+          (physics.micropolar.wall_micro_rotation: free)
+    b     Theta = SHARE_MICRO_INERTIA (0.09375 d^2 = 1.5 l^2 with l = d / 4), xi = (nu - c / 2) Theta, w(0) = 0,
+          no-spin walls
+
+share_material(Re', s, rule, Theta) gives the coefficients of any such fluid (rule: "none" = xi 0, "bound" =
+xi = (nu - c / 2) Theta).
 
     cases     cases/app_cases/taylor_couette_<name>/ for the names given (default: the planned Newtonian runs)
     run       one run -> logs/app_cases/taylor_couette_cells/<label>/ (common.run_case): series.jsonl (every 0.1
@@ -16,6 +31,7 @@ A run's name: re<Re>_n<d / dx>[_m<d / l>][_follow], e.g. re100_n20, re110_n20_m2
     smoke     the checks of a smoke run
     analyse   the measures of a run's last block -> <run>/analysis.json
     table     claude/app_cases/taylor_couette.json (with the onset from A^2 against Re)
+    share-table   claude/app_cases/taylor_couette_share.json (the share runs and their upper baseline)
 
 Series: energy, the torque on the fluid from the inner cylinder (whole height, and in bins of 0.5 d along z), from
 the outer cylinder and from the plates, the amplitude A = max |u_r| of the azimuthal mean at mid-gap within |z| < 3 d,
@@ -23,7 +39,9 @@ the mid-gap profile of u_r(z) (the mean over the cells within 2 dx of r = 1.5), 
 
 Torques from the binned azimuthal means: the inner cylinder's traction on the fluid is -[mu r d(u_theta / r)/dr +
 kappa (d u_theta / dr - w_b)] with d u_theta / dr at the wall from a quadratic through the wall's velocity over the
-4 cells beside it; the micropolar couple -gamma d w_z / d s is added. T_C = 4 pi mu Omega_i R_i^2 R_o^2 H / (R_o^2 -
+4 cells beside it; the micropolar couple -gamma d w_z / d s is added. On a free wall (series a) the wall's value of w
+is the fluid's own, a free quadratic through the same cells (w_z on the cylinders, w_r on the plates, whose traction
+is (mu + kappa) d u_theta / dz + kappa w_r), and there is no couple. T_C = 4 pi mu Omega_i R_i^2 R_o^2 H / (R_o^2 -
 R_i^2) = 64 pi mu is the laminar Couette torque of the whole height (mu = the Newtonian control's viscosity
 (mu + kappa / 2) for a micropolar run).
 
@@ -62,24 +80,62 @@ HEIGHT = 2.0 * HALF_HEIGHT
 CRITICAL_REYNOLDS = 68.2                    # infinite cylinders, radius ratio 0.5 (linear theory)
 CRITICAL_WAVELENGTH = 2.0 * math.pi / 3.16
 NEWTONIAN_NAMES = [f"re{value:03d}_n20" for value in (50, 60, 65, 70, 75, 80, 90, 100, 120, 150)]
-NAME_PATTERN = re.compile(r"re(\d+)_n(\d+)(?:_m(\d+))?(_follow)?$")
+NAME_PATTERN = re.compile(r"re(\d+(?:p\d+)?)_n(\d+)(?:_m(\d+))?(_follow)?$")
+# the scan of kappa at one rotation rate (module docstring)
+SHARE_NAME_PATTERN = re.compile(r"share_(low|a|b)_s(\d{3})_n(\d+)(?:_rp(\d+(?:p\d+)?))?$")
+SHARE_REYNOLDS_PRIME = 65.0
+SHARE_RELAXATION_TIME = 0.05 / OMEGA        # tau = Theta / (2 c) of series a: Theta = 0.1 c / Omega_i
+SHARE_MICRO_INERTIA = 0.09375 * GAP ** 2    # Theta of series b
+SHARE_NAMES = [f"share_{series}_s{tag}_n20" for tag in ("075", "050", "025") for series in ("low", "a", "b")]
 TORQUE_BIN = 0.5 * GAP
 LARGEST_CADENCE = 250.0                     # defrag (and volume constraint update) at most every this many steps
 MIDDLE = 3.0 * GAP                          # the amplitude and the middle section's torque: |z| < MIDDLE
 
 
-def parameters(name: str) -> dict:
-    match = NAME_PATTERN.match(name)
-    if match is None:
-        raise ValueError(f"run name {name!r}: re<Re>_n<d / dx>[_m<d / l>][_follow]")
-    reynolds, resolution = int(match.group(1)), int(match.group(2))
-    lengths = None if match.group(3) is None else int(match.group(3))
+def share_material(reynolds_prime: float, share: float, rule: str, micro_inertia: float) -> dict:
+    """The solver's coefficients of the micropolar fluid with nu = (mu + kappa) / rho = Omega_i R_i d / Re',
+    c = share nu, Theta = micro_inertia and xi by the rule: "none" (0; the free wall) or "bound"
+    ((nu - c / 2) Theta, so that Theta is the critical micro-inertia; no-spin walls). far_viscosity = nu - c / 2;
+    length: l with l^2 = xi nu / (c (2 nu - c)), None for xi = 0."""
+    if rule not in ("none", "bound"):
+        raise ValueError(f"rule {rule!r}: none | bound")
+    viscosity = OMEGA * INNER * GAP / reynolds_prime
+    coupling = share * viscosity
+    far_viscosity = viscosity - 0.5 * coupling
+    rotation = 0.0 if rule == "none" else far_viscosity * micro_inertia
+    return {"kind": "micropolar", "viscosity": viscosity, "wall_viscosity": viscosity,
+            "viscosity_transfer": coupling - viscosity, "viscosity_rotation": rotation, "micro_inertia": micro_inertia,
+            "coupling": coupling, "far_viscosity": far_viscosity,
+            "length": None if rule == "none" else math.sqrt(rotation * viscosity
+                                                           / (coupling * (2.0 * viscosity - coupling))),
+            "wall_rule": "free" if rule == "none" else "body"}
+
+
+def share_parameters(name: str) -> dict:
+    match = SHARE_NAME_PATTERN.match(name)
+    series, share, resolution = match.group(1), int(match.group(2)) / 100.0, int(match.group(3))
+    reynolds_prime = SHARE_REYNOLDS_PRIME if match.group(4) is None else float(match.group(4).replace("p", "."))
+    viscosity = OMEGA * INNER * GAP / reynolds_prime
+    far_viscosity = viscosity * (1.0 - 0.5 * share)
     spacing = GAP / resolution
-    far_viscosity = OMEGA * INNER * GAP / reynolds
-    p = {"name": name, "reynolds": reynolds, "resolution": resolution, "gap_over_length": lengths,
-         "inner_rotation": "follow" if match.group(4) else "zero", "far_viscosity": far_viscosity}
+    p = {"name": name, "reynolds": OMEGA * INNER * GAP / far_viscosity, "reynolds_prime": reynolds_prime,
+         "share": share, "series": series, "resolution": resolution, "gap_over_length": None,
+         "inner_rotation": "zero", "far_viscosity": far_viscosity, "upper_viscosity": viscosity}
     p.update(common.discretisation(spacing, OMEGA * INNER))
-    p.update(common.material_parameters(far_viscosity, None if lengths is None else GAP / lengths))
+    if series == "low":
+        p.update(common.material_parameters(far_viscosity, None))
+    elif series == "a":
+        p.update(share_material(reynolds_prime, share, "none", 2.0 * share * viscosity * SHARE_RELAXATION_TIME))
+    else:
+        p.update(share_material(reynolds_prime, share, "bound", SHARE_MICRO_INERTIA))
+        p["gap_over_length"] = GAP / p["length"]
+    p["far_viscosity"] = far_viscosity
+    return finish_parameters(p)
+
+
+def finish_parameters(p: dict) -> dict:
+    """The sampling plan, the volume constraint's time and the Couette torque of a run's parameters."""
+    far_viscosity = p["far_viscosity"]
     p["cadence"], p["cadences_per_sample"] = common.sample_plan(0.1 * GAP ** 2 / far_viscosity, p["timestep"],
                                                                 LARGEST_CADENCE)
     # the volume constraint (module docstring): its updates happen at defrags, at most a fifth of its relaxation time
@@ -87,6 +143,25 @@ def parameters(name: str) -> dict:
     p["couette_torque"] = 4.0 * math.pi * far_viscosity * OMEGA * INNER ** 2 * OUTER ** 2 * HEIGHT \
         / (OUTER ** 2 - INNER ** 2)
     return p
+
+
+def parameters(name: str) -> dict:
+    if SHARE_NAME_PATTERN.match(name):
+        return share_parameters(name)
+    match = NAME_PATTERN.match(name)
+    if match is None:
+        raise ValueError(f"run name {name!r}: re<Re>_n<d / dx>[_m<d / l>][_follow] or "
+                         "share_<low|a|b>_s<100 s>_n<d / dx>[_rp<Re'>]")
+    reynolds = float(match.group(1).replace("p", ".")) if "p" in match.group(1) else int(match.group(1))
+    resolution = int(match.group(2))
+    lengths = None if match.group(3) is None else int(match.group(3))
+    spacing = GAP / resolution
+    far_viscosity = OMEGA * INNER * GAP / reynolds
+    p = {"name": name, "reynolds": reynolds, "resolution": resolution, "gap_over_length": lengths,
+         "inner_rotation": "follow" if match.group(4) else "zero", "far_viscosity": far_viscosity}
+    p.update(common.discretisation(spacing, OMEGA * INNER))
+    p.update(common.material_parameters(far_viscosity, None if lengths is None else GAP / lengths))
+    return finish_parameters(p)
 
 
 def case_directory(name: str) -> pathlib.Path:
@@ -99,7 +174,10 @@ def write_case(name: str) -> dict:
     micropolar = p["kind"] == "micropolar"
     title = (f"Taylor-Couette flow with end plates {name}, Re = {p['reynolds']}, d / dx = {p['resolution']}"
              + (f", micropolar d / l = {p['gap_over_length']} (the inner cylinder {p['inner_rotation']})"
-                if micropolar else ""))
+                if micropolar and "series" not in p else "")
+             + (f", the scan of kappa: Re' = {p['reynolds_prime']}, s = {p['share']}, series {p['series']}"
+                + (" (the free wall of the micro-rotation)" if p.get("wall_rule") == "free" else "")
+                if "series" in p else ""))
     description = (
         f"# The inner cylinder R_i = {INNER} turns about z at Omega_i = {OMEGA} (body 1), the outer cylinder R_o = "
         f"{OUTER}\n# (body 0) and the end plates z = +-{HALF_HEIGHT} (body 2) are at rest. Re = Omega_i R_i d / nu = "
@@ -147,18 +225,36 @@ def wall_torques(means: dict, grid: common.MeridionalGrid, p: dict) -> dict:
     heights = np.diff(grid.axial_edges)
     ring = math.pi * (grid.radial_edges[1:] ** 2 - grid.radial_edges[:-1] ** 2)
     inner_spin = OMEGA if p["inner_rotation"] == "follow" else 0.0
+    free_wall = micropolar and p.get("wall_rule") == "free"
+    outer_spin = bottom_spin = top_spin = 0.0
+    if free_wall:
+        # the free wall: the wall's value of w is the fluid's own (w_z on the cylinders, w_r on the plates)
+        inner_spin = np.nan_to_num(common.wall_extrapolation(radius[:bins, :] - INNER, means["axial_spin"][:bins, :],
+                                                             count[:bins, :]))
+        outer_spin = np.nan_to_num(common.wall_extrapolation(
+            OUTER - radius[:-bins - 1:-1, :], means["axial_spin"][:-bins - 1:-1, :], count[:-bins - 1:-1, :]))
+        bottom_spin = np.nan_to_num(common.wall_extrapolation(
+            height[:, :bins].T + HALF_HEIGHT, means["radial_spin"][:, :bins].T, count[:, :bins].T))
+        top_spin = np.nan_to_num(common.wall_extrapolation(
+            HALF_HEIGHT - height[:, :-bins - 1:-1].T, means["radial_spin"][:, :-bins - 1:-1].T,
+            count[:, :-bins - 1:-1].T))
     # the inner cylinder: G = d u_theta / dr at the wall, S = r d(u_theta / r)/dr = G - Omega_i
     gradient = common.wall_derivative(radius[:bins, :] - INNER, velocity[:bins, :], OMEGA * INNER, count[:bins, :])
     traction = -((viscosity - coupling) * (gradient - OMEGA) + coupling * (gradient - inner_spin))
     inner = traction * INNER * 2.0 * math.pi * INNER * heights
-    outer = -viscosity * common.wall_derivative(OUTER - radius[:-bins - 1:-1, :], velocity[:-bins - 1:-1, :], 0.0,
-                                                count[:-bins - 1:-1, :]) * OUTER * 2.0 * math.pi * OUTER * heights
-    bottom = -viscosity * common.wall_derivative(height[:, :bins].T + HALF_HEIGHT, velocity[:, :bins].T, 0.0,
-                                                 count[:, :bins].T) * grid.radial_centres * ring
-    top = -viscosity * common.wall_derivative(HALF_HEIGHT - height[:, :-bins - 1:-1].T, velocity[:, :-bins - 1:-1].T,
-                                              0.0, count[:, :-bins - 1:-1].T) * grid.radial_centres * ring
+    # the outer cylinder (at rest): t_r_theta = (mu + kappa) d u_theta / dr - kappa w_z; the plates: +-t_z_theta,
+    # t_z_theta = (mu + kappa) d u_theta / dz + kappa w_r (the wall's w is 0 on a no-spin wall)
+    outer = (-viscosity * common.wall_derivative(OUTER - radius[:-bins - 1:-1, :], velocity[:-bins - 1:-1, :], 0.0,
+                                                 count[:-bins - 1:-1, :])
+             - coupling * outer_spin) * OUTER * 2.0 * math.pi * OUTER * heights
+    bottom = (-viscosity * common.wall_derivative(height[:, :bins].T + HALF_HEIGHT, velocity[:, :bins].T, 0.0,
+                                                  count[:, :bins].T)
+              - coupling * bottom_spin) * grid.radial_centres * ring
+    top = (-viscosity * common.wall_derivative(HALF_HEIGHT - height[:, :-bins - 1:-1].T, velocity[:, :-bins - 1:-1].T,
+                                               0.0, count[:, :-bins - 1:-1].T)
+           + coupling * top_spin) * grid.radial_centres * ring
     out = {}
-    if micropolar:
+    if micropolar and not free_wall:
         spin = means["axial_spin"]
         rotation = p["viscosity_rotation"]
         couple_inner = -rotation * common.wall_derivative(radius[:bins, :] - INNER, spin[:bins, :], inner_spin,
@@ -334,7 +430,9 @@ def analyse(directory: pathlib.Path) -> dict:
         gradient_fallbacks=rows[-1]["gradient_fallbacks"], steps_per_second=summary["steps_per_second"],
         comparisons=summary["comparisons"][-2:])
     if p["kind"] == "micropolar":
-        result.update(spin_energy=mean("spin_energy"), couple_inner_over_couette=mean("couple_inner") / couette)
+        result.update(spin_energy=mean("spin_energy"))
+        if "couple_inner" in block_rows[0]:
+            result.update(couple_inner_over_couette=mean("couple_inner") / couette)
     return result
 
 
@@ -353,7 +451,8 @@ def laminar_torque_over_couette(p: dict) -> float:
     far_viscosity): 1 for the Newtonian fluid; for the micropolar fluid the closed form of
     experiment/validation/micropolar_couette_reference.py with the walls' micro-rotation (the inner cylinder 0 or
     Omega_i, the outer 0). It depends on l / d and kappa / mu only, not on Re."""
-    if p["kind"] != "micropolar":
+    if p["kind"] != "micropolar" or p["viscosity_rotation"] == 0.0:
+        # xi = 0: w = curl v / 2 in the steady flow, the Newtonian fluid of viscosity nu - c / 2 = far_viscosity
         return 1.0
     from experiment.validation import micropolar_couette_reference as couette_reference
     material = couette_reference.eringen_parameters_from_solver_parameters(
@@ -388,6 +487,63 @@ def onset(rows: list) -> dict:
             "fitted_reynolds": reynolds[chosen].tolist(), "runs": int(chosen.size), "bracket": bracket}
 
 
+def command_share_table(arguments) -> int:
+    """The scan of kappa at one rotation rate -> claude/app_cases/taylor_couette_share.json: the upper baseline
+    (re<Re'>_n<d / dx>) and the finished share runs. Per run the series, s, Re', Re, nu, c, xi, Theta, the cells, the
+    amplitude, and the middle section's torque over (a) the upper baseline's laminar Couette torque, T_C of the
+    viscosity nu, and (b) the torque this fluid has without vortices (laminar_torque_over_couette x T_C of its own
+    nu - c / 2)."""
+    rows = {}
+    for directory in sorted((common.LOGS / TOOL).glob("*")):
+        match = SHARE_NAME_PATTERN.match(directory.name)
+        upper = NAME_PATTERN.match(directory.name)
+        if not (directory / "summary.json").exists() or (match is None and upper is None):
+            continue
+        row = analyse(directory)
+        # the smoke runs (d / dx = 10) are left out, as in the main table
+        if "amplitude" not in row or row["parameters"]["resolution"] <= 10:
+            continue
+        p = row["parameters"]
+        if match is None:
+            # an upper baseline: a Newtonian run whose Re is the Re' of a share run of the same resolution
+            if p["kind"] != "newtonian" or p["gap_over_length"] is not None:
+                continue
+            row.update(series="upper", share=0.0, reynolds_prime=float(p["reynolds"]),
+                       upper_viscosity=p["far_viscosity"])
+        else:
+            row.update(series=p["series"], share=p["share"], reynolds_prime=p["reynolds_prime"],
+                       upper_viscosity=p["upper_viscosity"])
+        row.update(reynolds=p["reynolds"], viscosity=p["viscosity"], coupling=p["coupling"],
+                   viscosity_rotation=p.get("viscosity_rotation", 0.0), micro_inertia=p.get("micro_inertia"),
+                   wall_rule=p.get("wall_rule", "body" if p["kind"] == "micropolar" else None),
+                   torque_middle_over_upper_couette=row["torque_middle_over_couette"] * p["far_viscosity"]
+                   / row["upper_viscosity"],
+                   torque_inner_over_upper_couette=row["torque_inner_over_couette"] * p["far_viscosity"]
+                   / row["upper_viscosity"])
+        rows[directory.name] = row
+    primes = {(row["reynolds_prime"], row["parameters"]["resolution"]) for row in rows.values()
+              if row["series"] != "upper"}
+    rows = {name: row for name, row in rows.items()
+            if (row["reynolds_prime"], row["parameters"]["resolution"]) in primes}
+    common.TABLES.mkdir(parents=True, exist_ok=True)
+    path = common.TABLES / "taylor_couette_share.json"
+    path.write_text(json.dumps({"critical_reynolds_linear_theory": CRITICAL_REYNOLDS,
+                                "relaxation_time_series_a": SHARE_RELAXATION_TIME,
+                                "micro_inertia_series_b": SHARE_MICRO_INERTIA, "runs": rows}, indent=1),
+                    encoding="utf-8", newline="\n")
+    order = {"upper": 0, "low": 1, "a": 2, "b": 3}
+    for label, row in sorted(rows.items(), key=lambda item: (item[1]["reynolds_prime"], item[1]["share"],
+                                                             order[item[1]["series"]])):
+        print(f"{label:>22}: series {row['series']:>5}, s {row['share']:.2f}, Re' {row['reynolds_prime']:g}, Re "
+              f"{row['reynolds']:.3f}, t = {row['time_units']:5.1f} ({row['end_reason']}); A {row['amplitude']:.5f}, "
+              f"cells {row['cells']:2d}; middle torque over the upper T_C "
+              f"{row['torque_middle_over_upper_couette']:.4f}, over the fluid's own laminar torque "
+              f"{row['torque_middle_over_laminar']:.4f}; whole height {row['torque_inner_over_upper_couette']:.4f}; "
+              f"sum of the walls' torques / inner {row['torque_sum_over_inner']:+.4f}")
+    print(f"[{TOOL}] {path.relative_to(REPOSITORY_ROOT)}")
+    return 0
+
+
 def command_table(arguments) -> int:
     rows = {}
     for directory in sorted((common.LOGS / TOOL).glob("*")):
@@ -414,7 +570,7 @@ def command_table(arguments) -> int:
                                                              item[1]["parameters"]["gap_over_length"] or 0,
                                                              item[1]["parameters"]["reynolds"])):
         wavelength = "-" if row["wavelength"] is None else f"{row['wavelength']:.3f}"
-        print(f"{label:>24}: Re {row['parameters']['reynolds']:4d}, t = {row['time_units']:5.1f} "
+        print(f"{label:>24}: Re {row['parameters']['reynolds']:4g}, t = {row['time_units']:5.1f} "
               f"({row['end_reason']}); A {row['amplitude']:.5f}, cells {row['cells']:2d}, wavelength {wavelength} d; "
               f"T / T_C {row['torque_inner_over_couette']:.4f} (middle {row['torque_middle_over_couette']:.4f}, "
               f"{row['torque_middle_over_laminar']:.4f} of the laminar value; outer "
@@ -439,9 +595,10 @@ def main() -> int:
         sub = commands.add_parser(name)
         sub.add_argument("--label", required=True)
     commands.add_parser("table")
+    commands.add_parser("share-table")
     arguments = parser.parse_args()
     return {"cases": command_cases, "run": command_run, "smoke": command_smoke, "analyse": command_analyse,
-            "table": command_table}[arguments.command](arguments)
+            "table": command_table, "share-table": command_share_table}[arguments.command](arguments)
 
 
 if __name__ == "__main__":

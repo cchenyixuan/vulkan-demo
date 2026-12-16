@@ -172,7 +172,7 @@ MICROPOLAR_BLOCK = """  micropolar:
     enabled: true
     micro_inertia: {micro_inertia!r}
     initial: zero
-"""
+{wall_rule_line}"""
 
 
 def case_files(tool: str, title: str, description: str, p: dict, primitives: list, bodies: list, lower: list,
@@ -181,7 +181,10 @@ def case_files(tool: str, title: str, description: str, p: dict, primitives: lis
     micropolar = p["kind"] == "micropolar"
     case = CASE_TEXT.format(
         tool=tool, title=title, description=description, radius=p["spacing"] / 2.0,
-        micropolar_block=MICROPOLAR_BLOCK.format(**p) if micropolar else "",
+        # p["wall_rule"] == "free": physics.micropolar.wall_micro_rotation free (a fluid with xi = 0)
+        micropolar_block=MICROPOLAR_BLOCK.format(
+            wall_rule_line="    wall_micro_rotation: free\n" if p.get("wall_rule") == "free" else "", **p)
+        if micropolar else "",
         epsilon_squared_factor=EPSILON_SQUARED_FACTOR, origin=p["spacing"] / 2.0,
         volume_constraint_block=VOLUME_CONSTRAINT_BLOCK.format(relaxation_time=p["volume_constraint"])
         if p.get("volume_constraint") else "",

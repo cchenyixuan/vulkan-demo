@@ -1,0 +1,10 @@
+# Taylor-Couette flow with end plates share_low_s025_n20, Re = 74.28571428571428, d / dx = 20, the scan of kappa: Re' = 65.0, s = 0.25, series low
+app_fluid:
+  kind: fluid
+  rest_density: 1000.0
+  viscosity: 0.013461538461538462
+
+app_wall:
+  kind: boundary
+  rest_density: 1000.0
+  viscosity: 0.013461538461538462

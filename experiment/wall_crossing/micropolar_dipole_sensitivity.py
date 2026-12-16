@@ -788,6 +788,37 @@ def share_row(label: str) -> dict:
     return row
 
 
+def share_measures(row: dict) -> dict:
+    """The numbers of a run that are compared with the two baselines."""
+    second = row["enstrophy_peaks"][1] or row["second_peak_any"]
+    return {"first_peak": None if row["enstrophy_peaks"][0] is None else row["enstrophy_peaks"][0][1],
+            "second_peak": None if second is None else second[1],
+            "enstrophy_end": row["end"]["enstrophy"],
+            "wall_vorticity": row["wall_vorticity_largest_whole"],
+            "palinstrophy_over_enstrophy": row["palinstrophy_over_enstrophy_largest"][1],
+            "cells_largest": row["stream"]["cells_largest"][0], "cells_largest_strong": row["stream"]["cells_largest"][1],
+            "cells_end": row["stream"]["cells_end"][0], "cells_mean": row["stream"]["cells_mean"][0],
+            "count_smooth_largest": row["vortex_count_largest_smooth"][0],
+            "count_smooth_largest_strong": row["vortex_count_largest_smooth"][1],
+            "count_smooth_mean": row["vortex_count_mean_smooth"][0],
+            "count_own_largest": row["vortex_count_largest_own"][0],
+            "count_own_largest_strong": row["vortex_count_largest_own"][1]}
+
+
+def share_between(row: dict, upper: dict, lower: dict) -> dict:
+    """Per measure of share_measures: the run's value, the two baselines' and the place between them,
+    (value - upper) / (lower - upper): 0 on the upper baseline, 1 on the lower one, above 1 beyond the lower one
+    (None when the two baselines hold the same value or one is missing)."""
+    mine, high, low = share_measures(row), share_measures(upper), share_measures(lower)
+    result = {}
+    for key, value in mine.items():
+        place = None
+        if value is not None and high[key] is not None and low[key] is not None and low[key] != high[key]:
+            place = (value - high[key]) / (low[key] - high[key])
+        result[key] = {"value": value, "upper": high[key], "lower": low[key], "place": place}
+    return result
+
+
 def share_closeness(samples: dict, other_label: str, until: float):
     if other_label is None or not finished(other_label):
         return None
@@ -830,6 +861,11 @@ def command_share(arguments) -> int:
                                                         / rows[other]["wall_vorticity_largest_whole"] - 1.0)
                 entry["enstrophy_end_change"] = row["end"]["enstrophy"] / rows[other]["end"]["enstrophy"] - 1.0
                 row[name] = entry
+    for label, row in rows.items():
+        if row["series"] in ("a", "b"):
+            upper, lower = SHARE_UPPER[row["resolution"]], share_lower(row["share_tag"], row["resolution"])
+            if upper in rows and lower in rows:
+                row["between"] = share_between(row, rows[upper], rows[lower])
     TABLES.mkdir(parents=True, exist_ok=True)
     path = TABLES / "dipole_share.json"
     path.write_text(json.dumps({
@@ -865,6 +901,21 @@ def command_share(arguments) -> int:
               + f" | {row['end']['kinetic']:6.4f} {row['end']['spin']:6.4f} | "
               + " ".join(f"{'':>13}" if place is None else f"{place['x']:6.3f},{place['y']:6.3f}" for place in places)
               + (f"  DIVERGED t = {row['diverged']['time']:.4f}" if row.get("diverged") else ""))
+    print("\nbetween the baselines, (value - upper) / (lower - upper): 0 = the upper baseline (viscosity nu), 1 = the "
+          "lower one (nu (1 - s / 2))")
+    keys = ("first_peak", "second_peak", "enstrophy_end", "wall_vorticity", "cells_largest", "cells_end",
+            "count_smooth_largest", "count_smooth_largest_strong")
+    print(f"{'run':>30} | " + " ".join(f"{key[:14]:>20}" for key in keys))
+    for label, row in rows.items():
+        if "between" not in row:
+            continue
+        cells = []
+        for key in keys:
+            entry = row["between"][key]
+            value = "none" if entry["value"] is None else f"{entry['value']:.6g}"
+            place = "" if entry["place"] is None else f" ({entry['place']:+.2f})"
+            cells.append(f"{value + place:>20}")
+        print(f"{label:>30} | " + " ".join(cells))
     print(f"[micropolar_dipole_sensitivity] {path.relative_to(REPOSITORY_ROOT)}")
     return 0
 

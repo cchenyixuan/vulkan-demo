@@ -1,0 +1,12 @@
+# Taylor-Couette flow with end plates share_a_s025_n20, Re = 74.28571428571428, d / dx = 20, the scan of kappa: Re' = 65.0, s = 0.25, series a (the free wall of the micro-rotation)
+app_fluid:
+  kind: fluid
+  rest_density: 1000.0
+  viscosity: 0.015384615384615385
+  viscosity_transfer: -0.011538461538461539
+  viscosity_rotation: 0.0
+
+app_wall:
+  kind: boundary
+  rest_density: 1000.0
+  viscosity: 0.015384615384615385
