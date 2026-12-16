@@ -29,6 +29,20 @@ whose output goes to logs/micropolar_sensitivity/dipole/<label>/:
             largest density error are read; on a non-finite value or a speed above DIVERGENCE_SPEED the run stops
             and summary.json keeps the record ("diverged"). The runs of part A are checked at every defrag.
 
+The coupling-share round (claude/micropolar_mechanism_report.md, the section on the scan of kappa; table by
+micropolar_dipole_sensitivity.py share) keeps nu = (mu + kappa) / rho = U W / 625, the coefficient in front of lap v,
+and raises the share s = c / nu = kappa / (mu + kappa) inside the admissible range (c <= nu, mu >= 0). SHARE_RUNS,
+output in logs/micropolar_share/dipole/<label>/:
+
+    lower    the Newtonian fluid of viscosity nu - c / 2 = nu (1 - s / 2): what the flow feels when w follows curl v / 2
+             (the upper baseline, viscosity nu: w at rest, is the control of RUNS);
+    series A xi = 0, w(0) = 0, Theta = 2 c tau with tau = 0.001, 0.1, 1 W / U;
+    series B Theta = SHARE_MICRO_INERTIA, xi = (nu - c / 2) Theta (so Theta is the critical micro-inertia
+             xi / (nu - c / 2) for every s), w(0) = omega / 2, walls without spin.
+
+The wall layer of the energy terms is SHARE_WALL_LAYER for every run of the round. Every run is checked at each
+defrag like the runs of part A.
+
 The grid estimators (Grid, extrema, wall_fit) are those of the old adami-wall study (branch v10-showcase,
 experiment/validation/micropolar_dipole.py), unchanged.
 """
@@ -134,7 +148,28 @@ def _role_two_runs() -> dict:
 
 
 ROLE_TWO_RUNS = _role_two_runs()
-ALL_RUNS = tuple(RUNS) + tuple(SENSITIVITY_RUNS) + tuple(ROLE_TWO_RUNS)
+
+# ---- the coupling-share round: run -> (N, series, s = c / nu, tau or None); nu = FAR_VISCOSITY in series A and B
+SHARE_ROOT = REPOSITORY_ROOT / "logs" / "micropolar_share" / "dipole"
+SHARE_VALUES = {"025": 0.25, "050": 0.5, "075": 0.75, "100": 1.0}
+SHARE_RELAXATION_TIMES = {"0001": 0.001, "01": 0.1, "1": 1.0}      # tau = Theta / (2 c) of series A (W / U)
+SHARE_MICRO_INERTIA = 6.0e-4          # Theta of series B: 1.5 l^2 with l = W / 50
+SHARE_WALL_LAYER = 0.06               # W: the wall layer of the energy terms (3 l with l = W / 50)
+
+
+def _share_runs() -> dict:
+    runs = {}
+    for resolution in (500, 1000):
+        for tag, share in SHARE_VALUES.items():
+            runs[f"share_low_s{tag}_n{resolution}"] = (resolution, "lower", share, None)
+            for time_tag, relaxation_time in SHARE_RELAXATION_TIMES.items():
+                runs[f"share_a_s{tag}_tau{time_tag}_n{resolution}"] = (resolution, "a", share, relaxation_time)
+            runs[f"share_b_s{tag}_n{resolution}"] = (resolution, "b", share, None)
+    return runs
+
+
+SHARE_RUNS = _share_runs()
+ALL_RUNS = tuple(RUNS) + tuple(SENSITIVITY_RUNS) + tuple(ROLE_TWO_RUNS) + tuple(SHARE_RUNS)
 DIVERGENCE_SPEED = 20.0 * RMS_VELOCITY      # the largest initial speed is 11 U
 DIVERGENCE_CHECK_INTERVAL = 0.001           # W / U between two checks of a run of ROLE_TWO_RUNS
 
@@ -245,6 +280,8 @@ dipole_wall:
 def parameters(name: str) -> dict:
     if name in ROLE_TWO_RUNS:
         return role_two_parameters(name)
+    if name in SHARE_RUNS:
+        return share_parameters(name)
     if name in SENSITIVITY_RUNS:
         resolution, length, inertia_factor, coupling_ratio, initial_micro_rotation = SENSITIVITY_RUNS[name]
     else:
@@ -293,6 +330,42 @@ def role_two_parameters(name: str) -> dict:
                                f"{micro_inertia / (2.0 * coupling)!r}")}
 
 
+def share_parameters(name: str) -> dict:
+    """A run of SHARE_RUNS (module docstring). nu = FAR_VISCOSITY and c = s nu in series A and B; the lower baseline
+    is the control's build (c = 0, a passive w) with the viscosity nu (1 - s / 2). length: l of the micropolar fluid
+    of series B, l^2 = xi nu / (c (2 nu - c)) = Theta / (2 s); None otherwise."""
+    resolution, series, share, relaxation_time = SHARE_RUNS[name]
+    spacing = HALF_WIDTH / resolution
+    support = SUPPORT_SPACINGS * spacing
+    coupling = share * FAR_VISCOSITY
+    lower_viscosity = FAR_VISCOSITY - 0.5 * coupling
+    p = {"name": name, "resolution": resolution, "spacing": spacing, "support": support,
+         "timestep": CFL * support / SOUND_SPEED, "cfl": CFL, "sound": SOUND_SPEED,
+         "epsilon_squared_factor": chapter.EPSILON_SQUARED_FACTOR, "coupling_ratio": None, "group": "share",
+         "series": series, "share": share, "relaxation_time": relaxation_time, "length": None,
+         "wall_layer": SHARE_WALL_LAYER, "far_viscosity": lower_viscosity}
+    if series == "lower":
+        p.update(kind="newtonian", viscosity=lower_viscosity, viscosity_transfer=-lower_viscosity, coupling=0.0,
+                 micro_inertia=SHARE_MICRO_INERTIA, viscosity_rotation=lower_viscosity * SHARE_MICRO_INERTIA,
+                 initial_micro_rotation="zero",
+                 viscosity_note=(f"the lower baseline of s = {share:g}: the Newtonian fluid of viscosity "
+                                 f"nu (1 - s / 2) = {lower_viscosity!r}, Re = {1.0 / lower_viscosity:.6g}"))
+    elif series == "a":
+        p.update(kind="micropolar", viscosity=FAR_VISCOSITY, viscosity_transfer=coupling - FAR_VISCOSITY,
+                 coupling=coupling, micro_inertia=2.0 * coupling * relaxation_time, viscosity_rotation=0.0,
+                 initial_micro_rotation="zero",
+                 viscosity_note=(f"series A, s = c / nu = {share:g}: xi = 0, w(0) = 0, tau = Theta / (2 c) = "
+                                 f"{relaxation_time!r}"))
+    else:
+        p.update(kind="micropolar", viscosity=FAR_VISCOSITY, viscosity_transfer=coupling - FAR_VISCOSITY,
+                 coupling=coupling, micro_inertia=SHARE_MICRO_INERTIA,
+                 viscosity_rotation=lower_viscosity * SHARE_MICRO_INERTIA, initial_micro_rotation="half_vorticity",
+                 length=math.sqrt(SHARE_MICRO_INERTIA / (2.0 * share)),
+                 viscosity_note=(f"series B, s = c / nu = {share:g}: Theta = {SHARE_MICRO_INERTIA!r}, "
+                                 f"xi = (nu - c / 2) Theta, w(0) = omega / 2"))
+    return p
+
+
 def case_directory(name: str) -> pathlib.Path:
     return CASES / f"dipole_{name}"
 
@@ -300,15 +373,17 @@ def case_directory(name: str) -> pathlib.Path:
 def output_root(name: str) -> pathlib.Path:
     """Where a run's output goes: the chapter's runs under logs/micropolar_mechanism, this round's under
     logs/micropolar_sensitivity."""
+    if name in SHARE_RUNS:
+        return SHARE_ROOT
     return OUT_ROOT if name in RUNS else SENSITIVITY_ROOT
 
 
 def run_directory(label: str) -> pathlib.Path:
-    """The directory of a finished or running label, in either root."""
-    for root in (SENSITIVITY_ROOT, OUT_ROOT):
+    """The directory of a finished or running label, in any root."""
+    for root in (SHARE_ROOT, SENSITIVITY_ROOT, OUT_ROOT):
         if (root / label).exists():
             return root / label
-    return SENSITIVITY_ROOT / label
+    return (SHARE_ROOT if label.startswith("share_") else SENSITIVITY_ROOT) / label
 
 
 def command_cases(arguments) -> int:
@@ -317,7 +392,9 @@ def command_cases(arguments) -> int:
         directory = case_directory(name)
         directory.mkdir(parents=True, exist_ok=True)
         reach = HALF_WIDTH + 7.0 * p["spacing"]
-        if p["kind"] == "newtonian":
+        if p["group"] == "share":
+            title = f"dipole-wall collision, run {name} of the coupling-share round"
+        elif p["kind"] == "newtonian":
             title = f"dipole-wall collision, the Newtonian control {name}"
         elif p["group"] == "role_two":
             title = f"dipole-wall collision, run {name} (xi = 0, w(0) = 0; micropolar_dipole.py, part B)"
@@ -502,7 +579,7 @@ def energy_record(state: dict, p: dict) -> dict:
     box, of the wall layer (within WALL_LAYER_LENGTHS l of any wall; the control: l of the run with l = W / 50) and
     of the interior. energy = K + S."""
     position = state["positions"]
-    reach = WALL_LAYER_LENGTHS * (p["length"] or CONTROL_LENGTH * HALF_WIDTH)
+    reach = p.get("wall_layer") or WALL_LAYER_LENGTHS * (p["length"] or CONTROL_LENGTH * HALF_WIDTH)
     layer = (np.abs(position[:, 0]) > HALF_WIDTH - reach) | (np.abs(position[:, 1]) > HALF_WIDTH - reach)
     volume = (2.0 * HALF_WIDTH) ** 2 / position.shape[0]
     terms = chapter.energy_terms(state, volume, p["micro_inertia"], p["viscosity"], p["coupling"],
@@ -714,7 +791,7 @@ def command_run(arguments) -> int:
     # the divergence check (this round's runs; --divergence-check-steps): the last record is kept in watch.json
     check_steps = arguments.divergence_check_steps
     if check_steps is None:
-        check_steps = {"chapter": 0, "sensitivity": cadence,
+        check_steps = {"chapter": 0, "sensitivity": cadence, "share": cadence,
                        "role_two": max(1, int(round(DIVERGENCE_CHECK_INTERVAL / timestep)))}[p["group"]]
     watch = {"largest_speed_seen": float(initial["largest_speed"]), "last": None}
 
