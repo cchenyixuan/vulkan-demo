@@ -6,8 +6,9 @@ between two concentric cylinders on wall_boundary crossing, against the closed f
 Setting: R1 = 8 a, R2 = 10 a (gap 2 a, a = 0.1 m), the inner cylinder turning at Omega (U = Omega R1 = 1 m/s), the
 outer at rest; kappa / mu = 3, Theta = l^2, w_b = 0 on both walls (or micro_rotation: follow on the inner one);
 Re = rho U (2 a) / mu = 25 (10 with mu + kappa / 2); c0 = 50 U; 2-D, h = 5 dx; nu dt / dx^2 = 0.12 (nu = (mu + kappa) /
-rho) in every run. A run's name gives 2 a / dx and l / dx; its Newtonian control (the same lattice and time step, the
-MICROPOLAR build with nu = (mu + kappa / 2) / rho and nu_t = -nu, i.e. c = 0) is n<resolution>_newtonian.
+rho) in every run. A run's name gives 2 a / dx and l / dx (12p5 = 12.5); its Newtonian control (the same lattice and
+time step, the MICROPOLAR build with nu = (mu + kappa / 2) / rho and nu_t = -nu, i.e. c = 0) is
+n<resolution>_newtonian.
 
     cases   the case files cases/micropolar_crossing/couette_<name>/
     run     one run from rest: every sample the read-out of the force and torque on the two cylinders
@@ -94,6 +95,12 @@ RUNS = {
     # alpha = -Omega R1^2 / (R2^2 - R1^2) the half vorticity of the Newtonian flow; s = 0 is n100_l10
     "n100_l10_s1": (100, 10, "micropolar", ("family", 1.0)),
     "n100_l10_s2": (100, 10, "micropolar", ("family", 2.0)),
+    # the matrix m = a / l in (1, 2, 5, 10) x 2 a / dx in (50, 100, 200) at kappa / mu = 3: the four runs it lacked
+    # (2026-12-16). A length that is not a whole number of spacings is written with p for the point.
+    "n050_l25": (50, 25, "micropolar", "zero"),
+    "n200_l100": (200, 100, "micropolar", "zero"),
+    "n050_l12p5": (50, 12.5, "micropolar", "zero"),
+    "n050_l02p5": (50, 2.5, "micropolar", "zero"),
 }
 FAMILY = {0.0: "n100_l10", 1.0: "n100_l10_s1", 2.0: "n100_l10_s2"}       # s -> run
 # the spin-down of micropolar_startup.py (M2): the case of a run with the inner cylinder at rest; never run from
