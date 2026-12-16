@@ -1,0 +1,61 @@
+{
+ "checkpoint": "micropolar_mechanism/dipole/mp_l50_n250/checkpoint.npz",
+ "step": 195000,
+ "rows": 250000,
+ "case": "dipole_mp_l50_n250",
+ "fields": {
+  "acceleration": {
+   "base_against_new": 0,
+   "new_against_new_again": 0
+  },
+  "angular_acceleration": {
+   "base_against_new": 0,
+   "new_against_new_again": 0
+  },
+  "angular_velocity": {
+   "base_against_new": 0,
+   "new_against_new_again": 0
+  },
+  "correction_inverse": {
+   "base_against_new": 0,
+   "new_against_new_again": 0
+  },
+  "curl_velocity": {
+   "base_against_new": 0,
+   "new_against_new_again": 0
+  },
+  "density_gradient_kernel_sum": {
+   "base_against_new": 0,
+   "new_against_new_again": 0
+  },
+  "density_rate": {
+   "base_against_new": 0,
+   "new_against_new_again": 0
+  },
+  "laplacian_angular_velocity": {
+   "base_against_new": 0,
+   "new_against_new_again": 0
+  },
+  "material": {
+   "base_against_new": 0,
+   "new_against_new_again": 0
+  },
+  "positions": {
+   "base_against_new": 0,
+   "new_against_new_again": 0
+  },
+  "shift": {
+   "base_against_new": 0,
+   "new_against_new_again": 0
+  },
+  "state_rows": {
+   "base_against_new": 0,
+   "new_against_new_again": 0
+  },
+  "timestep": {
+   "base_against_new": 0,
+   "new_against_new_again": 0
+  }
+ },
+ "identical": true
+}

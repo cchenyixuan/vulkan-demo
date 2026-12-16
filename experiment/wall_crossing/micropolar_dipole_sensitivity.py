@@ -7,6 +7,11 @@ the dipole runs of micropolar_dipole.py:
     role2         part B: coefficients outside the admissible range (c > 2 nu), the "vorticity store" of Bender et al.
                   (IEEE TVCG 25 (2019) 2284), at W / dx = 250 against the Newtonian run at W / dx = 1000 and
                   the benchmark of Clercx & Bruneau         -> claude/micropolar_crossing/dipole_role2.json
+    share         the coupling-share round (claude/micropolar_mechanism_report.md, the scan of kappa): nu kept, the
+                  share s = c / nu = 0.25 .. 1 raised; the Newtonian baselines of viscosity nu (upper) and
+                  nu (1 - s / 2) (lower), series A (xi = 0, w(0) = 0, tau = 0.001, 0.1, 1 W / U, the free wall) and
+                  series B (Theta = 6e-4, xi = (nu - c / 2) Theta, w(0) = omega / 2, walls without spin), at
+                  W / dx = 500 and 1000                    -> claude/micropolar_crossing/dipole_share.json
     counts        the vortex counts of one run from its field snapshots (cached in <run>/vortex_counts.json)
     linear-check  the linear problem of one Fourier mode (growth_rate, mode_solution) against its two closed cases
 
@@ -397,7 +402,8 @@ def describe(label: str) -> dict:
     row = dipole.analyse(label)
     row["parameters"] = {key: p.get(key) for key in ("viscosity", "coupling", "viscosity_rotation", "micro_inertia",
                                                      "length", "initial_micro_rotation", "coupling_ratio",
-                                                     "far_viscosity", "relaxation_time", "group")}
+                                                     "far_viscosity", "relaxation_time", "group", "series", "share",
+                                                     "wall_rule", "wall_layer")}
     row["diverged"] = summary.get("diverged")
     row["largest_speed_seen"] = summary.get("largest_speed_seen")
     row["all_enstrophy_peaks"] = all_peaks(times, enstrophy)
@@ -686,6 +692,183 @@ def command_role2(arguments) -> int:
     return 0
 
 
+# ------------------------------------------------------------------------------------------------ the share round
+SHARE_UPPER = {500: "control_n500", 1000: "control_n1000"}       # the Newtonian runs of viscosity nu
+SHARE_REFERENCE_RESOLUTION = 1000
+SHARE_REGION_TERMS = ("exchange", "dissipation_rotation", "dissipation_gradient", "dissipation_newtonian")
+
+
+def share_lower(tag: str, resolution: int) -> str:
+    return f"share_low_s{tag}_n{resolution}"
+
+
+def share_identity(label: str) -> dict:
+    """series (upper | lower | a | b), share tag and value, tau, resolution of a label of the round."""
+    if label in SHARE_UPPER.values():
+        return {"series": "upper", "share": 0.0, "share_tag": None, "relaxation_time": None,
+                "resolution": int(label.split("_n")[-1])}
+    resolution, series, share, relaxation_time = dipole.SHARE_RUNS[label]
+    tag = next(key for key, value in dipole.SHARE_VALUES.items() if value == share)
+    return {"series": series, "share": share, "share_tag": tag, "relaxation_time": relaxation_time,
+            "resolution": resolution}
+
+
+def region_integrals(samples: dict, p: dict, until: float) -> dict:
+    """int_0^until of the exchange and of the three dissipations, of the wall layer and of the interior."""
+    times = np.asarray(samples["time"], dtype=np.float64)
+    chosen = times <= until + 1e-9
+    terms = filled_terms(samples, p)
+    return {f"{name}{region}": float(np.trapezoid(terms[f"{name}{region}"][chosen], times[chosen]))
+            for name in SHARE_REGION_TERMS for region in ("", "_wall", "_interior")}
+
+
+def share_row(label: str) -> dict:
+    """Everything the table keeps of one run of the round (without the comparisons between runs)."""
+    run = dipole.load_run(label)
+    summary, samples = run["summary"], run["samples"]
+    p = dict(summary["parameters"])
+    p.setdefault("initial_micro_rotation", "zero" if p["kind"] == "newtonian" else "half_vorticity")
+    times = np.asarray(samples["time"], dtype=np.float64)
+    row = describe(label)
+    row.update(share_identity(label))
+    row["viscosity"], row["coupling"] = p["viscosity"], p["coupling"]
+    row["viscosity_rotation"], row["micro_inertia"] = p["viscosity_rotation"], p["micro_inertia"]
+    # a Newtonian run's w is the passive zero field: its Theta and xi do nothing
+    row["passive_micro_rotation"] = p["kind"] == "newtonian"
+    row["initial_micro_rotation"] = p["initial_micro_rotation"]
+    row["wall_rule"] = p.get("wall_rule", "body")
+    row["lower_viscosity"] = p["viscosity"] - 0.5 * p["coupling"]
+    row["reynolds_lower"] = dipole.RMS_VELOCITY * dipole.HALF_WIDTH / row["lower_viscosity"]
+    row["wall_layer"] = p.get("wall_layer") or dipole.WALL_LAYER_LENGTHS * (p["length"] or dipole.CONTROL_LENGTH)
+    row["steps"], row["timestep"] = summary["steps"], summary["timestep"]
+    row["last_check"] = summary.get("last_check")
+    row["end"] = {"time": float(times[-1]), "kinetic": float(samples["kinetic_energy"][-1]),
+                  "spin": float(samples["spin_energy"][-1]), "energy": float(samples["energy"][-1]),
+                  "enstrophy": float(samples["enstrophy"][-1])}
+    # the second maximum: of the window around the second collision (enstrophy_peaks[1]) and, without a window,
+    # the first maximum after the first one that stands out by 1 % of its value (all_enstrophy_peaks)
+    first = row["enstrophy_peaks"][0]
+    later = [peak for peak in row["all_enstrophy_peaks"] if first is not None and peak[0] > first[0] + 0.05]
+    row["second_peak_any"] = list(later[0]) if later else None
+    stream = stream_series(label)
+    later_snapshots = [index for index, moment in enumerate(stream["time"]) if moment >= 0.2 - 1e-9]
+    row["stream"] = {"thresholds": list(STREAM_THRESHOLDS), "scale": stream["scale"],
+                     "cells_largest": [int(max(column)) for column in zip(*[stream["count"][index]
+                                                                           for index in later_snapshots])],
+                     "cells_mean": [float(np.mean(column)) for column in zip(*[stream["count"][index]
+                                                                              for index in later_snapshots])],
+                     "cells_end": stream["count"][-1],
+                     "largest_end": stream["largest"][-1],
+                     "energy_check": float(np.max(np.abs(np.asarray(stream["energy"])
+                                                         / np.asarray(stream["kinetic_energy"]) - 1.0)))}
+    row["stream_at"] = {}
+    for moment in (0.6, 1.0):
+        index = int(np.argmin(np.abs(np.asarray(stream["time"]) - moment)))
+        if abs(stream["time"][index] - moment) < 1e-6:
+            row["stream_at"][str(moment)] = {"x": stream["x"][index], "y": stream["y"][index],
+                                             "largest": stream["largest"][index], "cells": stream["count"][index]}
+    if "exchange" in samples:
+        row["regions"] = {"to_end": region_integrals(samples, p, float(times[-1]))}
+        if first is not None:
+            row["regions"]["to_first_peak"] = region_integrals(samples, p, first[0])
+    series = series_of(label)
+    series["stream_time"], series["stream_cells"] = stream["time"], stream["count"]
+    series["stream_largest"] = stream["largest"]
+    series["wall_vorticity"] = np.nanmax(np.abs(np.asarray(samples["wall_fit_vorticity"], dtype=np.float64)),
+                                         axis=1).tolist()
+    if "exchange" in samples:
+        terms = filled_terms(samples, p)
+        for name in SHARE_REGION_TERMS:
+            for region in ("", "_wall", "_interior"):
+                series[name + region] = terms[name + region].tolist()
+        if p["coupling"] > 0.0:
+            # the filling f = sum V w . omega / (1/2 sum V |omega|^2): the flow feels nu - f c / 2
+            series["filling"] = (1.0 + 2.0 * terms["exchange"] / (p["coupling"] * terms["vorticity_square"])).tolist()
+    row["series_data"] = series
+    return row
+
+
+def share_closeness(samples: dict, other_label: str, until: float):
+    if other_label is None or not finished(other_label):
+        return None
+    other = dipole.load_run(other_label)["samples"]
+    reference = {key: np.asarray(other[key], dtype=np.float64) for key in ("time", "enstrophy", "kinetic_energy",
+                                                                           "energy")}
+    until = min(until, float(reference["time"][-1]))
+    entry = closeness(samples, reference, until)
+    entry["against"] = other_label
+    return entry
+
+
+def command_share(arguments) -> int:
+    labels = [label for label in list(SHARE_UPPER.values()) + list(dipole.SHARE_RUNS) if finished(label)]
+    rows = {}
+    for label in labels:
+        row = share_row(label)
+        samples = dipole.load_run(label)["samples"]
+        until = float(np.asarray(samples["time"])[-1])
+        resolution, tag = row["resolution"], row["share_tag"]
+        upper = SHARE_UPPER[resolution]
+        lower = None if tag is None else share_lower(tag, resolution)
+        # the root mean square over [0, the run's end] of Z / Z_other - 1 (and of K, E) against: the upper and the
+        # lower baseline of the same resolution, and the two at W / dx = 1000 (the references)
+        row["deviation"] = {
+            "upper": None if label == upper else share_closeness(samples, upper, until),
+            "lower": None if label == lower else share_closeness(samples, lower, until),
+            "upper_reference": (None if label == SHARE_UPPER[SHARE_REFERENCE_RESOLUTION] else
+                                share_closeness(samples, SHARE_UPPER[SHARE_REFERENCE_RESOLUTION], until)),
+            "lower_reference": (None if tag is None or label == share_lower(tag, SHARE_REFERENCE_RESOLUTION) else
+                                share_closeness(samples, share_lower(tag, SHARE_REFERENCE_RESOLUTION), until))}
+        rows[label] = row
+    for label, row in rows.items():
+        for name, other in (("against_upper", SHARE_UPPER[row["resolution"]]),
+                            ("against_lower", None if row["share_tag"] is None
+                             else share_lower(row["share_tag"], row["resolution"]))):
+            if other is not None and other != label and other in rows:
+                entry = against(row, rows[other])
+                entry["wall_vorticity_whole_change"] = (row["wall_vorticity_largest_whole"]
+                                                        / rows[other]["wall_vorticity_largest_whole"] - 1.0)
+                entry["enstrophy_end_change"] = row["end"]["enstrophy"] / rows[other]["end"]["enstrophy"] - 1.0
+                row[name] = entry
+    TABLES.mkdir(parents=True, exist_ok=True)
+    path = TABLES / "dipole_share.json"
+    path.write_text(json.dumps({
+        "viscosity": dipole.FAR_VISCOSITY, "shares": dipole.SHARE_VALUES,
+        "relaxation_times": dipole.SHARE_RELAXATION_TIMES, "micro_inertia_series_b": dipole.SHARE_MICRO_INERTIA,
+        "wall_layer": dipole.SHARE_WALL_LAYER, "upper_baselines": {str(key): value for key, value in SHARE_UPPER.items()},
+        "vortex_thresholds": list(VORTEX_THRESHOLDS), "smoothing_width": SMOOTHING_WIDTH,
+        "stream_thresholds": list(STREAM_THRESHOLDS), "benchmark": dipole.BENCHMARK, "runs": rows},
+        indent=1), encoding="utf-8", newline="\n")
+
+    def cell(value, form: str, width: int) -> str:
+        return f"{'':>{width}}" if value is None else f"{value:{width}{form}}"
+
+    print(f"{'run':>30} {'s':>4} {'tau':>5} | {'peak 1 (t, Z)':>16} {'peak 2 (t, Z)':>16} {'Z(1)':>6} {'wall':>6} | "
+          f"{'cells max/end':>13} {'Nv smooth':>9} {'Nv own':>10} {'P/Z':>6} | {'rms Z %: up':>11} {'low':>6} "
+          f"{'up ref':>6} {'low ref':>7} | {'K(1)':>6} {'S(1)':>6} | {'x, y (0.6)':>13} {'x, y (1)':>13}")
+    for label, row in rows.items():
+        first, second = row["enstrophy_peaks"][0], row["enstrophy_peaks"][1] or row["second_peak_any"]
+        deviation = row["deviation"]
+        places = [row["stream_at"].get(moment) for moment in ("0.6", "1.0")]
+        print(f"{label:>30} {row['share']:4.2f} {cell(row['relaxation_time'], 'g', 5)} | "
+              + (f"({first[0]:.4f}, {first[1]:6.1f})" if first else f"{'none':>16}") + " "
+              + (f"({second[0]:.4f}, {second[1]:6.1f})" if second else f"{'none':>16}")
+              + f" {row['end']['enstrophy']:6.1f} {row['wall_vorticity_largest_whole']:6.0f} | "
+              + f"{row['stream']['cells_largest'][0]:3d}/{row['stream']['cells_end'][0]:<2d} "
+              + f"{row['stream']['cells_largest'][1]:3d}/{row['stream']['cells_end'][1]:<2d} "
+              + f"{row['vortex_count_largest_smooth'][0]:4d}/{row['vortex_count_largest_smooth'][1]:<4d} "
+              + f"{row['vortex_count_largest_own'][0]:5d}/{row['vortex_count_largest_own'][1]:<4d} "
+              + f"{row['palinstrophy_over_enstrophy_largest'][1]:6.0f} | "
+              + " ".join(cell(None if deviation[key] is None else 100.0 * deviation[key]["enstrophy_rms"], ".2f", width)
+                         for key, width in (("upper", 11), ("lower", 6), ("upper_reference", 6),
+                                            ("lower_reference", 7)))
+              + f" | {row['end']['kinetic']:6.4f} {row['end']['spin']:6.4f} | "
+              + " ".join(f"{'':>13}" if place is None else f"{place['x']:6.3f},{place['y']:6.3f}" for place in places)
+              + (f"  DIVERGED t = {row['diverged']['time']:.4f}" if row.get("diverged") else ""))
+    print(f"[micropolar_dipole_sensitivity] {path.relative_to(REPOSITORY_ROOT)}")
+    return 0
+
+
 def command_counts(arguments) -> int:
     counts = snapshot_measures(arguments.name, refresh=arguments.refresh)
     for index, moment in enumerate(counts["time"]):
@@ -700,13 +883,14 @@ def main() -> int:
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("sensitivity")
     commands.add_parser("role2")
+    commands.add_parser("share")
     counts = commands.add_parser("counts")
     counts.add_argument("--name", required=True)
     counts.add_argument("--refresh", action="store_true")
     commands.add_parser("linear-check")
     arguments = parser.parse_args()
-    return {"sensitivity": command_sensitivity, "role2": command_role2, "counts": command_counts,
-            "linear-check": command_linear_check}[arguments.command](arguments)
+    return {"sensitivity": command_sensitivity, "role2": command_role2, "share": command_share,
+            "counts": command_counts, "linear-check": command_linear_check}[arguments.command](arguments)
 
 
 if __name__ == "__main__":

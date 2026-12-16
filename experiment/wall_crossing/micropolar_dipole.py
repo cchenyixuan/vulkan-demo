@@ -36,7 +36,10 @@ output in logs/micropolar_share/dipole/<label>/:
 
     lower    the Newtonian fluid of viscosity nu - c / 2 = nu (1 - s / 2): what the flow feels when w follows curl v / 2
              (the upper baseline, viscosity nu: w at rest, is the control of RUNS);
-    series A xi = 0, w(0) = 0, Theta = 2 c tau with tau = 0.001, 0.1, 1 W / U;
+    series A xi = 0, w(0) = 0, Theta = 2 c tau with tau = 0.001, 0.1, 1 W / U; the free wall of the micro-rotation
+             (physics.micropolar.wall_micro_rotation: free, shaders/micropolar.glsl): without diffusion w has no
+             wall condition, and the default rule's w_b = 0 in c curl w is a wall traction the fluid does not have
+             (the runs of part B, 2026-12-12, had it);
     series B Theta = SHARE_MICRO_INERTIA, xi = (nu - c / 2) Theta (so Theta is the critical micro-inertia
              xi / (nu - c / 2) for every s), w(0) = omega / 2, walls without spin.
 
@@ -212,7 +215,7 @@ physics:
   micropolar:
     enabled: true
     micro_inertia: {micro_inertia!r}
-    initial: zero
+    initial: zero{wall_rule_line}
 
 numerics:
   use_density_diffusion: true
@@ -343,7 +346,8 @@ def share_parameters(name: str) -> dict:
          "timestep": CFL * support / SOUND_SPEED, "cfl": CFL, "sound": SOUND_SPEED,
          "epsilon_squared_factor": chapter.EPSILON_SQUARED_FACTOR, "coupling_ratio": None, "group": "share",
          "series": series, "share": share, "relaxation_time": relaxation_time, "length": None,
-         "wall_layer": SHARE_WALL_LAYER, "far_viscosity": lower_viscosity}
+         "wall_layer": SHARE_WALL_LAYER, "far_viscosity": lower_viscosity,
+         "wall_rule": "free" if series == "a" else "body"}
     if series == "lower":
         p.update(kind="newtonian", viscosity=lower_viscosity, viscosity_transfer=-lower_viscosity, coupling=0.0,
                  micro_inertia=SHARE_MICRO_INERTIA, viscosity_rotation=lower_viscosity * SHARE_MICRO_INERTIA,
@@ -403,8 +407,9 @@ def command_cases(arguments) -> int:
             if p["group"] == "sensitivity":
                 title += (f", kappa / mu = {p['coupling_ratio']:g}, w(0) = "
                           + ("omega / 2" if p["initial_micro_rotation"] == "half_vorticity" else "0"))
+        wall_rule_line = "\n    wall_micro_rotation: free" if p.get("wall_rule") == "free" else ""
         text = CASE_TEXT.format(title=title, radius=p["spacing"] / 2.0, origin=p["spacing"] / 2.0, low=-reach,
-                                high=reach, **p)
+                                high=reach, wall_rule_line=wall_rule_line, **p)
         for file_name, content in (("case.yaml", text), ("materials.yaml", MATERIALS_TEXT.format(**p))):
             path = directory / file_name
             if not path.exists() or path.read_text(encoding="utf-8") != content:      # a run may be reading it

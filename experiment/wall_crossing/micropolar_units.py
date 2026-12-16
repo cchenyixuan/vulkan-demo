@@ -55,10 +55,11 @@ CASES = {
 UUIDS = {0: "fb83f0dafd9e1d38dc05e7ae643e22a8", 1: "ae137c668a40f5acaab90a83f7cda175"}
 
 
-def with_micropolar(case, coupling_ratio: float, length_over_spacing: float, readout_bodies: int = 0):
+def with_micropolar(case, coupling_ratio: float, length_over_spacing: float, readout_bodies: int = 0,
+                    wall_rule: str = "body"):
     """The case with the micropolar terms on: c = coupling_ratio nu, the length l = length_over_spacing dx,
     xi = l^2 c (2 nu - c) / nu (0 when c = 0: then xi = nu l^2, so that the angular diffusion still runs),
-    Theta = l^2."""
+    Theta = l^2. wall_rule free: physics.micropolar.wall_micro_rotation free with xi = 0 (Theta stays l^2)."""
     from experiment.v7.utils.case_v7 import KIND_FLUID
     spacing = 2.0 * next(material.radius for material in case.materials if material.kind == KIND_FLUID)
     length = length_over_spacing * spacing
@@ -69,10 +70,11 @@ def with_micropolar(case, coupling_ratio: float, length_over_spacing: float, rea
             rotation = (length ** 2 * coupling * (2.0 * material.viscosity - coupling) / material.viscosity
                         if coupling > 0.0 else material.viscosity * length ** 2)
             material = dataclasses.replace(material, viscosity_transfer=coupling - material.viscosity,
-                                           viscosity_rotation=rotation)
+                                           viscosity_rotation=0.0 if wall_rule == "free" else rotation)
         materials.append(material)
     physics = dataclasses.replace(case.physics, micropolar_enabled=True, micro_inertia=length ** 2,
-                                  micropolar_readout_bodies=readout_bodies)
+                                  micropolar_readout_bodies=readout_bodies,
+                                  micropolar_wall_micro_rotation=wall_rule)
     return dataclasses.replace(case, physics=physics, materials=materials)
 
 
@@ -600,11 +602,15 @@ def command_operators(arguments) -> int:
         outputs = {}
         micropolar_arguments = ("--micropolar-coupling", str(arguments.coupling), "--micropolar-length",
                                 str(arguments.length))
+        # --wall-rule: test_field (round 1: the wall pairs take w_b from the linear field itself), body (w_b = 0, what
+        # a run's wall pairs do), free (the fluid's own w continued linearly; xi = 0)
+        if arguments.wall_rule == "free":
+            micropolar_arguments += ("--micropolar-wall-rule", "free")
         for name, state in states.items():
             state_file = scratch / f"{label}_{name}_state.npz"
             np.savez(state_file, _stored_density_offset=np.float64(0.0), **state)
             environment = dict(cache)
-            if name == "linear":
+            if name == "linear" and arguments.wall_rule == "test_field":
                 environment["V7_MICROPOLAR_TEST_WALL_FIELD"] = ",".join(
                     repr(float(value)) for value in list(offset) + list(gradient.ravel()))
             outputs[name] = frozen_evaluation(case_file, state_file, arguments.device,
@@ -617,11 +623,16 @@ def command_operators(arguments) -> int:
         curl_velocity = theta * alpha_rigid / coupling
         curl_spin = (outputs["linear"]["acceleration"].astype(np.float64)
                      - outputs["rigid"]["acceleration"].astype(np.float64)) / coupling
-        laplacian_spin = (theta * (alpha_linear - alpha_rigid) + 2.0 * coupling * linear) / rotation
+        if arguments.wall_rule == "free":
+            # xi = 0: lap w does not enter; alpha_linear - alpha_rigid = -2 c w / Theta exactly
+            laplacian_spin = np.zeros_like(linear)
+        else:
+            laplacian_spin = (theta * (alpha_linear - alpha_rigid) + 2.0 * coupling * linear) / rotation
         exact_vorticity = np.array([0.0, 0.0, 2.0 * omega])
         row = {"case": label, "dimension": dimension, "particles": int(positions.shape[0]),
                "particles_within_h_of_a_wall": int(near_wall.sum()), "omega": omega,
                "coupling_over_nu": arguments.coupling, "length_over_dx": arguments.length,
+               "wall_rule": arguments.wall_rule,
                "curl_v_error_over_2_omega": error_statistics(curl_velocity - exact_vorticity[None, :], 2.0 * omega,
                                                              near_wall),
                "curl_w_exact": [float(value) for value in exact_curl],
@@ -684,6 +695,8 @@ def main() -> int:
     operators.add_argument("--coupling", type=float, default=0.75, help="c / nu")
     operators.add_argument("--length", type=float, default=5.0, help="l / dx")
     operators.add_argument("--tag", default="round1")
+    operators.add_argument("--wall-rule", choices=("test_field", "body", "free"), default="test_field",
+                           help="the wall pairs' w of the linear field (see command_operators)")
     arguments = parser.parse_args()
     global EPSILON_SQUARED_FACTOR
     EPSILON_SQUARED_FACTOR = None if arguments.epsilon_squared_factor < 0.0 else arguments.epsilon_squared_factor

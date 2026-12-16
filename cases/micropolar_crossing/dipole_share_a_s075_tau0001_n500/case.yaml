@@ -25,6 +25,7 @@ physics:
     enabled: true
     micro_inertia: 2.4000000000000003e-06
     initial: zero
+    wall_micro_rotation: free
 
 numerics:
   use_density_diffusion: true

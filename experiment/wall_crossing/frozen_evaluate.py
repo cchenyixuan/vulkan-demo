@@ -47,6 +47,9 @@ def main() -> int:
                              "dx, Theta = l^2; the state's angular_velocity / angular_acceleration when it has them, "
                              "else zero; the output gains angular_velocity, angular_acceleration (and readout)")
     parser.add_argument("--micropolar-length", type=float, default=5.0)
+    parser.add_argument("--micropolar-wall-rule", choices=("body", "free"), default="body",
+                        help="with --micropolar-coupling: free = physics.micropolar.wall_micro_rotation free and "
+                             "xi = 0 (the MICROPOLAR_FREE_WALL builds)")
     parser.add_argument("--micropolar-readout", type=int, default=0)
     parser.add_argument("--epsilon-squared-factor", type=float, default=None,
                         help="replace the case's numerics.epsilon_squared_factor (eps_h_squared = this x h^2)")
@@ -94,8 +97,11 @@ def main() -> int:
                 print(f"[frozen_evaluate] case cache not written ({type(error).__name__}: {error})", flush=True)
     if arguments.micropolar_coupling is not None:
         from experiment.wall_crossing.micropolar_units import with_micropolar
+        # the wall rule only when it is not the default: --repo may be an older checkout, whose with_micropolar has
+        # no such parameter
+        wall_rule = () if arguments.micropolar_wall_rule == "body" else (arguments.micropolar_wall_rule,)
         case = with_micropolar(case, arguments.micropolar_coupling, arguments.micropolar_length,
-                               arguments.micropolar_readout)
+                               arguments.micropolar_readout, *wall_rule)
     if arguments.epsilon_squared_factor is not None:
         import dataclasses
         support = float(case.physics.smoothing_length)

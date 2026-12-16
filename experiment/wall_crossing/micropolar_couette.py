@@ -16,6 +16,14 @@ MICROPOLAR build with nu = (mu + kappa / 2) / rho and nu_t = -nu, i.e. c = 0) is
     table   claude/micropolar_crossing/couette_<tag>.csv / .json: the torques of both read-outs, D = T / T_control - 1
             against the closed form, the profile errors, the order of D's error over l / dx
 
+The coupling-share round (claude/micropolar_mechanism_report.md, the wall with xi = 0): NO_DIFFUSION_RUNS, series A's
+fluid between the cylinders: s = c / nu = 0.75 with nu - c / 2 the control's viscosity (the chapter's nu and c),
+xi = 0, Theta = 2 c tau, w(0) = 0. Without diffusion the micro-rotation has no wall condition; the steady state is
+w = curl v / 2 = the Newtonian flow's constant half vorticity everywhere, the velocity is the Newtonian profile and
+the torque that of the Newtonian fluid of viscosity nu - c / 2. Two wall rules of the micro-rotation: "body" (the
+default: a wall pair takes w_b = 0 in c curl w) and "free" (physics.micropolar.wall_micro_rotation: free, the
+MICROPOLAR_FREE_WALL builds). Output in logs/micropolar_share/couette/<label>/; wall-check writes the table.
+
 Torque per unit length on the inner cylinder: the closed form's M = -2 pi (2 mu + kappa) C2 (the Newtonian fluid:
 -4 pi mu beta). The read-out sums -(r_i - r_b) x m a_ij - m Theta alpha_ij over the fluid's pairs with the body's wall
 particles (shaders/micropolar.glsl); the profile's torque is the same formula with C2 (or beta) fitted to the binned
@@ -92,6 +100,16 @@ FAMILY = {0.0: "n100_l10", 1.0: "n100_l10_s1", 2.0: "n100_l10_s2"}       # s -> 
 # rest, only restarted from the steady state of the run it is named after (run --save-state)
 STOPPED_SUFFIX = "_stop"
 RUNS.update({name + STOPPED_SUFFIX: RUNS[name] for name in ("n100_l10", "n100_newtonian")})
+# the coupling-share round: name -> (2 a / dx, tau = Theta / (2 c) in s, the wall rule of the micro-rotation)
+NO_DIFFUSION_ROOT = REPOSITORY_ROOT / "logs" / "micropolar_share" / "couette"
+NO_DIFFUSION_SHARE = 0.75                 # s = c / nu = kappa / (mu + kappa): kappa / mu = 3
+NO_DIFFUSION_RUNS = {
+    "n050_a075": (50, 1.0e-3, "body"),
+    "n100_a075": (100, 1.0e-3, "body"),
+    "n050_a075_free": (50, 1.0e-3, "free"),
+    "n100_a075_free": (100, 1.0e-3, "free"),
+    "n100_a075_tau01_free": (100, 1.0e-1, "free"),
+}
 EPSILON_SQUARED_FACTOR = chapter.EPSILON_SQUARED_FACTOR
 EPSILON_SUFFIX = "_eps"
 # run -> kappa / mu (absent: COUPLING_RATIO); every run keeps mu + kappa / 2, so one control serves a resolution
@@ -99,7 +117,33 @@ COUPLING_RATIO_OF = {**{name: 1.0 for name in RUNS if name.endswith("_k1")},
                      **{name: 0.5 for name in RUNS if name.endswith("_k05")}}
 
 
+def no_diffusion_parameters(name: str) -> dict:
+    """A run of NO_DIFFUSION_RUNS: nu - c / 2 = the control's viscosity, c = s nu, xi = 0, Theta = 2 c tau; the time
+    step of the chapter's runs of that resolution (the same nu)."""
+    resolution, relaxation_time, wall_rule = NO_DIFFUSION_RUNS[name]
+    spacing = 2.0 * HALF_GAP / resolution
+    newtonian_limit = WALL_SPEED * 2.0 * HALF_GAP / REYNOLDS_NEWTONIAN_LIMIT
+    viscosity = newtonian_limit / (1.0 - 0.5 * NO_DIFFUSION_SHARE)
+    coupling = NO_DIFFUSION_SHARE * viscosity
+    omega = WALL_SPEED / INNER
+    timestep = VISCOUS_NUMBER * spacing ** 2 / viscosity
+    support = SUPPORT_SPACINGS * spacing
+    rate, _ = reference.newtonian_couette_constants(INNER, OUTER, WALL_SPEED, 0.0)
+    return {"name": name, "resolution": resolution, "length_over_spacing": 0, "kind": "micropolar",
+            "series": "no_diffusion", "wall_rule": wall_rule, "relaxation_time": relaxation_time,
+            "micro_rotation": "zero", "spacing": spacing, "support": support, "length": 0.0,
+            "half_gap_over_length": math.inf, "omega": omega, "timestep": timestep, "inner_wall_spin": 0.0,
+            "outer_wall_spin": 0.0, "wall_spin_factor": None, "wall_omega": omega,
+            "cfl": timestep * SOUND_SPEED / support, "micro_inertia": 2.0 * coupling * relaxation_time,
+            "viscosity_rotation": 0.0, "newtonian_limit_viscosity": newtonian_limit,
+            "coupling_ratio": NO_DIFFUSION_SHARE / (1.0 - NO_DIFFUSION_SHARE),
+            "epsilon_squared_factor": EPSILON_SQUARED_FACTOR, "viscosity": viscosity,
+            "viscosity_transfer": coupling - viscosity, "coupling": coupling, "exact_spin": rate}
+
+
 def parameters(name: str) -> dict:
+    if name in NO_DIFFUSION_RUNS:
+        return no_diffusion_parameters(name)
     resolution, length_spacings, kind, micro_rotation, *others = RUNS[name]
     stopped = name.endswith(STOPPED_SUFFIX)
     spacing = 2.0 * HALF_GAP / resolution
@@ -141,6 +185,10 @@ def closed_form(p: dict):
     """(the micropolar solution or None for a control, the exact torque per unit length on the inner cylinder)."""
     if p["kind"] == "newtonian":
         return None, reference.newtonian_torque_per_unit_length(DENSITY * p["viscosity"], INNER, OUTER, WALL_SPEED, 0.0)
+    if p.get("series") == "no_diffusion":
+        # xi = 0: the Newtonian flow of viscosity nu - c / 2 with w = its half vorticity
+        return None, reference.newtonian_torque_per_unit_length(
+            DENSITY * (p["viscosity"] - 0.5 * p["coupling"]), INNER, OUTER, WALL_SPEED, 0.0)
     solution = reference.solve_micropolar_couette(
         INNER, OUTER, DENSITY * (p["viscosity"] - p["coupling"]), DENSITY * p["coupling"],
         DENSITY * p["viscosity_rotation"], WALL_SPEED, 0.0, p["inner_wall_spin"], p["outer_wall_spin"])
@@ -176,7 +224,7 @@ physics:
     enabled: true
     micro_inertia: {micro_inertia!r}
     initial: zero
-    readout_bodies: 2
+    readout_bodies: 2{wall_rule_line}
 
 numerics:
   use_density_diffusion: true
@@ -245,14 +293,15 @@ def case_directory(name: str) -> pathlib.Path:
 
 
 def command_cases(arguments) -> int:
-    for name in RUNS:
+    for name in tuple(RUNS) + tuple(NO_DIFFUSION_RUNS):
         p = parameters(name)
         directory = case_directory(name)
         directory.mkdir(parents=True, exist_ok=True)
         reach = OUTER + 7.0 * p["spacing"]
         title = (f"micropolar Couette flow {name}" if p["kind"] == "micropolar"
                  else f"the Newtonian control {name} of the micropolar Couette runs (c = 0)")
-        fields = {**p, "micro_rotation": "follow" if p["micro_rotation"] == "follow" else 0, "outer_micro_rotation": ""}
+        fields = {**p, "micro_rotation": "follow" if p["micro_rotation"] == "follow" else 0, "outer_micro_rotation": "",
+                  "wall_rule_line": ("\n    wall_micro_rotation: free" if p.get("wall_rule") == "free" else "")}
         if p["micro_rotation"] == "family":
             fields.update(micro_rotation=repr(p["inner_wall_spin"]),
                           outer_micro_rotation=f", micro_rotation: {p['outer_wall_spin']!r}")
@@ -316,7 +365,7 @@ def command_run(arguments) -> int:
     devices = [int(item) for item in str(arguments.device).split(",")]
     label = (arguments.name + (f"_k{len(devices)}" if len(devices) > 1 else "") + chapter.label_suffix(arguments)
              + arguments.suffix)
-    out = OUT_ROOT / label
+    out = (NO_DIFFUSION_ROOT if arguments.name in NO_DIFFUSION_RUNS else OUT_ROOT) / label
     out.mkdir(parents=True, exist_ok=True)
     case = chapter.prepare(load_case_v7(case_directory(arguments.name) / "case.yaml"), arguments)
     p["epsilon_squared_factor"] = chapter.epsilon_squared_factor_of(case)
@@ -333,7 +382,8 @@ def command_run(arguments) -> int:
     edges[-1] = OUTER
     bins = edges.size - 1
     sums = {key: np.zeros(bins) for key in ("count", "velocity", "spin", "exact_velocity", "exact_spin", "radius",
-                                            "departure", "exact_departure")}
+                                            "departure", "exact_departure", "half_vorticity", "spin_square_error",
+                                            "departure_square", "velocity_square_error")}
     scalars = {"samples": 0, "velocity_square_error": 0.0, "spin_square_error": 0.0, "particles": 0,
                "radial_moment": 0.0, "radius_square": 0.0, "radial_largest": 0.0, "departure_square_error": 0.0,
                "readout_force_moment": 0.0, "readout_couple": 0.0,
@@ -344,8 +394,9 @@ def command_run(arguments) -> int:
 
     def exact_fields(radius: np.ndarray) -> tuple:
         if solution is None:
+            # the control's w is the passive zero field; a run without diffusion: the constant half vorticity
             return (reference.newtonian_couette_velocity(radius, INNER, OUTER, WALL_SPEED, 0.0),
-                    np.zeros_like(radius))
+                    np.full_like(radius, p.get("exact_spin", 0.0)))
         return reference.velocity(solution, radius), reference.micro_rotation(solution, radius)
 
     def exact_departure(radius: np.ndarray) -> np.ndarray:
@@ -385,7 +436,11 @@ def command_run(arguments) -> int:
             index = np.clip(np.searchsorted(edges, radius, side="right") - 1, 0, bins - 1)
             for key, values in (("count", None), ("velocity", azimuthal), ("spin", spin),
                                 ("exact_velocity", exact_velocity), ("exact_spin", exact_spin), ("radius", radius),
-                                ("departure", departure), ("exact_departure", departure_exact)):
+                                ("departure", departure), ("exact_departure", departure_exact),
+                                ("half_vorticity", 0.5 * state["curl_velocity"][:, 2]),
+                                ("spin_square_error", (spin - exact_spin) ** 2),
+                                ("departure_square", departure ** 2),
+                                ("velocity_square_error", (azimuthal - exact_velocity) ** 2)):
                 sums[key] += np.bincount(index, weights=values, minlength=bins)
             scalars["samples"] += 1
             scalars["particles"] += int(radius.size)
@@ -414,7 +469,13 @@ def command_run(arguments) -> int:
                "spin": (sums["spin"] / count).tolist(), "exact_velocity": (sums["exact_velocity"] / count).tolist(),
                "exact_spin": (sums["exact_spin"] / count).tolist(), "count": sums["count"].tolist(),
                "departure": (sums["departure"] / count).tolist(),
-               "exact_departure": (sums["exact_departure"] / count).tolist(), "edges": edges.tolist()}
+               "exact_departure": (sums["exact_departure"] / count).tolist(), "edges": edges.tolist(),
+               # per bin: the mean of the solver's own curl v / 2, the rms of w - w_exact, of w - curl v / 2 and of
+               # v_theta - v_exact over the particles
+               "half_vorticity": (sums["half_vorticity"] / count).tolist(),
+               "spin_rms_error": np.sqrt(sums["spin_square_error"] / count).tolist(),
+               "departure_rms": np.sqrt(sums["departure_square"] / count).tolist(),
+               "velocity_rms_error": np.sqrt(sums["velocity_square_error"] / count).tolist()}
     # the profile's torque: C2 (or beta) from a least-squares fit of the binned v_theta, weighted by the counts
     mean_radius = sums["radius"] / count
     weights = np.sqrt(sums["count"])
@@ -422,7 +483,9 @@ def command_run(arguments) -> int:
     if solution is None:
         basis = np.column_stack([mean_radius, 1.0 / mean_radius])
         coefficients = np.linalg.lstsq(basis * weights[:, None], (sums["velocity"] / count) * weights, rcond=None)[0]
-        fit_torque = -4.0 * math.pi * DENSITY * p["viscosity"] * float(coefficients[1])
+        # the control: nu; a run without diffusion: nu - c / 2 (c = 0 in the control)
+        fit_torque = -4.0 * math.pi * DENSITY * (p["viscosity"] - 0.5 * p["coupling"]) * float(coefficients[1])
+        fit_constants = [float(coefficients[0]), float(coefficients[1])]
     else:
         basis = reference.velocity_basis_functions(mean_radius, p["length"], INNER, OUTER)
         basis = np.asarray(basis, dtype=np.float64)
@@ -455,6 +518,7 @@ def command_run(arguments) -> int:
         "torque_window_range_over_mean": float((torque.max() - torque.min()) / abs(torque.mean())),
         "torque_window_drift_over_mean": float((torque[-1] - torque[0]) / abs(torque.mean())),
         "torque_fit": fit_torque, "torque_fit_deviation": float(fit_torque / exact_torque - 1.0),
+        "fit_constants": fit_constants if solution is None else None,
         "torque_fit_force_part": fit_force_part if solution is not None else fit_torque,
         "torque_fit_couple_part": fit_couple_part if solution is not None else 0.0,
         "exact_budget": None if solution is None else reference.budget(solution, WALL_SPEED, 0.0),
@@ -463,7 +527,7 @@ def command_run(arguments) -> int:
         # the window's mean energy terms, times rho: watts (joules) per unit depth
         **{f"energy_{key}": DENSITY * scalars[key] / scalars["samples"] for key in chapter.ENERGY_KEYS},
         # the control's w is the passive zero field: no departure to compare
-        "departure_rms_error_over_omega": None if solution is None else math.sqrt(
+        "departure_rms_error_over_omega": None if p["kind"] == "newtonian" else math.sqrt(
             scalars["departure_square_error"] / scalars["particles"]) / p["omega"],
         **{key: float(np.mean([row[key] for row in window]))
            for key in ("torque_inner_raw", "torque_inner_viscous", "torque_outer_raw",
@@ -629,6 +693,88 @@ def command_table(arguments) -> int:
     return 0
 
 
+WALL_LAYERS = 2                            # the radial bins of dx next to each wall the wall check lists
+
+
+def command_wall_check(arguments) -> int:
+    """The coupling-share round, the wall with xi = 0: the runs of NO_DIFFUSION_RUNS against the Newtonian flow of
+    viscosity nu - c / 2 -> claude/micropolar_crossing/wall_check_<tag>.json. Per run: the torque of the profile fit
+    against the closed form and against the control's fit; w against the exact constant half vorticity A (all
+    particles, and the mean of each of the WALL_LAYERS bins next to each wall); the solver's own curl v / 2 in those
+    bins; w - curl v / 2; v_theta against the Newtonian profile."""
+    rate, _ = reference.newtonian_couette_constants(INNER, OUTER, WALL_SPEED, 0.0)
+    rows = []
+    for name in NO_DIFFUSION_RUNS:
+        path = NO_DIFFUSION_ROOT / name / "summary.json"
+        if not path.exists():
+            continue
+        summary = json.loads(path.read_text(encoding="utf-8"))
+        p = summary["parameters"]
+        profile = {key: np.asarray(values) for key, values in summary["profile"].items()}
+        control_path = OUT_ROOT / f"n{p['resolution']:03d}_newtonian" / "summary.json"
+        control = json.loads(control_path.read_text(encoding="utf-8")) if control_path.exists() else None
+        weights = profile["count"] / profile["count"].sum()
+        layers = list(range(WALL_LAYERS)) + list(range(-WALL_LAYERS, 0))
+        row = {
+            "run": name, "resolution": p["resolution"], "wall_rule": p["wall_rule"],
+            "relaxation_time": p["relaxation_time"], "viscosity": p["viscosity"], "coupling": p["coupling"],
+            "micro_inertia": p["micro_inertia"], "time": summary["time"],
+            "exact_torque": summary["exact_torque_inner"], "torque_fit": summary["torque_fit"],
+            "torque_fit_deviation": summary["torque_fit_deviation"],
+            "control": None if control is None else control["name"],
+            "control_torque_fit_deviation": None if control is None else control["torque_fit_deviation"],
+            "torque_fit_against_control": (None if control is None
+                                           else summary["torque_fit"] / control["torque_fit"] - 1.0),
+            "half_vorticity_exact": rate,
+            "spin_rms_error_over_half_vorticity": summary["spin_rms_error_over_omega"] * p["omega"] / abs(rate),
+            "spin_bin_largest_error_over_half_vorticity": float(np.abs(profile["spin"] / rate - 1.0).max()),
+            "departure_rms_over_half_vorticity": summary["departure_rms_error_over_omega"] * p["omega"] / abs(rate),
+            "velocity_rms_error_over_wall_speed": summary["velocity_rms_error_over_wall_speed"],
+            "velocity_bin_largest_error_over_wall_speed":
+                float(np.abs(profile["velocity"] - profile["exact_velocity"]).max()) / WALL_SPEED,
+            "radial_largest_over_wall_speed": summary["radial_largest_over_wall_speed"],
+            "wall_layers": [{"bin": int(index if index >= 0 else profile["radius"].size + index),
+                             "radius": float(profile["radius"][index]),
+                             "distance_over_spacing": float(min(profile["radius"][index] - INNER,
+                                                                OUTER - profile["radius"][index]) / p["spacing"]),
+                             "spin_over_half_vorticity": float(profile["spin"][index] / rate),
+                             "spin_rms_error_over_half_vorticity": float(profile["spin_rms_error"][index] / abs(rate)),
+                             "solver_half_vorticity_over_exact": float(profile["half_vorticity"][index] / rate),
+                             "departure_over_half_vorticity": float(profile["departure"][index] / abs(rate)),
+                             "velocity_error_over_wall_speed":
+                                 float((profile["velocity"][index] - profile["exact_velocity"][index]) / WALL_SPEED)}
+                            for index in layers],
+            "interior_spin_over_half_vorticity":
+                float((weights * profile["spin"])[WALL_LAYERS:-WALL_LAYERS].sum()
+                      / weights[WALL_LAYERS:-WALL_LAYERS].sum() / rate),
+            "profile": {key: profile[key].tolist() for key in ("radius", "velocity", "exact_velocity", "spin",
+                                                                "half_vorticity", "departure", "spin_rms_error",
+                                                                "departure_rms", "velocity_rms_error", "count")}}
+        rows.append(row)
+    TABLES.mkdir(parents=True, exist_ok=True)
+    path = TABLES / f"wall_check_{arguments.tag}.json"
+    path.write_text(json.dumps({"half_vorticity_exact": rate, "wall_layers": WALL_LAYERS, "runs": rows}, indent=1),
+                    encoding="utf-8", newline="\n")
+    for row in rows:
+        against = ("" if row["torque_fit_against_control"] is None
+                   else f", against the control's fit {100 * row['torque_fit_against_control']:+.3f} % (the control "
+                        f"{100 * row['control_torque_fit_deviation']:+.3f} %)")
+        print(f"{row['run']:>22} ({row['wall_rule']}): torque fit {100 * row['torque_fit_deviation']:+.3f} %{against}; "
+              f"v rms {row['velocity_rms_error_over_wall_speed']:.2e} U, largest bin "
+              f"{row['velocity_bin_largest_error_over_wall_speed']:.2e} U; w / A - 1: rms "
+              f"{100 * row['spin_rms_error_over_half_vorticity']:.2f} %, largest bin "
+              f"{100 * row['spin_bin_largest_error_over_half_vorticity']:.2f} %, interior "
+              f"{100 * (row['interior_spin_over_half_vorticity'] - 1.0):+.3f} %; w - curl v / 2 rms "
+              f"{100 * row['departure_rms_over_half_vorticity']:.3f} % of A")
+        for layer in row["wall_layers"]:
+            print(f"{'':>22}   bin at {layer['distance_over_spacing']:.2f} dx from the wall: w / A "
+                  f"{layer['spin_over_half_vorticity']:.4f} (rms error {100 * layer['spin_rms_error_over_half_vorticity']:.2f} %), "
+                  f"solver's curl v / 2 over A {layer['solver_half_vorticity_over_exact']:.4f}, v - v_exact "
+                  f"{layer['velocity_error_over_wall_speed']:+.2e} U")
+    print(f"[micropolar_couette] {path.relative_to(REPOSITORY_ROOT)}")
+    return 0
+
+
 def command_family(arguments) -> int:
     """claude/micropolar_mechanism_report.md, M1: the runs of FAMILY (w_b = s alpha on both walls, s = 0, 1, 2) and
     their control against the closed form -> claude/micropolar_crossing/wall_family_<tag>.json. Per s: the torque on
@@ -730,8 +876,9 @@ def main() -> int:
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("cases")
     run = commands.add_parser("run")
-    run.add_argument("--name", required=True, choices=sorted(name for name in RUNS
-                                                             if not name.endswith(STOPPED_SUFFIX)))
+    run.add_argument("--name", required=True, choices=sorted([name for name in RUNS
+                                                              if not name.endswith(STOPPED_SUFFIX)]
+                                                             + list(NO_DIFFUSION_RUNS)))
     run.add_argument("--device", default="1")
     run.add_argument("--time", type=float, default=2.0)
     run.add_argument("--window", type=float, default=0.1, help="the last fraction of the time the profiles average")
@@ -744,9 +891,11 @@ def main() -> int:
     table.add_argument("--tag", default="chapter")
     family = commands.add_parser("family")
     family.add_argument("--tag", default="chapter")
+    wall_check = commands.add_parser("wall-check")
+    wall_check.add_argument("--tag", default="share")
     arguments = parser.parse_args()
     return {"cases": command_cases, "run": command_run, "table": command_table,
-            "family": command_family}[arguments.command](arguments)
+            "family": command_family, "wall-check": command_wall_check}[arguments.command](arguments)
 
 
 if __name__ == "__main__":
