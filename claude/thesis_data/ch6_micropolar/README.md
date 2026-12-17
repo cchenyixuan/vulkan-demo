@@ -120,6 +120,8 @@ W/Δx = 500，Re = 625，变化都相对牛顿对照。横轴 j/j*，j* = γ/(μ
 
 数据：`data/fig_16_dipole_role2.json`（线和柱）、`data/fig_16_dipole_role2_fields.npz`（八个场，float16）。
 
+**free 壁面的版本（2026-12-17）。** 图里的角色 II 运行是在 free 壁面加入之前算的（壁面以 w_b = 0 进入 c∇×w）。同样的运行用 `physics.micropolar.wall_micro_rotation: free` 重算后，原脚本加 `--wall free` 画出 `fig_16_dipole_role2_free.{pdf,png}`，数据 `data/fig_16_dipole_role2_free.json`、`data/fig_16_dipole_role2_free_fields.npz`。格式和键与原文件相同：键仍是 12-12 的运行名，JSON 里多 `wall_micro_rotation` 和 `labels`（键 → 实际的运行名 `<原名>_free_n250`）。原图和原数据没有动。三个运行没有换；数字和新旧并排的表见 `claude/micropolar_sensitivity_report.md` 第 8 节（先看 8.2：同一设置重复运行的差别）。
+
 ### 图 18 "涡量仓库"：用流函数比较（敏感度一轮，B，追加）
 
 图 16 的运行，换成流函数 ψ 来比。ψ 由涡量快照解 ∇²ψ = −ω 得到，四壁上 ψ = 0（u = ∂ψ/∂y，v = −∂ψ/∂x）；不同分辨率的 ψ 都平均到 W/Δx = 250 的网格上。运行 1、2、3 与图 16 相同；灰色点线是 W/Δx = 500 的牛顿运行，灰色虚线是 W/Δx = 250 的。
@@ -132,6 +134,8 @@ W/Δx = 500，Re = 625，变化都相对牛顿对照。横轴 j/j*，j* = γ/(μ
 读法：(d) 的第一列，牛顿 250 的流线压在参照上，粗分辨率在大尺度流动上没有可见的差别；第三列，Bender 的数的主涡更紧、流线更密、位置偏移。(a) 里撞壁之前（t < 0.37）带仓库的运行偏差略小（补上了偶极子到壁的滞后），撞壁之后都比牛顿 250 大并且继续增长。(b) 里主涡的 ψ_max 在 t = 1 高出 6 %（运行 1、2）和 26 %（运行 3），牛顿 250 是 +1.2 %。回流区的个数（ψ 的极值个数）这几个运行都与参照相同，最多 8 个。
 
 数据：`data/fig_18_dipole_role2_stream.json`（线）、`data/fig_18_dipole_role2_stream_fields.npz`（八个 ψ 场，W/Δx = 250 的网格）。
+
+**free 壁面的版本（2026-12-17）。** 同图 16：原脚本加 `--wall free` 画出 `fig_18_dipole_role2_stream_free.{pdf,png}`，数据 `data/fig_18_dipole_role2_stream_free.json`、`data/fig_18_dipole_role2_stream_free_fields.npz`，格式和键与原文件相同（JSON 多 `wall_micro_rotation` 和 `labels`）。三条牛顿的线（1000、500、250）与原图相同，没有重算。
 
 ### κ 扫描的速览图和场数据（2026-12-16 一轮，不是定稿图）
 
@@ -169,6 +173,8 @@ python claude/thesis_data/ch6_micropolar/fig_14_spin_down.py
 python claude/thesis_data/ch6_micropolar/fig_15_dipole_sensitivity.py
 python claude/thesis_data/ch6_micropolar/fig_16_dipole_role2.py
 python claude/thesis_data/ch6_micropolar/fig_18_dipole_role2_stream.py
+python claude/thesis_data/ch6_micropolar/fig_16_dipole_role2.py --wall free          # free 壁面的版本 -> fig_16_dipole_role2_free
+python claude/thesis_data/ch6_micropolar/fig_18_dipole_role2_stream.py --wall free   # -> fig_18_dipole_role2_stream_free
 python claude/thesis_data/ch6_micropolar/quicklook_dipole_share.py      # κ 扫描的速览图；场数据已有的不重写，--refresh 全部重写
 ```
 
