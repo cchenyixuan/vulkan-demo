@@ -20,7 +20,10 @@ Runs: experiment/wall_crossing/micropolar_dipole.py; table claude/micropolar_cro
 bars) and data/fig_16_dipole_role2_fields.npz (the eight fields).
 
 Run from the repository root:  python claude/thesis_data/ch6_micropolar/fig_16_dipole_role2.py
+With --wall free: the same figure of the repeats on the free wall of the micro-rotation (the runs of 2026-12-12 had
+w_b = 0 in c curl w): table dipole_role2_free.json, outputs fig_16_dipole_role2_free.*, data files of the same format.
 """
+import argparse
 import json
 
 import matplotlib.pyplot as plt
@@ -33,6 +36,7 @@ STEM = "fig_16_dipole_role2"
 EXPORT = style.HERE / "data" / f"{STEM}.json"
 FIELDS = style.HERE / "data" / f"{STEM}_fields.npz"
 TABLE = "claude/micropolar_crossing/dipole_role2.json"
+FREE = False
 REFERENCE, COARSE = "control_n1000", "control_n250"
 RUNS = ["role2_c2_tau10_n250", "role2_c5_tau10_n250", "bender_c005_nu_n250"]
 BEST, STRONG = "role2_c2_tau10_n250", "bender_c005_nu_n250"
@@ -50,8 +54,27 @@ ACCOUNT = ("until", "energy_drop", "viscous_loss", "micropolar_input", "numerica
            "exchange_interior")
 
 
+def select_wall(wall: str) -> None:
+    """--wall free: the repeats of the runs of part B on the free wall of the micro-rotation. The table is
+    dipole_role2_free.json, a run of part B is read from <run>_free_n<N>, the outputs are <stem>_free; the keys of
+    the data files stay the names of the runs of 2026-12-12 (the format of the original files), "labels" names
+    the runs they hold."""
+    global STEM, EXPORT, FIELDS, TABLE, FREE
+    FREE = wall == "free"
+    if FREE:
+        STEM = f"{STEM}_free"
+        EXPORT = style.HERE / "data" / f"{STEM}.json"
+        FIELDS = style.HERE / "data" / f"{STEM}_fields.npz"
+        TABLE = "claude/micropolar_crossing/dipole_role2_free.json"
+
+
+def label_of(run: str) -> str:
+    """The label of the run a key stands for."""
+    return dipole.role_two_free_name(run) if FREE and run in dipole.ROLE_TWO_RUNS else run
+
+
 def field_of(run: str, moment: float) -> np.ndarray:
-    directory = dipole.run_directory(run)
+    directory = dipole.run_directory(label_of(run))
     summary = json.loads((directory / "summary.json").read_text(encoding="utf-8"))
     step = int(round(moment / summary["timestep"]))
     with np.load(directory / "fields" / f"field_{step:08d}.npz") as archive:
@@ -65,11 +88,13 @@ def field_of(run: str, moment: float) -> np.ndarray:
 
 def export() -> tuple:
     names = [REFERENCE, COARSE] + RUNS
-    if all((dipole.run_directory(run) / "samples.npz").exists() for run in names) and style.exists(TABLE):
+    if all((dipole.run_directory(label_of(run)) / "samples.npz").exists() for run in names) and style.exists(TABLE):
         table = style.load_json(TABLE)["runs"]
         data = {"runs": names, "best": BEST, "strong": STRONG, "series": {}, "account": {}, "diverged": {}}
+        if FREE:
+            data.update(wall_micro_rotation="free", labels={run: label_of(run) for run in names})
         for run in names:
-            samples = np.load(dipole.run_directory(run) / "samples.npz")
+            samples = np.load(dipole.run_directory(label_of(run)) / "samples.npz")
             data["series"][run] = {key: [float(value) for value in samples[key]] for key in KEYS}
             account = table[run]["account"]["to_end"]
             data["account"][run] = {key: account[key] for key in ACCOUNT}
@@ -171,4 +196,8 @@ def main() -> None:
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--wall", choices=("body", "free"), default="body",
+                        help="free: the repeats on the free wall of the micro-rotation -> <stem>_free")
+    select_wall(parser.parse_args().wall)
     main()

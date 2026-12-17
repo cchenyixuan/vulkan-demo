@@ -6,7 +6,9 @@ the dipole runs of micropolar_dipole.py:
                   and l (W / dx = 500, Re = 625)            -> claude/micropolar_crossing/dipole_sensitivity.json
     role2         part B: coefficients outside the admissible range (c > 2 nu), the "vorticity store" of Bender et al.
                   (IEEE TVCG 25 (2019) 2284), at W / dx = 250 against the Newtonian run at W / dx = 1000 and
-                  the benchmark of Clercx & Bruneau         -> claude/micropolar_crossing/dipole_role2.json
+                  the benchmark of Clercx & Bruneau         -> claude/micropolar_crossing/dipole_role2.json;
+                  --wall free: the repeats of these runs on the free wall of the micro-rotation, under the same
+                  keys ("labels" names the runs)            -> claude/micropolar_crossing/dipole_role2_free.json
     share         the coupling-share round (claude/micropolar_mechanism_report.md, the scan of kappa): nu kept, the
                   share s = c / nu = 0.25 .. 1 raised; the Newtonian baselines of viscosity nu (upper) and
                   nu (1 - s / 2) (lower), series A (xi = 0, w(0) = 0, tau = 0.001, 0.1, 1 W / U, the free wall) and
@@ -572,15 +574,22 @@ def command_role2(arguments) -> int:
     control_fields = {resolution: stream_series(f"control_n{resolution}", keep_fields=True)["fields"]
                       for resolution in (250, 500)}
     benchmark = dipole.BENCHMARK
-    labels = list(BASELINE_LABELS) + [name for name in dipole.ROLE_TWO_RUNS if finished(name)]
+    # row key -> the run's label. --wall free: the repeats on the free wall of the micro-rotation, each under the
+    # key of the run of 2026-12-12 it repeats (the two tables hold the same keys; "labels" names the runs)
+    free = arguments.wall == "free"
+    labels = {label: label for label in BASELINE_LABELS}
+    if free:
+        labels.update({name: label for label, name in dipole.ROLE_TWO_FREE_RUNS.items() if finished(label)})
+    else:
+        labels.update({name: name for name in dipole.ROLE_TWO_RUNS if finished(name)})
     rows = {}
-    for label in labels:
+    for key, label in labels.items():
         row = reference_row if label == REFERENCE_RUN else describe(label)
         samples = dipole.load_run(label)["samples"]
         times = np.asarray(samples["time"], dtype=np.float64)
         row["spin_end"] = float(samples["spin_energy"][-1])
         stream = stream_series(label, reference_stream["fields"],
-                               control=control_fields[row["resolution"]] if label in dipole.ROLE_TWO_RUNS else None)
+                               control=control_fields[row["resolution"]] if key in dipole.ROLE_TWO_RUNS else None)
         row["stream"] = stream_summary(stream, reference_stream)
         row["stream_series"] = {key: stream[key] for key in ("time", "largest", "x", "y", "count", "difference",
                                                              "difference_control")}
@@ -633,14 +642,16 @@ def command_role2(arguments) -> int:
                                         p["micro_inertia"]),
                 "limit": (p["coupling"] * (p["coupling"] - 2.0 * p["viscosity"]) / (p["micro_inertia"] * p["viscosity"])
                           if p["viscosity"] > 0.0 else None)}
-        rows[label] = row
+        rows[key] = row
     TABLES.mkdir(parents=True, exist_ok=True)
-    path = TABLES / "dipole_role2.json"
-    path.write_text(json.dumps({"reference": REFERENCE_RUN, "vortex_thresholds": list(VORTEX_THRESHOLDS),
-                                "smoothing_width": SMOOTHING_WIDTH, "stream_thresholds": list(STREAM_THRESHOLDS),
-                                "stream_scale": reference_stream["scale"], "common_resolution": COMMON_RESOLUTION,
-                                "benchmark": benchmark, "runs": rows},
-                               indent=1), encoding="utf-8", newline="\n")
+    path = TABLES / ("dipole_role2_free.json" if free else "dipole_role2.json")
+    document = {"reference": REFERENCE_RUN, "vortex_thresholds": list(VORTEX_THRESHOLDS),
+                "smoothing_width": SMOOTHING_WIDTH, "stream_thresholds": list(STREAM_THRESHOLDS),
+                "stream_scale": reference_stream["scale"], "common_resolution": COMMON_RESOLUTION,
+                "benchmark": benchmark, "runs": rows}
+    if free:
+        document.update(wall_micro_rotation="free", labels=labels)
+    path.write_text(json.dumps(document, indent=1), encoding="utf-8", newline="\n")
     print(f"{'run':>24} {'end':>6} | {'rms Z %':>7} {'rms K %':>7} | {'peak 1 (t, Z, %)':>22} {'peak 2 (t, Z, %)':>22} | "
           f"{'d(0.6)':>6} {'d(1)':>6} | {'Nv own':>9} {'Nv smo':>7} {'P/Z max':>8} | {'E drop':>7} {'int PhiN':>8} "
           f"{'int Phir':>8} {'input':>7} {'numer.':>7}")
@@ -933,7 +944,10 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("sensitivity")
-    commands.add_parser("role2")
+    role_two = commands.add_parser("role2")
+    role_two.add_argument("--wall", choices=("body", "free"), default="body",
+                          help="body: the runs of 2026-12-12 (w_b = 0 in c curl w) -> dipole_role2.json; free: their "
+                               "repeats on the free wall of the micro-rotation -> dipole_role2_free.json, same keys")
     commands.add_parser("share")
     counts = commands.add_parser("counts")
     counts.add_argument("--name", required=True)

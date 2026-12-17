@@ -28,6 +28,8 @@ whose output goes to logs/micropolar_sensitivity/dipole/<label>/:
             keep it stable: every DIVERGENCE_CHECK_INTERVAL (W / U) the fluid's largest speed, largest |w| and
             largest density error are read; on a non-finite value or a speed above DIVERGENCE_SPEED the run stops
             and summary.json keeps the record ("diverged"). The runs of part A are checked at every defrag.
+            ROLE_TWO_FREE_RUNS (2026-12-17) repeats them on the free wall of the micro-rotation
+            (physics.micropolar.wall_micro_rotation: free; nothing else differs): <run>_free_n<N>.
 
 The coupling-share round (claude/micropolar_mechanism_report.md, the section on the scan of kappa; table by
 micropolar_dipole_sensitivity.py share) keeps nu = (mu + kappa) / rho = U W / 625, the coefficient in front of lap v,
@@ -152,6 +154,16 @@ def _role_two_runs() -> dict:
 
 ROLE_TWO_RUNS = _role_two_runs()
 
+
+def role_two_free_name(name: str) -> str:
+    """role2_c2_tau10_n250 -> role2_c2_tau10_free_n250."""
+    stem, resolution = name.rsplit("_n", 1)
+    return f"{stem}_free_n{resolution}"
+
+
+# part B on the free wall: run -> the run of ROLE_TWO_RUNS it repeats (only the wall rule of w differs)
+ROLE_TWO_FREE_RUNS = {role_two_free_name(name): name for name in ROLE_TWO_RUNS}
+
 # ---- the coupling-share round: run -> (N, series, s = c / nu, tau or None); nu = FAR_VISCOSITY in series A and B
 SHARE_ROOT = REPOSITORY_ROOT / "logs" / "micropolar_share" / "dipole"
 SHARE_VALUES = {"025": 0.25, "050": 0.5, "075": 0.75, "100": 1.0}
@@ -172,7 +184,8 @@ def _share_runs() -> dict:
 
 
 SHARE_RUNS = _share_runs()
-ALL_RUNS = tuple(RUNS) + tuple(SENSITIVITY_RUNS) + tuple(ROLE_TWO_RUNS) + tuple(SHARE_RUNS)
+ALL_RUNS = (tuple(RUNS) + tuple(SENSITIVITY_RUNS) + tuple(ROLE_TWO_RUNS) + tuple(SHARE_RUNS)
+            + tuple(ROLE_TWO_FREE_RUNS))
 DIVERGENCE_SPEED = 20.0 * RMS_VELOCITY      # the largest initial speed is 11 U
 DIVERGENCE_CHECK_INTERVAL = 0.001           # W / U between two checks of a run of ROLE_TWO_RUNS
 
@@ -281,7 +294,7 @@ dipole_wall:
 
 
 def parameters(name: str) -> dict:
-    if name in ROLE_TWO_RUNS:
+    if name in ROLE_TWO_RUNS or name in ROLE_TWO_FREE_RUNS:
         return role_two_parameters(name)
     if name in SHARE_RUNS:
         return share_parameters(name)
@@ -316,11 +329,13 @@ def parameters(name: str) -> dict:
 def role_two_parameters(name: str) -> dict:
     """A run of ROLE_TWO_RUNS: nu, c = nu + nu_t and Theta as given, xi = 0, w(0) = 0. far_viscosity is
     nu - c / 2, zero or negative here; length is None (no l exists: the wall layer of the energy terms is that of
-    the control, 0.06 W)."""
-    resolution, viscosity, coupling, micro_inertia = ROLE_TWO_RUNS[name]
+    the control, 0.06 W). A run of ROLE_TWO_FREE_RUNS: the same numbers, and wall_rule free (repeats: the run of
+    ROLE_TWO_RUNS it is the copy of)."""
+    repeats = ROLE_TWO_FREE_RUNS.get(name)
+    resolution, viscosity, coupling, micro_inertia = ROLE_TWO_RUNS[repeats or name]
     spacing = HALF_WIDTH / resolution
     support = SUPPORT_SPACINGS * spacing
-    return {"name": name, "resolution": resolution, "spacing": spacing, "support": support, "kind": "micropolar",
+    p = {"name": name, "resolution": resolution, "spacing": spacing, "support": support, "kind": "micropolar",
             "length": None, "far_viscosity": viscosity - 0.5 * coupling,
             "timestep": CFL * support / SOUND_SPEED, "cfl": CFL, "sound": SOUND_SPEED,
             "micro_inertia": micro_inertia, "viscosity_rotation": 0.0,
@@ -331,6 +346,9 @@ def role_two_parameters(name: str) -> dict:
             "viscosity_note": (f"outside the admissible range (c > 2 nu): nu - c / 2 = "
                                f"{viscosity - 0.5 * coupling!r}, tau = Theta / (2 c) = "
                                f"{micro_inertia / (2.0 * coupling)!r}")}
+    if repeats is not None:
+        p.update(wall_rule="free", repeats=repeats)
+    return p
 
 
 def share_parameters(name: str) -> dict:
@@ -402,6 +420,8 @@ def command_cases(arguments) -> int:
             title = f"dipole-wall collision, the Newtonian control {name}"
         elif p["group"] == "role_two":
             title = f"dipole-wall collision, run {name} (xi = 0, w(0) = 0; micropolar_dipole.py, part B)"
+            if p.get("wall_rule") == "free":
+                title += f"; {p['repeats']} on the free wall of the micro-rotation"
         else:
             title = f"dipole-wall collision, micropolar run {name} (l = {p['length']:g})"
             if p["group"] == "sensitivity":

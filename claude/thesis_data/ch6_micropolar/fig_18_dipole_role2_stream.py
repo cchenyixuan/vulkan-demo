@@ -18,7 +18,10 @@ role2: "stream", "stream_series"). What the figure draws is kept as data/fig_18_
 and data/fig_18_dipole_role2_stream_fields.npz (the eight fields on the grid of W / dx = 250).
 
 Run from the repository root:  python claude/thesis_data/ch6_micropolar/fig_18_dipole_role2_stream.py
+With --wall free: the same figure of the repeats on the free wall of the micro-rotation: table
+dipole_role2_free.json, outputs fig_18_dipole_role2_stream_free.*, data files of the same format.
 """
+import argparse
 import json
 
 import matplotlib.pyplot as plt
@@ -32,6 +35,7 @@ STEM = "fig_18_dipole_role2_stream"
 EXPORT = style.HERE / "data" / f"{STEM}.json"
 FIELDS = style.HERE / "data" / f"{STEM}_fields.npz"
 TABLE = "claude/micropolar_crossing/dipole_role2.json"
+FREE = False
 REFERENCE, FINE, COARSE = "control_n1000", "control_n500", "control_n250"
 RUNS = ["role2_c2_tau10_n250", "role2_c5_tau10_n250", "bender_c005_nu_n250"]
 COLUMNS = ((COARSE, "Newtonian, 250"), ("role2_c2_tau10_n250", "1 (the closest)"),
@@ -46,9 +50,28 @@ LEVELS = (-0.25, -0.2, -0.15, -0.1, -0.05, -0.02, -0.005, 0.005, 0.02, 0.05, 0.1
           0.5, 0.55)
 
 
+def select_wall(wall: str) -> None:
+    """--wall free: the repeats of the runs of part B on the free wall of the micro-rotation. The table is
+    dipole_role2_free.json, a run of part B is read from <run>_free_n<N>, the outputs are <stem>_free; the keys of
+    the data files stay the names of the runs of 2026-12-12 (the format of the original files), "labels" names
+    the runs they hold."""
+    global STEM, EXPORT, FIELDS, TABLE, FREE
+    FREE = wall == "free"
+    if FREE:
+        STEM = f"{STEM}_free"
+        EXPORT = style.HERE / "data" / f"{STEM}.json"
+        FIELDS = style.HERE / "data" / f"{STEM}_fields.npz"
+        TABLE = "claude/micropolar_crossing/dipole_role2_free.json"
+
+
+def label_of(run: str) -> str:
+    """The label of the run a key stands for."""
+    return dipole.role_two_free_name(run) if FREE and run in dipole.ROLE_TWO_RUNS else run
+
+
 def common_stream(run: str, moment: float) -> np.ndarray:
     """psi of a snapshot on the grid of W / dx = 250, the window's nodes."""
-    directory = dipole.run_directory(run)
+    directory = dipole.run_directory(label_of(run))
     summary = json.loads((directory / "summary.json").read_text(encoding="utf-8"))
     resolution = int(summary["parameters"]["resolution"])
     with np.load(directory / "fields" / f"field_{int(round(moment / summary['timestep'])):08d}.npz") as archive:
@@ -66,10 +89,12 @@ def window_axis(count: int) -> tuple:
 
 def export() -> tuple:
     names = [REFERENCE, FINE, COARSE] + RUNS
-    if style.exists(TABLE) and all((dipole.run_directory(run) / "summary.json").exists() for run in names):
+    if style.exists(TABLE) and all((dipole.run_directory(label_of(run)) / "summary.json").exists() for run in names):
         table = style.load_json(TABLE)["runs"]
         data = {"runs": names, "series": {run: table[run]["stream_series"] for run in names},
                 "summary": {run: table[run]["stream"] for run in names}}
+        if FREE:
+            data.update(wall_micro_rotation="free", labels={run: label_of(run) for run in names})
         EXPORT.parent.mkdir(exist_ok=True)
         EXPORT.write_text(json.dumps(data), encoding="utf-8", newline="\n")
         fields = {}
@@ -171,4 +196,8 @@ def main() -> None:
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--wall", choices=("body", "free"), default="body",
+                        help="free: the repeats on the free wall of the micro-rotation -> <stem>_free")
+    select_wall(parser.parse_args().wall)
     main()
