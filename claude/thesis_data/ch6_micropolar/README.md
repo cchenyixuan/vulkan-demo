@@ -52,6 +52,8 @@
 
 内筒转动、外筒静止，R₁ = 4g，R₂ = 5g，Re = 10。线是闭式解，符号是运行。(a) 牛顿对照和 m_ℓ = 2 的微极运行的 v_θ；(b) 两者之差，m_ℓ = 2、5、10；(c) 同三个运行的微转动（两壁 w_b = 0）；(d) m_ℓ = 5 时两种壁面条件。运行：`n200_newtonian`、`n200_l50`、`n200_l20`、`n200_l10`、`n100_l10`、`n100_l10_follow`。由剖面拟合得到的力矩对闭式解 +0.07 % 到 +0.22 %（牛顿对照 +0.01 %）。
 
+**同心圆筒 κ/μ = 3 的全部分箱剖面（只有数据，没有图）：** `data/couette_profiles_kappa3.json`（`couette_profiles.py`），16 个运行：m_ℓ = g/(2ℓ) ∈ {1, 2, 5, 10} × N = g/Δx ∈ {50, 100, 200} 的十二个两壁 w_b = 0 的运行（`n<N>_l<ℓ/Δx>`；ℓ/Δx 不是整数时小数点写成 p：`n050_l12p5` 是 12.5，`n050_l02p5` 是 2.5）、`n100_l10_follow`、三个牛顿对照 `n050_newtonian`、`n100_newtonian`、`n200_newtonian`。每个运行的键：`parameters`（工具的参数：`resolution` = N、`length_over_spacing`、`half_gap_over_length` = m_ℓ、`kind`、`micro_rotation`、`spacing`、`length`、`omega`、`timestep`、`viscosity` = (μ+κ)/ρ、`coupling` = κ/ρ、`viscosity_rotation` = γ/ρ、`micro_inertia`、`inner_wall_spin`、`outer_wall_spin`、`epsilon_squared_factor`、`density_storage` 等）、`particles`、`time`（结束时刻）、`edges`（分箱的边，米；两筒之间每个粒子间距一个箱）、`radius`、`velocity`（v_θ）、`spin`（w）、`count`、`torque_fit_deviation`。`radius`、`velocity`、`spin` 是每个箱里的粒子在最后十分之一时间的各次采样上的平均，`count` 是这些采样的粒子数之和。牛顿对照的 `spin` 全是 0。内筒半径 0.8、外筒 1.0、内筒线速度 1、密度 1000。
+
 ### 图 02 方腔
 
 κ/μ = 3，ℓ = L/20，四壁 w = 0；Re = 400（按 μ+κ/2）；250² 个粒子。(a)(b) 中心线对有限差分解和 Marchi 等人 Re = 400 的基准；(c)(d) 两卡运行的 w 和 w − ½∇×v。三个中心线极值对参考解 −0.41 % / −0.56 % / −0.20 %（对照 −0.56 % / −0.74 % / −0.49 %），中心线的 rms 差 7–8e-4 U。
