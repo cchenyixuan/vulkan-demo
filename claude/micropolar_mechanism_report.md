@@ -673,7 +673,7 @@ W/Δx = 250 时残差是 4.7 %–4.9 %，W/Δx = 1000 是 0.5 %–0.6 %（对照
 
 分支 `v12-app-cases`。任务：偶极子撞壁，ν = (μ + κ)/ρ = UW/625 不变，份额 s = c/ν = κ/(μ + κ) 取 0.25、0.5、0.75、1；两条牛顿基准（上：黏度 ν；下：黏度 ν(1 − s/2)），系列 A（ξ = 0，w(0) = 0，τ = Θ/(2c) = 0.001、0.1、1 W/U），系列 B（Θ = 6×10⁻⁴，ξ = (ν − c/2)Θ，w(0) = ½ω，壁面无自旋）。共同设置与 12-12 那一轮相同（c0 = 600 U，CFL 0.15，ε_h = 10⁻³h，KGC、δ = 0.1、粒子位移，`V7_DELTA_DENSITY=1`）。
 
-**状态（12-17 04:40）：γ = 0 的壁面检查完成（9.2）；偶极子 W/Δx = 500 的 20 个运行（9.4）和 W/Δx = 1000 的 7 个运行（9.5）全部完成，没有发散的运行，没有重试；Taylor 涡的九个在跑（12-17 02:33 开始，结果写在 `claude/app_cases_report.md`）。**
+**状态（12-17 11:20）：γ = 0 的壁面检查完成（9.2）；偶极子 W/Δx = 500 的 20 个运行（9.4）和 W/Δx = 1000 的 7 个运行（9.5）全部完成，没有发散的运行，没有重试；Taylor 涡的九个运行完成（12-17 02:33 到 11:10，都按判据结束），结果在 `claude/app_cases_report.md` 第 7 节。**
 
 ### 9.1 机器和显卡
 
@@ -1077,4 +1077,4 @@ W/Δx = 500 的微极运行，基准换成 W/Δx = 1000 的（每格：对 500 �
   - s = 0.75 的场数据（两个分辨率各五个：上基准、下基准、A τ = 0.001、A τ = 1、B）：`claude/thesis_data/ch6_micropolar/data/dipole_share_<运行名>_fields.npz`，键的说明在 `claude/thesis_data/ch6_micropolar/README.md`。
   - 速览图：`claude/thesis_data/ch6_micropolar/quicklook_dipole_share_enstrophy.{pdf,png}`、`quicklook_dipole_share_counts.{pdf,png}`（`quicklook_dipole_share.py`）。
   - 算例：`cases/micropolar_crossing/dipole_share_*`；运行目录 `logs/micropolar_share/dipole/<运行名>/`（不入库）。
-  - Taylor 涡的九个运行：表和小节在 `claude/app_cases_report.md`。
+  - Taylor 涡的九个运行（都按判据结束，没有发散，没有重试）：表和小节在 `claude/app_cases_report.md` 第 7 节，表 `claude/app_cases/taylor_couette_share.json`，数据 `claude/thesis_data/ch7_taylor_couette/data/share_*`。
