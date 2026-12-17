@@ -23,6 +23,11 @@ commands' comparison with the old particle runs and the lid table are left out.
   check     The fields of <out> against stored ones of the same cases (--stored: a folder with the old branch's
             cavity_reference_<case>.npz): the largest differences.
 
+--reynolds R (run; default REYNOLDS = 400) sets nu_inf = U L / R, the Reynolds number on mu + kappa / 2; the other
+coefficients follow from it as below. At 400 the files are those above; at any other value they are
+<out>/cavity_reference_re<R>.json and <out>/cavity_reference_re<R>_<case>.npz. The faster solver on a graphics card
+for several Reynolds numbers (the same discretization, three-stage Runge-Kutta steps) is micropolar_cavity_reynolds.py.
+
 Cases: newtonian_far (nu_inf, Reynolds number 400 on mu + kappa / 2, which is 1000 on mu with kappa / mu = 3),
 newtonian_wall (nu, Reynolds number 250), micropolar (kappa / mu = 3, l = L / 20, Theta = l^2, w = 0 on the walls)
 and its variants, named micropolar[_l<N>][_no_inertia][_free_spin]: _l<N> sets l = L / N; _no_inertia lets
@@ -48,15 +53,17 @@ if str(_REPO_ROOT) not in sys.path:
 from experiment.validation.micropolar_couette_reference import solver_parameters_from_design      # noqa: E402
 
 LID_SPEED = 1.0
-FAR_VISCOSITY = 1.0 / 400.0            # nu_inf: Reynolds number 400 on mu + kappa / 2 (U = 1, L = 1)
+REYNOLDS = 400.0                       # U L / nu_inf, nu_inf = (mu + kappa / 2) / rho
+FAR_VISCOSITY = 1.0 / REYNOLDS         # nu_inf: Reynolds number 400 on mu + kappa / 2 (U = 1, L = 1)
 COUPLING_RATIO = 3.0                   # kappa / mu
 
 
-def case_parameters(case: str) -> dict:
-    """The coefficients of a case from its name (see the module text)."""
+def case_parameters(case: str, reynolds: float = REYNOLDS) -> dict:
+    """The coefficients of a case from its name (see the module text), at the Reynolds number on mu + kappa / 2."""
+    far_viscosity = 1.0 / reynolds
     if case in ("newtonian_far", "newtonian_wall"):
-        viscosity = FAR_VISCOSITY if case == "newtonian_far" else float(
-            solver_parameters_from_design(FAR_VISCOSITY, COUPLING_RATIO, 1.0 / 20.0).viscosity)
+        viscosity = far_viscosity if case == "newtonian_far" else float(
+            solver_parameters_from_design(far_viscosity, COUPLING_RATIO, 1.0 / 20.0).viscosity)
         return {"viscosity": viscosity, "coupling": 0.0, "rotation": 0.0, "inertia": None, "length": None,
                 "spin_equation": None, "spin_walls": None}
     words = case.split("_")
@@ -72,7 +79,7 @@ def case_parameters(case: str) -> dict:
             spin_walls, rest = rest[0], rest[2:]
         else:
             raise ValueError(f"unknown case {case!r}")
-    solver = solver_parameters_from_design(FAR_VISCOSITY, COUPLING_RATIO, length)
+    solver = solver_parameters_from_design(far_viscosity, COUPLING_RATIO, length)
     return {"viscosity": solver.viscosity, "coupling": solver.coupling_coefficient,
             "rotation": solver.viscosity_rotation, "inertia": solver.micro_inertia,
             "length": length, "spin_equation": spin_equation, "spin_walls": spin_walls}
@@ -261,10 +268,12 @@ def command_run(arguments) -> int:
     out = _REPO_ROOT / arguments.out
     out.mkdir(parents=True, exist_ok=True)
     resolutions = [int(value) for value in arguments.resolutions]
-    summary_path = out / "cavity_reference.json"
+    default = arguments.reynolds == REYNOLDS
+    tag = "" if default else f"_re{arguments.reynolds:g}"
+    summary_path = out / f"cavity_reference{tag}.json"
     summary = json.loads(summary_path.read_text(encoding="utf-8")) if summary_path.exists() else {"cases": {}}
     for case in arguments.cases:
-        parameters = case_parameters(case)
+        parameters = case_parameters(case, arguments.reynolds)
         print(f"{case}: nu {parameters['viscosity']:g}, c {parameters['coupling']:g}, xi {parameters['rotation']:g}, "
               f"Theta {parameters['inertia']}", flush=True)
         grids, start = [], None
@@ -286,7 +295,7 @@ def command_run(arguments) -> int:
         zero = entry["extrapolated"]
         print(f"  -> 0: u_min {zero['u_min']['extrapolated']:+.6f}, v_max {zero['v_max']['extrapolated']:+.6f}, v_min "
               f"{zero['v_min']['extrapolated']:+.6f}, psi_min {zero['stream_min']['extrapolated']:+.6f}", flush=True)
-        np.savez_compressed(out / f"cavity_reference_{case}.npz", stream=grids[-1]["stream"].astype(np.float32),
+        np.savez_compressed(out / f"cavity_reference{tag}_{case}.npz", stream=grids[-1]["stream"].astype(np.float32),
                             vorticity=grids[-1]["vorticity"].astype(np.float32),
                             spin=grids[-1]["spin"].astype(np.float32))
         summary["cases"][case] = entry
@@ -319,6 +328,8 @@ def main() -> int:
     commands = parser.add_subparsers(dest="command", required=True)
     run = commands.add_parser("run")
     run.add_argument("--cases", nargs="+", default=["newtonian_far", "micropolar"])
+    run.add_argument("--reynolds", type=float, default=REYNOLDS,
+                     help="U L / nu_inf with nu_inf = (mu + kappa / 2) / rho (default 400)")
     run.add_argument("--resolutions", nargs="+", default=["128", "192", "256"])
     run.add_argument("--end-time", type=float, default=400.0)
     run.add_argument("--tolerance", type=float, default=1e-7)
