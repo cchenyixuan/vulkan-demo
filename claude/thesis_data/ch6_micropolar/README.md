@@ -142,7 +142,7 @@ W/Δx = 500，Re = 625，变化都相对牛顿对照。横轴 j/j*，j* = γ/(μ
 固定 ν = (μ+κ)/ρ = 0.0016 UW（Re′ = 625），只加大 s = κ/(μ+κ) = 0.25、0.5、0.75、1。两条牛顿基准：上基准黏度 ν（第 6 章已有的 `control_n500` / `control_n1000`），下基准黏度 ν(1 − s/2)。系列 A：γ = 0、w(0) = 0、j = 2(κ/ρ)τ，τ = 0.001、0.1、1 W/U，壁面用新的 build variant（`wall_micro_rotation: free`）；系列 B：j = 6×10⁻⁴ W²、γ = (μ+κ/2) j、w(0) = ½ω、壁面无自旋。表 `claude/micropolar_crossing/dipole_share.json`，说明在 `claude/micropolar_mechanism_report.md` 第 9 节。
 
 - `quicklook_dipole_share_enstrophy.{pdf,png}`：Z(t)，每个 s 一个面板（W/Δx = 500），纵轴对数。黑实线上基准，黑虚线下基准，彩线是系列 A 的三个 τ 和系列 B。
-- `quicklook_dipole_share_counts.{pdf,png}`：随 s 的变化（W/Δx = 500）。(a) 闭合流线区域最多的个数（ψ 的极值，超过初始最大 |ψ| 的 0.2 %，t ≥ 0.2）；(b) 平滑后 |ω| 的局部极大最多的个数（5 % 阈值，σ = 0.012 W）；(c) Z 的第二个极大；(d) 壁面最大涡量。黑横线是上基准，空心方块是下基准。叉号是 W/Δx = 1000 的运行（同一系列的颜色，下基准是黑色，画在 s 右边 0.035 处），点线是 W/Δx = 1000 的上基准。
+- `quicklook_dipole_share_counts.{pdf,png}`：随 s 的变化（W/Δx = 500）。(a) 闭合流线区域最多的个数（ψ 的极值，超过初始最大 |ψ| 的 0.2 %，t ≥ 0.2）；(b) 平滑后 |ω| 的局部极大最多的个数（5 % 阈值，σ = 0.012 W）；(c) Z 的第二个极大；(d) 壁面最大涡量。黑横线是上基准，空心方块是下基准。叉号是 W/Δx = 1000 的运行（同一系列的颜色，下基准是黑色，画在 s 右边 0.035 处），点线是 W/Δx = 1000 的上基准。2026-12-17 起 W/Δx = 1000 上四个 s 都有系列 A（τ = 0.001）和系列 B 的叉号；个数相同的叉号会重叠（例如 (a) 里 s = 1 的系列 A 和系列 B 都是 12），数以 `claude/micropolar_crossing/dipole_share.json` 为准。
 
 场数据 `data/dipole_share_<运行名>_fields.npz`，s = 0.75 的五个运行（上基准 `control_n<N>`、下基准 `share_low_s075_n<N>`、系列 A 的 `share_a_s075_tau0001_n<N>` 和 `share_a_s075_tau1_n<N>`、系列 B 的 `share_b_s075_n<N>`），N = 500 和 1000 各一套，每个文件：
 
