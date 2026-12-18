@@ -58,6 +58,8 @@
 
 κ/μ = 3，ℓ = L/20，四壁 w = 0；Re = 400（按 μ+κ/2）；250² 个粒子。(a)(b) 中心线对有限差分解和 Marchi 等人 Re = 400 的基准；(c)(d) 两卡运行的 w 和 w − ½∇×v。三个中心线极值对参考解 −0.41 % / −0.56 % / −0.20 %（对照 −0.56 % / −0.74 % / −0.49 %），中心线的 rms 差 7–8e-4 U。
 
+**1000² 的数据（2026-12-18，只有数据，没有图）：** `data/fig_02_cavity_n1000.json`，键与 `fig_02_cavity.json` 相同（`coordinate`；`runs` 里的 `mp_n1000`、`newtonian_n1000`，各有 `u`、`v`、`spin_vertical`、`spin_horizontal`，是判据满足前最后 2.5 L/U 的平均；`reference` 里的 `newtonian_far`、`micropolar` 取加密后参照解的 1024² 网格；`state_time`；`cut` 是两卡的分界）。场每个数组一个文件（放在一起有 15 MB）：`data/fig_02_cavity_fields_n1000_spin.npz`、`_u.npz`、`_v.npz`（运行在 1000² 网格格心上的 w L/U、u/U、v/U，取样办法同 `fig_02_cavity_fields.npz`），`_reference_spin.npz`（参照 1024² 的节点值）。脚本 `fig_02_cavity_n1000_data.py`；运行见 `claude/micropolar_mechanism_report.md` 第 11 节。三个中心线极值对加密后的参照：微极 −0.165 % / −0.139 % / −0.052 %，对照 −0.270 % / −0.246 % / −0.149 %。
+
 ### 图 03、04 偶极子撞壁
 
 Clercx & Bruneau (2006) 的正撞算例：方盒 [−W, W]²，Re = UW/((μ+κ/2)/ρ) = 625，W/Δx = 1000（400 万粒子），微极 ℓ = W/100、W/50，初始 w = ω/2，壁面 w = 0。
@@ -160,6 +162,7 @@ W/Δx = 500，Re = 625，变化都相对牛顿对照。横轴 j/j*，j* = γ/(μ
 ```
 python claude/thesis_data/ch6_micropolar/fig_01_couette_profiles.py
 python claude/thesis_data/ch6_micropolar/fig_02_cavity.py
+python claude/thesis_data/ch6_micropolar/fig_02_cavity_n1000_data.py   # 1000² 方腔的数据，不画图
 python claude/thesis_data/ch6_micropolar/fig_03_dipole_measures.py
 python claude/thesis_data/ch6_micropolar/fig_04_dipole_fields.py
 python claude/thesis_data/ch6_micropolar/fig_06_bearing.py

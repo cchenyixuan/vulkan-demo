@@ -24,7 +24,8 @@ l = L / 20, Theta = l^2, w = 0 on the walls).
           The three extrema, the kinetic energy and the smallest psi are sampled every --sample. Per case:
           <parts>/re<R>_<case>.json (the numbers), <parts>/series_re<R>_<case>.npz (the series of every grid) and
           the finest grid's fields <fields>/cavity_reference_re<R>_<case>.npz (psi, omega, w as float32, the format of
-          cavity_reference_<case>.npz).
+          cavity_reference_<case>.npz; split into <stem>_stream / _vorticity / _spin.npz when one file would pass
+          FILE_LIMIT, see save_fields / load_fields).
   table   The parts -> claude/micropolar_crossing/cavity_reference/cavity_reference_reynolds.json: per Reynolds
           number and case the extrapolated measures, the steadiness, the change of the micropolar extrema against
           the two Newtonian fluids, the finest grid's centre lines and (micropolar) the three terms of the spin
@@ -371,6 +372,39 @@ def oscillation(series: dict, lines: dict) -> dict:
     return result
 
 
+FILE_LIMIT = 5_000_000                       # bytes: larger field files are split into one file per field
+
+
+def save_fields(folder: pathlib.Path, stem: str, fields: dict) -> list:
+    """The fields (float32) as <stem>.npz, or, when that file would be larger than FILE_LIMIT, as one file per field
+    <stem>_<name>.npz holding the one array <name> (load_fields reads either). The paths written."""
+    import io
+    arrays = {name: np.asarray(value, dtype=np.float32) for name, value in fields.items()}
+    buffer = io.BytesIO()
+    np.savez_compressed(buffer, **arrays)
+    if len(buffer.getvalue()) <= FILE_LIMIT:
+        (folder / f"{stem}.npz").write_bytes(buffer.getvalue())
+        return [folder / f"{stem}.npz"]
+    written = []
+    for name, value in arrays.items():
+        np.savez_compressed(folder / f"{stem}_{name}.npz", **{name: value})
+        written.append(folder / f"{stem}_{name}.npz")
+    return written
+
+
+def load_fields(folder: pathlib.Path, stem: str) -> dict:
+    """The fields of save_fields: <stem>.npz, else the files <stem>_<name>.npz."""
+    whole = folder / f"{stem}.npz"
+    if whole.exists():
+        with np.load(whole) as archive:
+            return {name: archive[name] for name in archive.files}
+    fields = {}
+    for name in ("stream", "vorticity", "spin"):
+        with np.load(folder / f"{stem}_{name}.npz") as archive:
+            fields[name] = archive[name]
+    return fields
+
+
 def to_json(value):
     if isinstance(value, dict):
         return {key: to_json(item) for key, item in value.items()}
@@ -422,8 +456,7 @@ def command_run(arguments) -> int:
             start = result
             grids.append(result)
         finest = grids[-1]
-        np.savez_compressed(out / f"cavity_reference_{tag}_{case}.npz", stream=finest["stream"].astype(np.float32),
-                            vorticity=finest["vorticity"].astype(np.float32), spin=finest["spin"].astype(np.float32))
+        save_fields(out, f"cavity_reference_{tag}_{case}", {name: finest[name] for name in ("stream", "vorticity", "spin")})
         np.savez_compressed(parts / f"series_{tag}_{case}.npz", **series)
         entry = {"reynolds": reynolds, "case": case, "tag": arguments.tag, "parameters": parameters,
                  "resolutions": resolutions,

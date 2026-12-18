@@ -673,9 +673,10 @@ def fine_reference_lines(case: str) -> dict:
     """reference_lines of the refined reference: its finest grid (FINE_REFERENCE_<case>.npz) and the extrapolation
     of FINE_REFERENCE.json."""
     from scipy.interpolate import CubicSpline
-    with np.load(REFERENCE / f"{FINE_REFERENCE}_{case}.npz") as fields:
-        stream = fields["stream"].astype(np.float64)
-        spin = fields["spin"].astype(np.float64)
+    from experiment.validation.micropolar_cavity_reynolds import load_fields
+    fields = load_fields(REFERENCE, f"{FINE_REFERENCE}_{case}")
+    stream = fields["stream"].astype(np.float64)
+    spin = fields["spin"].astype(np.float64)
     resolution = stream.shape[0] - 1
     nodes = np.linspace(0.0, 1.0, resolution + 1)
     u, v = reference.centre_line_velocities(stream)
