@@ -31,6 +31,11 @@ l = L / 20, Theta = l^2, w = 0 on the walls).
           equation beyond 2 l from the walls; the runs at 400 against cavity_reference.json. The series files are
           copied beside it as cavity_series_re<R>_<case>.npz (keys n<N>_time, n<N>_u_min, ..., one set per grid).
 
+--tag T (run and table) keeps a set of solves apart: its parts in <parts>/T/, the fields
+cavity_reference_re<R>_T_<case>.npz, the table cavity_reference_re<R>_T.json (one Reynolds number) and the series
+cavity_series_re<R>_T_<case>.npz; cavity_reference_reynolds.json reads only the untagged parts. The refined reference
+at Re 400 (2026-12-18) is --tag fine with the grids 512, 768, 1024.
+
 Run with an interpreter that has torch with CUDA (the main virtual environment has none); pick the card with
 CUDA_VISIBLE_DEVICES=GPU-<uuid>. The table needs no torch.
 """
@@ -388,7 +393,9 @@ def command_run(arguments) -> int:
     out = _REPO_ROOT / arguments.out
     out.mkdir(parents=True, exist_ok=True)
     reynolds = arguments.reynolds
-    tag = f"re{reynolds:g}"
+    tag = f"re{reynolds:g}" + (f"_{arguments.tag}" if arguments.tag else "")
+    parts = PARTS / arguments.tag if arguments.tag else PARTS
+    parts.mkdir(parents=True, exist_ok=True)
     resolutions = [int(value) for value in arguments.resolutions]
     for case in arguments.cases:
         parameters = reference.case_parameters(case, reynolds)
@@ -417,8 +424,9 @@ def command_run(arguments) -> int:
         finest = grids[-1]
         np.savez_compressed(out / f"cavity_reference_{tag}_{case}.npz", stream=finest["stream"].astype(np.float32),
                             vorticity=finest["vorticity"].astype(np.float32), spin=finest["spin"].astype(np.float32))
-        np.savez_compressed(PARTS / f"series_{tag}_{case}.npz", **series)
-        entry = {"reynolds": reynolds, "case": case, "parameters": parameters, "resolutions": resolutions,
+        np.savez_compressed(parts / f"series_{tag}_{case}.npz", **series)
+        entry = {"reynolds": reynolds, "case": case, "tag": arguments.tag, "parameters": parameters,
+                 "resolutions": resolutions,
                  "method": {"time_stepping": "three-stage SSP Runge-Kutta", "step_advection": STEP_ADVECTION,
                             "step_diffusion": STEP_DIFFUSION, "step_relaxation": STEP_RELAXATION,
                             "tolerance": arguments.tolerance, "window": arguments.window,
@@ -428,7 +436,7 @@ def command_run(arguments) -> int:
                             if key not in ("stream", "vorticity", "spin", "series", "lines", "coordinate", "u", "v")}
                            for grid in grids],
                  "centre_lines": {"coordinate": finest["coordinate"], "u": finest["u"], "v": finest["v"]}}
-        (PARTS / f"{tag}_{case}.json").write_text(json.dumps(to_json(entry), indent=1), encoding="utf-8", newline="\n")
+        (parts / f"{tag}_{case}.json").write_text(json.dumps(to_json(entry), indent=1), encoding="utf-8", newline="\n")
     return 0
 
 
@@ -453,10 +461,13 @@ def extrapolated(entry: dict) -> dict:
 
 def command_table(arguments) -> int:
     out = _REPO_ROOT / arguments.out
+    parts = PARTS / arguments.tag if arguments.tag else PARTS
     table = {"definition": "Re = rho U L / (mu + kappa / 2); newtonian_far: viscosity mu + kappa / 2, newtonian_wall: "
                            "mu + kappa, micropolar: kappa / mu = 3, l = L / 20, j = l^2, w = 0 on the four walls",
              "reynolds": {}}
-    for path in sorted(PARTS.glob("re*_*.json")):
+    if arguments.tag:
+        table["tag"] = arguments.tag
+    for path in sorted(parts.glob("re*_*.json")):
         entry = json.loads(path.read_text(encoding="utf-8"))
         entry["extrapolated"] = extrapolated(entry)
         entry["steady"] = all(grid["steady"] for grid in entry["grids"])
@@ -493,10 +504,14 @@ def command_table(arguments) -> int:
             check[case] = rows
         table["check_400"] = {"against": "claude/micropolar_crossing/cavity_reference/cavity_reference.json "
                                          "(micropolar_cavity_reference.py, forward Euler)", "differences": check}
-    path = out / "cavity_reference_reynolds.json"
+    if arguments.tag:
+        keys = sorted(table["reynolds"])
+        path = out / f"cavity_reference_re{'_'.join(keys)}_{arguments.tag}.json"
+    else:
+        path = out / "cavity_reference_reynolds.json"
     path.write_text(json.dumps(to_json(table), indent=1), encoding="utf-8", newline="\n")
-    # the series of every grid beside the table: cavity_series_re<R>_<case>.npz, keys n<N>_<measure>
-    for series_path in sorted(PARTS.glob("series_re*_*.npz")):
+    # the series of every grid beside the table: cavity_series_re<R>[_<tag>]_<case>.npz, keys n<N>_<measure>
+    for series_path in sorted(parts.glob("series_re*_*.npz")):
         (out / series_path.name.replace("series_", "cavity_series_", 1)).write_bytes(series_path.read_bytes())
     print(f"[cavity] {path.relative_to(_REPO_ROOT)}")
     for key, block in table["reynolds"].items():
@@ -523,8 +538,10 @@ def main() -> int:
     run.add_argument("--window", type=float, default=5.0)
     run.add_argument("--sample", type=float, default=0.05)
     run.add_argument("--out", default="claude/micropolar_crossing/cavity_reference")
+    run.add_argument("--tag", default="", help="a set of solves kept apart (parts in <parts>/<tag>, file names _<tag>)")
     table = commands.add_parser("table")
     table.add_argument("--out", default="claude/micropolar_crossing/cavity_reference")
+    table.add_argument("--tag", default="")
     arguments = parser.parse_args()
     return {"run": command_run, "table": command_table}[arguments.command](arguments)
 

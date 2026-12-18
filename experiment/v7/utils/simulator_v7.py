@@ -4898,6 +4898,13 @@ class SphSimulatorV7:
             # round 7 (lattice_fill.fluid_fill): a material may start away from its rest density
             start_density = mat.rest_density if mat.initial_density is None else mat.initial_density
             density_pressure[own_first + i, 0] = start_density - stored_offset
+        provided_densities = getattr(case.initial, "densities", None)
+        if provided_densities is not None:
+            # a run started from another run's state: every particle's own rho_0 (stored as on the card)
+            provided_densities = np.asarray(provided_densities, dtype=np.float64)
+            if provided_densities.shape != (n_initial,):
+                raise ValueError(f"initial densities: shape {provided_densities.shape}, expected ({n_initial},)")
+            density_pressure[own_first:own_first + n_initial, 0] = (provided_densities - stored_offset).astype(np.float32)
         data["density_pressure"] = density_pressure.tobytes()
 
         # material (uint group_id, 0 for empty slots)

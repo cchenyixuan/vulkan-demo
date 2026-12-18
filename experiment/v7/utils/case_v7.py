@@ -303,6 +303,9 @@ class InitialParticles:
     material_group: np.ndarray         # (N,) uint32, indexes CaseV7.materials
     # Micropolar only: (N, 3) float32 initial micro-rotation w_0 of every particle; None (default): zero.
     angular_velocities: Optional[np.ndarray] = None
+    # (N,) float32 initial density of every particle (a run started from another run's state, 2026-12-18); None
+    # (default): each material's rest_density (or initial_density), as before.
+    densities: Optional[np.ndarray] = None
 
 
 # ============================================================================

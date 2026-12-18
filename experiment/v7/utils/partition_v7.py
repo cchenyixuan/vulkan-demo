@@ -515,11 +515,13 @@ def _filter_particles_by_x_range(
     np.clip(x_indices, 0, grid_nx - 1, out=x_indices)
     mask = (x_indices >= x_lo_inclusive) & (x_indices < x_hi_exclusive)
     angular_velocities = getattr(global_case.initial, "angular_velocities", None)    # micropolar: optional w_0
+    densities = getattr(global_case.initial, "densities", None)                      # optional rho_0 per particle
     return InitialParticles(
         positions=positions[mask].copy(),
         velocities=velocities[mask].copy(),
         material_group=material_group[mask].copy(),
         angular_velocities=None if angular_velocities is None else angular_velocities[mask].copy(),
+        densities=None if densities is None else densities[mask].copy(),
     )
 
 
