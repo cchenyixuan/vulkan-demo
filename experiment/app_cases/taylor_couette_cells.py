@@ -64,6 +64,7 @@ import math
 import pathlib
 import re
 import sys
+from typing import Optional
 
 import numpy as np
 
@@ -168,8 +169,12 @@ def case_directory(name: str) -> pathlib.Path:
     return common.CASES / f"taylor_couette_{name}"
 
 
-def write_case(name: str) -> dict:
-    p = parameters(name)
+def write_case(name: str, p: dict = None, directory: pathlib.Path = None, note: str = "") -> dict:
+    """The case of a run (parameters(name)), or, given p and directory, of the decay command (p["inner_angular_velocity"]
+    = 0: every wall at rest; note: a line added to the title and the description)."""
+    p = parameters(name) if p is None else p
+    directory = case_directory(name) if directory is None else directory
+    inner_angular_velocity = p.get("inner_angular_velocity", OMEGA)
     reach = 2.0 * p["support"]
     micropolar = p["kind"] == "micropolar"
     title = (f"Taylor-Couette flow with end plates {name}, Re = {p['reynolds']}, d / dx = {p['resolution']}"
@@ -177,13 +182,15 @@ def write_case(name: str) -> dict:
                 if micropolar and "series" not in p else "")
              + (f", the scan of kappa: Re' = {p['reynolds_prime']}, s = {p['share']}, series {p['series']}"
                 + (" (the free wall of the micro-rotation)" if p.get("wall_rule") == "free" else "")
-                if "series" in p else ""))
+                if "series" in p else "") + note)
     description = (
         f"# The inner cylinder R_i = {INNER} turns about z at Omega_i = {OMEGA} (body 1), the outer cylinder R_o = "
         f"{OUTER}\n# (body 0) and the end plates z = +-{HALF_HEIGHT} (body 2) are at rest. Re = Omega_i R_i d / nu = "
         f"{p['reynolds']} (nu = {p['far_viscosity']!r}"
         + (f";\n# micropolar: nu = {p['viscosity']!r}, nu_t = {p['viscosity_transfer']!r}, xi = "
-           f"{p['viscosity_rotation']!r}, Theta = {p['micro_inertia']!r}" if micropolar else "") + ").")
+           f"{p['viscosity_rotation']!r}, Theta = {p['micro_inertia']!r}" if micropolar else "") + ")."
+        + (f"\n# {note.strip(' ,')}: the inner cylinder at rest (angular velocity {inner_angular_velocity!r})."
+           if note else ""))
     spin = ", micro_rotation: follow" if p["inner_rotation"] == "follow" else (", micro_rotation: 0" if micropolar
                                                                               else "")
     primitives = [
@@ -196,15 +203,15 @@ def write_case(name: str) -> dict:
     ]
     bodies = [
         "{name: outer cylinder, velocity: [0.0, 0.0, 0.0]}",
-        f"{{name: inner cylinder, velocity: [0.0, 0.0, 0.0], angular_velocity: [0.0, 0.0, {OMEGA!r}], "
-        f"centre: [0.0, 0.0, 0.0]{spin}}}",
+        f"{{name: inner cylinder, velocity: [0.0, 0.0, 0.0], "
+        f"angular_velocity: [0.0, 0.0, {inner_angular_velocity!r}], centre: [0.0, 0.0, 0.0]{spin}}}",
         "{name: end plates, velocity: [0.0, 0.0, 0.0]}",
     ]
     files = common.case_files(TOOL, title, description, p, primitives, bodies,
                               [-OUTER - reach, -OUTER - reach, -HALF_HEIGHT - reach],
                               [OUTER + reach, OUTER + reach, HALF_HEIGHT + reach])
-    common.write_case(case_directory(name), files)
-    print(f"[{TOOL}] {case_directory(name).relative_to(REPOSITORY_ROOT)}: dx {p['spacing']:g}, dt {p['timestep']:g}, "
+    common.write_case(directory, files)
+    print(f"[{TOOL}] {directory.relative_to(REPOSITORY_ROOT)}: dx {p['spacing']:g}, dt {p['timestep']:g}, "
           f"a sample every {p['cadences_per_sample']} x {p['cadence']} steps", flush=True)
     return p
 
@@ -224,7 +231,8 @@ def wall_torques(means: dict, grid: common.MeridionalGrid, p: dict) -> dict:
     count, velocity, radius, height = (means[key] for key in ("count", "azimuthal_velocity", "radius", "height"))
     heights = np.diff(grid.axial_edges)
     ring = math.pi * (grid.radial_edges[1:] ** 2 - grid.radial_edges[:-1] ** 2)
-    inner_spin = OMEGA if p["inner_rotation"] == "follow" else 0.0
+    omega = p.get("inner_angular_velocity", OMEGA)       # 0 in the decay command (every wall at rest)
+    inner_spin = omega if p["inner_rotation"] == "follow" else 0.0
     free_wall = micropolar and p.get("wall_rule") == "free"
     outer_spin = bottom_spin = top_spin = 0.0
     if free_wall:
@@ -239,8 +247,8 @@ def wall_torques(means: dict, grid: common.MeridionalGrid, p: dict) -> dict:
             HALF_HEIGHT - height[:, :-bins - 1:-1].T, means["radial_spin"][:, :-bins - 1:-1].T,
             count[:, :-bins - 1:-1].T))
     # the inner cylinder: G = d u_theta / dr at the wall, S = r d(u_theta / r)/dr = G - Omega_i
-    gradient = common.wall_derivative(radius[:bins, :] - INNER, velocity[:bins, :], OMEGA * INNER, count[:bins, :])
-    traction = -((viscosity - coupling) * (gradient - OMEGA) + coupling * (gradient - inner_spin))
+    gradient = common.wall_derivative(radius[:bins, :] - INNER, velocity[:bins, :], omega * INNER, count[:bins, :])
+    traction = -((viscosity - coupling) * (gradient - omega) + coupling * (gradient - inner_spin))
     inner = traction * INNER * 2.0 * math.pi * INNER * heights
     # the outer cylinder (at rest): t_r_theta = (mu + kappa) d u_theta / dr - kappa w_z; the plates: +-t_z_theta,
     # t_z_theta = (mu + kappa) d u_theta / dz + kappa w_r (the wall's w is 0 on a no-spin wall)
@@ -583,6 +591,445 @@ def command_table(arguments) -> int:
     return 0
 
 
+# ------------------------------------------------------------------------------------------------ decay
+DECAY_TOOL = "taylor_couette_decay"
+DECAY_NAME_PATTERN = re.compile(r"(re\d+_n\d+(?:_m\d+)?)_(a|b1|b2)(?:_f(\d+))?(?:_j(\d+(?:p\d+)?))?$")
+DECAY_SAMPLE_TIME = 0.002                   # d^2 / nu: the defrag cadence and the sample interval of a decay run
+DECAY_FIELD_TIMES = (0.0, 0.01, 0.02, 0.05, 0.1, 0.2, 0.4, 0.6, 1.0)
+DECAY_LEVELS = {"one_over_e": math.exp(-1.0), "e_minus_three": math.exp(-3.0), "one_percent": 0.01}
+# the brief's linear theory (infinite cylinders, from the onset mode, the azimuthal flow taken off as in method b):
+# the times (d^2 / nu) at which A / A_0 falls to 1 / e, e^-3 and 1 %; a Newtonian viscosity x f divides them by f
+DECAY_LINEAR_THEORY = {"newtonian": (0.0263, 0.0783, 0.120),
+                       "m4_j0p1": (0.0191, 0.0567, 0.0869), "m4_j1": (0.0205, 0.0647, 0.101),
+                       "m4_j10": (0.0221, 0.191, 0.444),
+                       "m2_j0p1": (0.0175, 0.0520, 0.0796), "m2_j1": (0.0180, 0.0573, 0.0936),
+                       "m2_j10": (0.0183, 0.0842, 0.439)}
+
+
+def decay_parameters(label: str) -> dict:
+    """The parameters of a decay run <source>_<method>[_f<1000 f>][_j<j / l^2>], e.g. re075_n20_b2,
+    re075_n20_b2_f1116, re101_n20_m4_b2_j0p1, re112_n20_m2_a: the source run's parameters with every wall at rest,
+    a sample (and a defrag) every DECAY_SAMPLE_TIME, the Newtonian viscosity x f (fluid and wall) or j = factor x l^2.
+    c0, dt, the volume constraint's relaxation time and the time unit d^2 / nu (nu of the source) are the source's."""
+    match = DECAY_NAME_PATTERN.match(label)
+    if match is None:
+        raise ValueError(f"decay run {label!r}: <source>_<a|b1|b2>[_f<1000 f>][_j<j / l^2>]")
+    source, method = match.group(1), match.group(2)
+    factor = None if match.group(3) is None else int(match.group(3)) / 1000.0
+    inertia_factor = None if match.group(4) is None else float(match.group(4).replace("p", "."))
+    p = dict(parameters(source))
+    if factor is not None and p["kind"] != "newtonian":
+        raise ValueError(f"{label}: the viscosity factor is for a Newtonian source")
+    if inertia_factor is not None and p["kind"] != "micropolar":
+        raise ValueError(f"{label}: the micro-inertia factor is for a micropolar source")
+    unit = GAP ** 2 / p["far_viscosity"]
+    p.update(name=label, source=source, method=method, viscosity_factor=1.0 if factor is None else factor,
+             micro_inertia_factor=inertia_factor, inner_angular_velocity=0.0, time_unit=unit,
+             cadence=max(1, int(round(DECAY_SAMPLE_TIME * unit / p["timestep"]))), cadences_per_sample=1,
+             source_viscosity=p["viscosity"], source_micro_inertia=p.get("micro_inertia"))
+    if factor is not None:
+        p["viscosity"] *= factor
+        p["wall_viscosity"] *= factor
+    if inertia_factor is not None:
+        p["micro_inertia"] = inertia_factor * p["length"] ** 2
+    return p
+
+
+def decay_case_directory(label: str) -> pathlib.Path:
+    return common.CASES / f"taylor_couette_decay_{label}"
+
+
+def write_decay_case(label: str) -> dict:
+    p = decay_parameters(label)
+    write_case(p["source"], p=p, directory=decay_case_directory(label),
+               note=f", decay run {label} (method {p['method']}, viscosity x {p['viscosity_factor']!r}"
+                    + (f", j = {p['micro_inertia_factor']!r} l^2" if p["micro_inertia_factor"] is not None else "")
+                    + ")")
+    return p
+
+
+def decay_start(p: dict) -> dict:
+    """The start of a decay run from the source's last checkpoint (its final step): x_n, v_n = v_(n-1/2) + dt / 2 a_n,
+    w_n = w_(n-1/2) + dt / 2 alpha_n, rho_n. Method b: every fluid particle keeps u_r and u_z (u_theta = 0) and w_theta
+    (w_r = w_z = 0); b2 also sets every density to the mean density. Method a: nothing changes."""
+    from experiment.wall_crossing import micropolar_chapter as chapter
+    path = common.LOGS / TOOL / p["source"] / "checkpoint.npz"
+    saved = chapter.read_checkpoint(path)
+    restart = saved["restart"]
+    state = restart["state"]
+    half = 0.5 * p["timestep"]
+    positions = state["position_voxel_id"][:, :3].astype(np.float64)
+    velocities = state["velocity_mass"][:, :3].astype(np.float64) + half * state["acceleration"][:, :3].astype(np.float64)
+    densities = state["density_pressure"][:, 0].astype(np.float64) + float(restart["stored_offset"])
+    spin = None
+    if p["kind"] == "micropolar":
+        spin = (state["angular_velocity"][:, :3].astype(np.float64)
+                + half * state["angular_acceleration"][:, :3].astype(np.float64))
+    radius, radial, azimuthal, axial = common.cylindrical_components(positions, velocities)
+    volume = math.pi * (OUTER ** 2 - INNER ** 2) * HEIGHT / positions.shape[0]
+    report = {"source_checkpoint": str(path.relative_to(REPOSITORY_ROOT)).replace("\\", "/"),
+              "source_step": int(restart["step"]), "particles": int(positions.shape[0]),
+              "source_density_mean": float(densities.mean()), "source_density_standard_deviation": float(densities.std()),
+              "source_energy_meridional": float(0.5 * volume * (radial ** 2 + axial ** 2).sum()),
+              "source_energy_azimuthal": float(0.5 * volume * (azimuthal ** 2).sum())}
+    if spin is not None:
+        report["source_spin_energy"] = float(0.5 * volume * p["source_micro_inertia"] * (spin ** 2).sum())
+    if p["method"] in ("b1", "b2"):
+        cosine, sine = positions[:, 0] / radius, positions[:, 1] / radius
+        velocities = np.column_stack([radial * cosine, radial * sine, axial])
+        if spin is not None:
+            spin_azimuthal = common.cylindrical_components(positions, spin)[2]
+            spin = np.column_stack([-spin_azimuthal * sine, spin_azimuthal * cosine, np.zeros_like(spin_azimuthal)])
+        if p["method"] == "b2":
+            densities = np.full_like(densities, densities.mean())
+    return {"positions": positions, "velocities": velocities, "densities": densities, "spin": spin,
+            "material": state["material"].astype(np.uint32), "report": report}
+
+
+def fitted_wave(heights: np.ndarray, values: np.ndarray, wavenumber: float) -> tuple:
+    """(a, b, residual) of the least squares values = a cos kz + b sin kz."""
+    design = np.column_stack([np.cos(wavenumber * heights), np.sin(wavenumber * heights)])
+    coefficients = np.linalg.lstsq(design, values, rcond=None)[0]
+    return float(coefficients[0]), float(coefficients[1]), values - design @ coefficients
+
+
+def wavenumber_of(heights: np.ndarray, values: np.ndarray) -> float:
+    """k of the least squares a cos kz + b sin kz with the smallest residual: wavelengths 1.4 .. 2.6 d by 1e-3 d, then
+    by 1e-6 d around the best."""
+    def residual(wavelength: float) -> float:
+        return float((fitted_wave(heights, values, 2.0 * math.pi / wavelength)[2] ** 2).sum())
+    coarse = np.arange(1.4, 2.6 + 1e-12, 1e-3)
+    best = float(coarse[int(np.argmin([residual(value) for value in coarse]))])
+    fine = np.arange(best - 1e-3, best + 1e-3 + 1e-12, 1e-6)
+    return 2.0 * math.pi / float(fine[int(np.argmin([residual(value) for value in fine]))])
+
+
+def decay_measures(state: dict, grid: common.MeridionalGrid, p: dict, wavenumber: Optional[float]) -> tuple:
+    """(the sample's row, the cells' means) of a decay run (the brief's measures, per unit density): within the middle
+    |z| < MIDDLE the amplitude A = max |u_r(z) - its middle mean| at mid-gap (mid_gap), A_fit = sqrt(a^2 + b^2) of
+    a cos kz + b sin kz fitted to the same curve, the middle mean of u_r(z), the kinetic energies of the particles
+    (meridional 1/2 (u_r^2 + u_z^2), azimuthal 1/2 u_theta^2, micropolar 1/2 j |w|^2 and 1/2 j w_theta^2; the volume of a
+    particle times these) and of the cells' means; the walls' torques (wall_torques, every wall at rest)."""
+    sums = grid.sums(state)
+    means = grid.means(sums)
+    profile = mid_gap(means, grid, p)
+    middle = np.abs(grid.axial_centres) < MIDDLE
+    heights = grid.axial_centres[middle]
+    centred = profile[middle] - profile[middle].mean()
+    row = {"amplitude": float(np.abs(centred).max()), "mid_gap_mean_middle": float(profile[middle].mean()),
+           "mid_gap_mean": float(profile.mean())}
+    if wavenumber is not None:
+        cosine, sine, _ = fitted_wave(heights, centred, wavenumber)
+        row.update(amplitude_fit=math.hypot(cosine, sine), fit_cosine=cosine, fit_sine=sine)
+    positions = state["positions"]
+    inside = np.abs(positions[:, 2]) < MIDDLE
+    _, radial, azimuthal, axial = common.cylindrical_components(positions, state["velocities"])
+    volume = math.pi * (OUTER ** 2 - INNER ** 2) * HEIGHT / max(state["alive"], 1)
+    row.update(energy_meridional=float(0.5 * volume * (radial[inside] ** 2 + axial[inside] ** 2).sum()),
+               energy_azimuthal=float(0.5 * volume * (azimuthal[inside] ** 2).sum()))
+    cells_inside = means["count"][:, middle]
+    row.update(energy_meridional_mean_field=float(0.5 * volume * (cells_inside * (
+                   means["radial_velocity"][:, middle] ** 2 + means["axial_velocity"][:, middle] ** 2)).sum()),
+               energy_azimuthal_mean_field=float(0.5 * volume * (cells_inside
+                                                                * means["azimuthal_velocity"][:, middle] ** 2).sum()))
+    if "spin" in state:
+        spin = state["spin"]
+        spin_azimuthal = common.cylindrical_components(positions, spin)[2]
+        row.update(energy_spin=float(0.5 * volume * p["micro_inertia"] * (spin[inside] ** 2).sum()),
+                   energy_spin_azimuthal=float(0.5 * volume * p["micro_inertia"] * (spin_azimuthal[inside] ** 2).sum()))
+    torques = wall_torques(means, grid, p)
+    row.update({key: torques[key] for key in ("torque_inner", "torque_outer", "torque_plates", "torque_inner_middle",
+                                              "torque_outer_middle")})
+    row["mid_gap_radial_velocity"] = profile
+    return row, means
+
+
+def command_decay(arguments) -> int:
+    """One decay run -> logs/app_cases/taylor_couette_decay/<label>/: series.jsonl (every sample), series.npz,
+    fields.npz (the cells' means of single samples at DECAY_FIELD_TIMES), summary.json. The run starts by the
+    solver's bootstrap from decay_start's state (correction, density and force of that state, then the half kick
+    back), so a_0 and v_(-1/2) belong to the changed state with every wall at rest. No convergence rule: it ends at
+    --time (d^2 / nu), at the first sample after the file <run>/stop exists, or when a check fails."""
+    import os
+    os.environ["V7_DELTA_DENSITY"] = "1"
+    import time as clock
+    from experiment.v7.utils.case_loader_v7 import load_case_v7
+    from experiment.wall_crossing.chain_runner import run_chain
+
+    label = arguments.label
+    p = write_decay_case(label)
+    micropolar = p["kind"] == "micropolar"
+    out = common.LOGS / DECAY_TOOL / label
+    out.mkdir(parents=True, exist_ok=True)
+    for name in ("series.jsonl", "series.npz", "fields.npz", "summary.json", "volume_constraint.jsonl", "stop"):
+        (out / name).unlink(missing_ok=True)
+    os.environ["SPH_VOLUME_CONSTRAINT_LOG"] = str(out / "volume_constraint.jsonl")
+    tag = f"[{DECAY_TOOL}] {label}"
+    summary = {"name": label, "tool": DECAY_TOOL, "parameters": p, "time_asked": arguments.time,
+               "devices": [int(arguments.device)]}
+    try:
+        case = load_case_v7(decay_case_directory(label) / "case.yaml")
+    except ValueError as error:
+        summary.update(end_reason=f"refused by the case loader: {error}")
+        (out / "summary.json").write_text(json.dumps(summary, indent=1), encoding="utf-8", newline="\n")
+        print(f"{tag}: {summary['end_reason']}", flush=True)
+        return 4
+    start = decay_start(p)
+    particles = int(start["positions"].shape[0])
+    if case.initial.positions.shape[0] != particles:
+        raise RuntimeError(f"{label}: the case fills {case.initial.positions.shape[0]} particles, the state has "
+                           f"{particles}")
+    case.initial.positions = start["positions"].astype(np.float32)
+    case.initial.velocities = start["velocities"].astype(np.float32)
+    case.initial.material_group = start["material"]
+    if micropolar:
+        case.initial.angular_velocities = start["spin"].astype(np.float32)
+    case.initial.densities = start["densities"]                  # float64: the simulator subtracts its offset first
+    timestep = float(case.physics.timestep)
+    cadence = int(case.numerics.defrag_cadence)
+    if abs(timestep - p["timestep"]) > 1e-12 * p["timestep"] or cadence != p["cadence"]:
+        raise RuntimeError(f"{label}: dt {timestep} / cadence {cadence} differ from {p['timestep']} / {p['cadence']}")
+    unit = p["time_unit"]
+    total_steps = max(1, int(round(arguments.time * unit / timestep / cadence))) * cadence
+    field_steps = sorted({int(round(moment * unit / timestep / cadence)) * cadence for moment in DECAY_FIELD_TIMES
+                          if moment <= arguments.time + 1e-9})
+    grid = common.MeridionalGrid(INNER, OUTER, -HALF_HEIGHT, HALF_HEIGHT, p["spacing"])
+    viscous_number = 11.5 * p["wall_viscosity"] * timestep / p["spacing"] ** 2
+    summary.update(start=start["report"], particles=particles, timestep=timestep, cadence=cadence,
+                   total_steps=total_steps, viscous_number=viscous_number,
+                   sample_time=cadence * timestep / unit)
+    print(f"{tag}: {particles} particles, dt {timestep:g}, a sample every {cadence} steps "
+          f"({cadence * timestep / unit:.6f} d^2 / nu), {total_steps} steps to t = {total_steps * timestep / unit:.4f}; "
+          f"N_v {viscous_number:.4f}; start {json.dumps(start['report'])}", flush=True)
+    rows, profiles, fields = [], [], {}
+    context = {"wavenumber": None, "end_reason": None, "began": None}
+
+    def take(step: int, simulators: list) -> None:
+        state = common.read_state(simulators, micropolar)
+        row, means = decay_measures(state, grid, p, context["wavenumber"])
+        if context["wavenumber"] is None:                    # t = 0: k of the start, then A_fit of the start
+            middle = np.abs(grid.axial_centres) < MIDDLE
+            profile = row["mid_gap_radial_velocity"]
+            context["wavenumber"] = wavenumber_of(grid.axial_centres[middle], profile[middle] - profile[middle].mean())
+            row, means = decay_measures(state, grid, p, context["wavenumber"])
+        speed = np.sqrt((state["velocities"] ** 2).sum(axis=1))
+        elapsed = clock.perf_counter() - context["began"]
+        row = {"step": step, "time": step * timestep / unit, "alive": state["alive"],
+               "density_error_maximum": float(np.abs(state["densities"] / common.DENSITY - 1.0).max()),
+               "density_error_mean": float(state["densities"].mean() / common.DENSITY - 1.0),
+               "speed_maximum": float(speed.max()), "elapsed_seconds": elapsed, **row}
+        profiles.append(row.pop("mid_gap_radial_velocity"))
+        rows.append(row)
+        with open(out / "series.jsonl", "a", encoding="utf-8", newline="\n") as handle:
+            handle.write(json.dumps(row) + "\n")
+        if step in field_steps:
+            fields[step] = {"radial_velocity": means["radial_velocity"], "azimuthal_velocity": means["azimuthal_velocity"],
+                            "axial_velocity": means["axial_velocity"], "stream_function": grid.stream_function(means),
+                            "count": means["count"], **({"azimuthal_spin": means["azimuthal_spin"]} if micropolar else {})}
+        if step % (25 * cadence) == 0 or step == total_steps:
+            print(f"{tag} t = {row['time']:.4f}: A {row['amplitude']:.4e}, A_fit {row.get('amplitude_fit', 0.0):.4e}, "
+                  f"mean u_r {row['mid_gap_mean_middle']:+.2e}, E_m {row['energy_meridional']:.4e}, E_theta "
+                  f"{row['energy_azimuthal']:.4e}, drho {row['density_error_maximum']:.2e}, T_i {row['torque_inner']:+.4e}"
+                  f"; {elapsed:.0f} s", flush=True)
+        failed = (state["alive"] != particles or not np.isfinite(speed).all()
+                  or abs(row["density_error_mean"]) > common.MEAN_DENSITY_LIMIT)
+        if failed:
+            context["end_reason"] = (f"failed at step {step}: {state['alive']} alive of {particles}, finite "
+                                     f"{bool(np.isfinite(speed).all())}, mean density error "
+                                     f"{row['density_error_mean']:+.4f}")
+            raise common.EndOfRun(context["end_reason"])
+        if (out / "stop").exists() and step < total_steps:
+            context["end_reason"] = "stopped by the stop file"
+            raise common.EndOfRun(context["end_reason"])
+
+    def on_ready(simulators: list, slab_cases: list) -> None:
+        context["began"] = clock.perf_counter()
+        take(0, simulators)
+
+    def on_sample(step: int, simulators: list, slab_cases: list) -> None:
+        take(step, simulators)
+
+    began = clock.perf_counter()
+    outcome = {}
+    try:
+        outcome = run_chain(case, [int(arguments.device)], total_steps, cadence, on_sample,
+                            expected_uuids=None if arguments.any_device else [common.UUIDS[int(arguments.device)]],
+                            application_name=DECAY_TOOL, on_ready=on_ready)
+        context["end_reason"] = context["end_reason"] or "reached the given time"
+    except common.EndOfRun as end:
+        print(f"{tag}: {end}", flush=True)
+    elapsed = clock.perf_counter() - began
+    if rows:
+        keys = [key for key in rows[0] if isinstance(rows[0][key], (int, float))]
+        np.savez(out / "series.npz", axial_centres=grid.axial_centres, wavenumber=np.float64(context["wavenumber"]),
+                 mid_gap_radial_velocity=np.asarray(profiles, dtype=np.float32),
+                 **{key: np.asarray([row.get(key, np.nan) for row in rows], dtype=np.float64) for key in keys})
+    if fields:
+        steps = sorted(fields)
+        np.savez(out / "fields.npz", time=np.asarray([step * timestep / unit for step in steps]),
+                 step=np.asarray(steps, dtype=np.int64), radial_edges=grid.radial_edges, axial_edges=grid.axial_edges,
+                 **{key: np.asarray([fields[step][key] for step in steps], dtype=np.float32) for key in fields[steps[0]]})
+    summary.update(end_reason=context["end_reason"], wavenumber=context["wavenumber"],
+                   wavelength=None if context["wavenumber"] is None else 2.0 * math.pi / context["wavenumber"],
+                   samples=len(rows), steps=rows[-1]["step"] if rows else 0,
+                   time=rows[-1]["time"] if rows else 0.0, elapsed_seconds=elapsed,
+                   steps_per_second=outcome.get("steps_per_second"), uuids=outcome.get("device_uuids"),
+                   field_times=[step * timestep / unit for step in sorted(fields)])
+    (out / "summary.json").write_text(json.dumps(summary, indent=1), encoding="utf-8", newline="\n")
+    print(f"{tag}: ended ({context['end_reason']}) at t = {summary['time']:.4f}, {summary['steps']} steps in "
+          f"{elapsed:.0f} s", flush=True)
+    return 3 if str(context["end_reason"]).startswith("failed") else 0
+
+
+def level_time(times: np.ndarray, ratio: np.ndarray, level: float) -> Optional[float]:
+    """The first time ratio falls to level, by linear interpolation of ln ratio between the two samples around it."""
+    below = np.nonzero(ratio <= level)[0]
+    if below.size == 0 or below[0] == 0:
+        return None
+    after = int(below[0])
+    before = after - 1
+    low, high = math.log(max(ratio[after], 1e-300)), math.log(max(ratio[before], 1e-300))
+    fraction = (high - math.log(level)) / (high - low) if high != low else 0.0
+    return float(times[before] + fraction * (times[after] - times[before]))
+
+
+def decay_curve(times: np.ndarray, values: np.ndarray) -> dict:
+    """The measures of one amplitude curve (A or A_fit) of a decay run: A_0, the times of DECAY_LEVELS, the slopes of
+    ln A against t over the samples between the first passages of e^-1 and e^-3 and of e^-3 and 1 %, the rms departure
+    of ln A from its straight line between the first passages of 0.5 and 1 % (a single exponential: 0), and the level
+    A stops at (the median and the smallest value over the last 0.05 d^2 / nu)."""
+    ratio = values / values[0]
+    out = {"initial": float(values[0]),
+           "times": {name: level_time(times, ratio, level) for name, level in DECAY_LEVELS.items()},
+           "half_time": level_time(times, ratio, 0.5)}
+
+    def line(first: Optional[float], last: Optional[float]) -> Optional[dict]:
+        if first is None or last is None:
+            return None
+        chosen = (times >= first - 1e-12) & (times <= last + 1e-12)
+        if chosen.sum() < 3:
+            return None
+        slope, intercept = np.polyfit(times[chosen], np.log(values[chosen]), 1)
+        residual = np.log(values[chosen]) - (slope * times[chosen] + intercept)
+        return {"slope": float(slope), "samples": int(chosen.sum()), "from": first, "to": last,
+                "rms_residual": float(np.sqrt((residual ** 2).mean()))}
+    out["window_early"] = line(out["times"]["one_over_e"], out["times"]["e_minus_three"])
+    out["window_late"] = line(out["times"]["e_minus_three"], out["times"]["one_percent"])
+    whole = line(out["half_time"], out["times"]["one_percent"])
+    out["single_exponential_rms_residual"] = None if whole is None else whole["rms_residual"]
+    out["single_exponential_slope"] = None if whole is None else whole["slope"]
+    last = times > times[-1] - 0.05
+    out["last_median"] = float(np.median(values[last]))
+    out["smallest"] = float(values.min())
+    out["smallest_at"] = float(times[int(np.argmin(values))])
+    return out
+
+
+def decay_linear_theory(p: dict) -> Optional[dict]:
+    """The brief's linear theory times of the run (method b only), divided by f for a Newtonian viscosity x f."""
+    if p["method"] == "a":
+        return None
+    if p["kind"] == "newtonian":
+        values = [value / p["viscosity_factor"] for value in DECAY_LINEAR_THEORY["newtonian"]]
+    else:
+        factor = p["micro_inertia_factor"] if p["micro_inertia_factor"] is not None else 1.0
+        key = f"m{p['gap_over_length']}_j{factor:g}".replace(".", "p")
+        if key not in DECAY_LINEAR_THEORY:
+            return None
+        values = list(DECAY_LINEAR_THEORY[key])
+    return dict(zip(DECAY_LEVELS, values))
+
+
+def decay_analysis(directory: pathlib.Path) -> dict:
+    summary = json.loads((directory / "summary.json").read_text(encoding="utf-8"))
+    p = summary["parameters"]
+    row = {"name": summary["name"], "source": p["source"], "method": p["method"], "kind": p["kind"],
+           "viscosity_factor": p["viscosity_factor"], "micro_inertia_factor": p["micro_inertia_factor"],
+           "micro_inertia": p.get("micro_inertia"), "length": p.get("length"), "gap_over_length": p["gap_over_length"],
+           "reynolds": p["reynolds"], "time_unit": p["time_unit"], "timestep": p["timestep"],
+           "time_asked": summary.get("time_asked"), "end_reason": summary["end_reason"],
+           "linear_theory_times": decay_linear_theory(p)}
+    if not (directory / "series.npz").exists():
+        return row
+    with np.load(directory / "series.npz") as archive:
+        series = {key: archive[key] for key in archive.files}
+    times = series["time"]
+    profile = series["mid_gap_radial_velocity"][0].astype(np.float64)
+    middle = np.abs(series["axial_centres"]) < MIDDLE
+    row.update(time=float(times[-1]), samples=int(times.size), sample_time=summary["sample_time"],
+               steps_per_second=summary["steps_per_second"], elapsed_seconds=summary["elapsed_seconds"],
+               start=summary["start"], wavenumber=summary["wavenumber"], wavelength=summary["wavelength"],
+               # A(0) as taylor_couette.json takes it (the mean over the whole height taken off), of the t = 0 sample
+               amplitude_initial_table_definition=float(np.abs(profile[middle] - profile.mean()).max()),
+               amplitude=decay_curve(times, series["amplitude"]),
+               amplitude_fit=decay_curve(times, series["amplitude_fit"]))
+    for key in ("mid_gap_mean_middle", "mid_gap_mean"):
+        values = series[key]
+        row[key] = {"initial": float(values[0]), "standard_deviation": float(values.std()),
+                    "largest_departure": float(np.abs(values - values[0]).max()),
+                    "standard_deviation_first_0p05": float(values[times <= 0.05 + 1e-9].std())}
+    meridional = series["energy_meridional"]
+    row["energy"] = {"meridional_initial": float(meridional[0]), "azimuthal_initial": float(series["energy_azimuthal"][0]),
+                     "azimuthal_over_meridional_largest": float((series["energy_azimuthal"] / meridional).max()),
+                     "azimuthal_largest": float(series["energy_azimuthal"].max()),
+                     "azimuthal_largest_at": float(times[int(np.argmax(series["energy_azimuthal"]))])}
+    if "energy_spin" in series:
+        row["energy"]["spin_initial"] = float(series["energy_spin"][0])
+        row["energy"]["spin_over_meridional"] = {f"{moment:g}": float(
+            series["energy_spin"][int(np.argmin(np.abs(times - moment)))]
+            / meridional[int(np.argmin(np.abs(times - moment)))]) for moment in DECAY_FIELD_TIMES
+            if moment <= times[-1] + 1e-9}
+    row["torque_initial"] = {key: float(series[key][0]) for key in ("torque_inner", "torque_outer", "torque_plates")}
+    row["density_error_maximum_largest"] = float(series["density_error_maximum"].max())
+    return row
+
+
+def command_decay_table(arguments) -> int:
+    """claude/app_cases/taylor_decay.json and the copies claude/thesis_data/ch7_taylor_couette/data/decay/
+    <run>_series.npz, <run>_fields.npz (compressed) of every decay run; the slopes over the Newtonian control's of the
+    same method and window (re075_n20_<method>)."""
+    rows = {}
+    for directory in sorted((common.LOGS / DECAY_TOOL).glob("*")):
+        if (directory / "summary.json").exists() and DECAY_NAME_PATTERN.match(directory.name):
+            rows[directory.name] = decay_analysis(directory)
+    for row in rows.values():
+        control = rows.get(f"re075_n20_{row['method']}")
+        row["control"] = None if control is None else control["name"]
+        for curve in ("amplitude", "amplitude_fit"):
+            if curve not in row or control is None or curve not in control:
+                continue
+            for window in ("window_early", "window_late"):
+                mine, theirs = row[curve][window], control[curve][window]
+                if mine is not None and theirs is not None:
+                    mine["slope_over_control"] = mine["slope"] / theirs["slope"]
+    data = REPOSITORY_ROOT / "claude" / "thesis_data" / "ch7_taylor_couette" / "data" / "decay"
+    data.mkdir(parents=True, exist_ok=True)
+    for name in rows:
+        for part in ("series", "fields"):
+            source = common.LOGS / DECAY_TOOL / name / f"{part}.npz"
+            if source.exists():
+                with np.load(source) as archive:
+                    np.savez_compressed(data / f"{name}_{part}.npz", **{key: archive[key] for key in archive.files})
+    common.TABLES.mkdir(parents=True, exist_ok=True)
+    path = common.TABLES / "taylor_decay.json"
+    path.write_text(json.dumps({"levels": DECAY_LEVELS, "linear_theory_given": DECAY_LINEAR_THEORY,
+                                "middle": MIDDLE, "runs": rows}, indent=1), encoding="utf-8", newline="\n")
+    for name, row in rows.items():
+        if "amplitude" not in row:
+            print(f"{name:>26}: {row['end_reason']}")
+            continue
+        curve = row["amplitude"]
+        times = ", ".join("-" if value is None else f"{value:.4f}" for value in curve["times"].values())
+        slopes = ", ".join("-" if curve[window] is None else f"{curve[window]['slope']:.2f}"
+                           + (f" ({curve[window]['slope_over_control']:.3f})" if "slope_over_control" in curve[window]
+                              else "") for window in ("window_early", "window_late"))
+        print(f"{name:>26}: t = {row['time']:.3f} ({row['end_reason']}); A0 {curve['initial']:.5f}; times {times}; "
+              f"slopes {slopes}; single exp rms {curve['single_exponential_rms_residual']}; floor "
+              f"{curve['last_median']:.2e}; mean u_r sd {row['mid_gap_mean_middle']['standard_deviation']:.2e}")
+    print(f"[{TOOL}] {path.relative_to(REPOSITORY_ROOT)}")
+    return 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -596,9 +1043,16 @@ def main() -> int:
         sub.add_argument("--label", required=True)
     commands.add_parser("table")
     commands.add_parser("share-table")
+    decay = commands.add_parser("decay")
+    decay.add_argument("--label", required=True, help="<source>_<a|b1|b2>[_f<1000 f>][_j<j / l^2>]")
+    decay.add_argument("--time", type=float, required=True, help="the end (d^2 / nu of the source)")
+    decay.add_argument("--device", default="1")
+    decay.add_argument("--any-device", action="store_true")
+    commands.add_parser("decay-table")
     arguments = parser.parse_args()
     return {"cases": command_cases, "run": command_run, "smoke": command_smoke, "analyse": command_analyse,
-            "table": command_table, "share-table": command_share_table}[arguments.command](arguments)
+            "table": command_table, "share-table": command_share_table,
+            "decay": command_decay, "decay-table": command_decay_table}[arguments.command](arguments)
 
 
 if __name__ == "__main__":

@@ -35,6 +35,34 @@ from data/.
                                same arrays as above; time in d^2 / nu_far of the run itself, nu_far = nu (1 - s / 2)
                                (the run's time_unit; the upper baseline: d^2 / nu)
 
+  the decay of the cells after the inner cylinder stops (2026-12-20; experiment/app_cases/taylor_couette_cells.py
+  decay and decay-table, claude/app_cases_report.md section 8; written by decay-table, not by this script): from the
+  converged states of re075_n20, re101_n20_m4, re112_n20_m2 every wall is at rest from t = 0. A run's name is
+  <source>_<method>[_f<1000 f>][_j<j / l^2>]: method b1 / b2 = u_theta taken off every fluid particle (u_r, u_z kept),
+  only w_theta kept, b1 the densities kept, b2 every density set to the mean; a = nothing changed; f = the Newtonian
+  viscosity (fluid and wall) times f; j = the micro-inertia in units of l^2 (else l^2 as the source). Time in
+  d^2 / nu of the source (nu = (mu + kappa / 2) / rho; f does not change it). Everything per unit density, velocities
+  in Omega_i R_i of the source, lengths in d; "middle" = |z| < 3 d.
+    data/decay/<run>_series.npz   one entry per sample (every 0.002 d^2 / nu: 50, 67, 75 steps for Re 75, 101, 112):
+        time, step, alive; amplitude = A = max |u_r(z) - its middle mean| over the middle at mid-gap (u_r(z) as in
+        taylor_couette.json: count-weighted mean of the cells within 2 dx of r = 1.5, one sample); amplitude_fit =
+        sqrt(a^2 + b^2) and fit_cosine = a, fit_sine = b of a cos kz + b sin kz fitted to the same curve over the
+        middle, k = wavenumber (fitted at t = 0, kept); mid_gap_mean_middle (the middle mean of u_r(z)), mid_gap_mean
+        (the mean over the height); energy_meridional = sum 1/2 (u_r^2 + u_z^2) V_p, energy_azimuthal = sum 1/2 u_theta^2
+        V_p over the particles of the middle (V_p = the fluid volume / the particle count), the same of the cells'
+        means (energy_meridional_mean_field, energy_azimuthal_mean_field), micropolar energy_spin = sum 1/2 j |w|^2 V_p
+        and energy_spin_azimuthal (w_theta only), j of the run; torque_inner, torque_outer, torque_plates,
+        torque_inner_middle, torque_outer_middle (the torque about z on the fluid from each wall, from the cells'
+        means of the one sample, every wall at rest); density_error_maximum, density_error_mean, speed_maximum,
+        elapsed_seconds; axial_centres (240) and mid_gap_radial_velocity [sample, 240] = u_r(z) at mid-gap
+    data/decay/<run>_fields.npz   the cells' means of single samples at t = 0, 0.01, 0.02, 0.05, 0.1, 0.2 (and 0.4,
+        0.6, 1.0 when the run is long enough): time, step, radial_edges (21), axial_edges (241), radial_velocity,
+        azimuthal_velocity, axial_velocity, count [time, 20, 240], stream_function [time, 21, 240] (on the radial
+        edges), micropolar azimuthal_spin [time, 20, 240]
+    claude/app_cases/taylor_decay.json   the table (decay-table): per run the setting, A(0), the times of 1 / e, e^-3,
+        1 %, the slopes of ln A against t between them and their ratio to the Newtonian control of the same method
+        (re075_n20_<method>), for A and for A_fit
+
 Run from the repository root:  python claude/thesis_data/ch7_taylor_couette/quicklook.py
                                python claude/thesis_data/ch7_taylor_couette/quicklook.py share   (only the scan's data)
 """
