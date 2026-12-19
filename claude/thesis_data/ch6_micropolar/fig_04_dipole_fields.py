@@ -13,8 +13,27 @@ omega W / U = +-10, 30, 50, 90, 150, 250 (dashed: negative).
 Runs: experiment/wall_crossing/micropolar_dipole.py (logs/micropolar_mechanism/dipole/<run>/fields/). The windows the
 figure draws are kept as data/fig_04_dipole_fields.npz (2 x 2 nodes averaged).
 
+The whole collision (export_evolution, 2026-12-20; no figure): data/dipole_evolution_<run>[_part<k>].npz for
+<run> = control_n1000 (Newtonian) and mp_l50_n1000 (micropolar, l = W / 50, j = l^2, w = 0 on the walls,
+w(0) = omega / 2), np.savez_compressed, every time the run stored, t U / W = 0, 0.025, ..., 1 (41 times):
+    time        (T,) t U / W; t = 0 is not stored by the runs: there it is analytic_fields of
+                experiment/wall_crossing/micropolar_dipole.py (the two monopoles of the initial condition) on the same
+                nodes, and departure = 0 (w(0) = omega / 2)
+    x           (X,) the nodes' centres in W, the window x from -0.3 to 1 (X = 650)
+    y           (Y,) the same, y from 0 to 0.7 (Y = 350): the upper half, the flow is antisymmetric about y = 0
+                (omega(x, -y) = -omega(x, y))
+    vorticity   (T, X, Y) float16, omega W / U
+    departure   (T, X, Y) float16, (w - omega / 2) W / U (the micropolar run only; "spin_departure" of the run)
+The run's fields are on the cell-centred nodes of [-1, 1]^2 at the particle spacing (2000 x 2000, dx = W / 1000;
+micropolar_dipole.Grid); the window takes 2 x 2 nodes averaged (COARSEN, as the figure). A file over 5 MB is
+written as consecutive parts _part1, _part2, ... (each with time, x, y and the arrays of its times);
+load_evolution(run) joins them.
+
 Run from the repository root:  python claude/thesis_data/ch6_micropolar/fig_04_dipole_fields.py
+                               python claude/thesis_data/ch6_micropolar/fig_04_dipole_fields.py evolution
 """
+import sys
+
 import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.colors import TwoSlopeNorm
@@ -63,7 +82,146 @@ def export() -> dict:
     return dict(np.load(EXPORT))
 
 
+EVOLUTION_WINDOW = (-0.3, 1.0, 0.0, 0.7)
+EVOLUTION_TIMES = [round(0.025 * index, 3) for index in range(41)]
+EVOLUTION_FILE_LIMIT = 5_000_000
+
+
+def evolution_path(run: str, part: int = 0):
+    return style.HERE / "data" / (f"dipole_evolution_{run}" + (f"_part{part}" if part else "") + ".npz")
+
+
+def window_nodes(field: np.ndarray, resolution: int, window: tuple) -> np.ndarray:
+    """The nodes of a window of a full field (index 0 = x), float64, before averaging."""
+    first_x, last_x = int(round((window[0] + 1.0) * resolution)), int(round((window[1] + 1.0) * resolution))
+    first_y, last_y = int(round((window[2] + 1.0) * resolution)), int(round((window[3] + 1.0) * resolution))
+    return field[first_x:last_x, first_y:last_y]
+
+
+def coarsened(part: np.ndarray) -> np.ndarray:
+    """COARSEN x COARSEN nodes averaged (float32, as window_of)."""
+    part = part.astype(np.float32)
+    return part.reshape(part.shape[0] // COARSEN, COARSEN, part.shape[1] // COARSEN, COARSEN).mean(axis=(1, 3))
+
+
+def export_evolution() -> dict:
+    """data/dipole_evolution_<run>[_part<k>].npz (module docstring) and the checks of the export: the share of the
+    enstrophy 1/2 int omega^2 outside the window, the antisymmetry about y = 0, the windows of
+    data/fig_04_dipole_fields.npz against the same region of the export. Returns the checks."""
+    checks = {}
+    figure_data = dict(np.load(EXPORT))
+    for run in (CONTROL, MICROPOLAR):
+        p = dipole.parameters(run)
+        resolution = p["resolution"]
+        grid = dipole.Grid(resolution)
+        cell = grid.spacing ** 2
+        vorticity, departure, times = [], [], []
+        rows = []
+        for moment in EVOLUTION_TIMES:
+            if moment == 0.0:
+                x, y = np.meshgrid(grid.axis, grid.axis, indexing="ij")
+                field = dipole.analytic_fields(x, y)["vorticity"]
+                spin = np.zeros_like(field) if run == MICROPOLAR else None
+                stored_time = 0.0
+            else:
+                step = int(round(moment / p["timestep"]))
+                with np.load(dipole.OUT_ROOT / run / "fields" / f"field_{step:08d}.npz") as stored:
+                    field = stored["vorticity"].astype(np.float64)
+                    spin = stored["spin_departure"].astype(np.float64) if run == MICROPOLAR else None
+                    stored_time = float(stored["time"])
+            whole = 0.5 * cell * float((field ** 2).sum())
+            upper = 0.5 * cell * float((field[:, resolution:] ** 2).sum())
+            inside = 0.5 * cell * float((window_nodes(field, resolution, EVOLUTION_WINDOW) ** 2).sum())
+            largest = float(np.abs(field).max())
+            row = {"time": moment, "stored_time": stored_time, "enstrophy": whole,
+                   "outside_share_upper_half": (upper - inside) / upper,
+                   "outside_share_with_mirror": (whole - 2.0 * inside) / whole,
+                   "antisymmetry_error": float(np.abs(field + field[:, ::-1]).max()) / largest,
+                   "largest_vorticity": largest}
+            rows.append(row)
+            vorticity.append(coarsened(window_nodes(field, resolution, EVOLUTION_WINDOW)).astype(np.float16))
+            if spin is not None:
+                departure.append(coarsened(window_nodes(spin, resolution, EVOLUTION_WINDOW)).astype(np.float16))
+            times.append(moment)
+        size = COARSEN * grid.spacing
+        x_nodes = EVOLUTION_WINDOW[0] + size * (np.arange(vorticity[0].shape[0]) + 0.5)
+        y_nodes = EVOLUTION_WINDOW[2] + size * (np.arange(vorticity[0].shape[1]) + 0.5)
+        arrays = {"time": np.asarray(times), "x": x_nodes, "y": y_nodes, "vorticity": np.asarray(vorticity)}
+        if departure:
+            arrays["departure"] = np.asarray(departure)
+        written = write_evolution(run, arrays)
+        # the figure's windows (x 0.4 .. 1, y 0 .. 0.6) against the same region of the export
+        offset_x = int(round((WINDOW[0] - EVOLUTION_WINDOW[0]) / size))
+        offset_y = int(round((WINDOW[2] - EVOLUTION_WINDOW[2]) / size))
+        comparison = {}
+        for moment in TIMES:
+            index = EVOLUTION_TIMES.index(moment)
+            for name, key in (("vorticity", "vorticity"), ("departure", "departure")):
+                if name not in arrays:
+                    continue
+                kept = figure_data[f"{run}_{moment}_{key}"]
+                mine = arrays[name][index, offset_x:offset_x + kept.shape[0], offset_y:offset_y + kept.shape[1]]
+                rounding = np.abs(kept.astype(np.float16).astype(np.float32) - kept).max()
+                comparison[f"{moment}_{name}"] = {"largest_difference": float(np.abs(mine.astype(np.float32) - kept).max()),
+                                                  "largest_float16_rounding_of_the_kept": float(rounding),
+                                                  "largest_value": float(np.abs(kept).max())}
+        checks[run] = {"files": written, "times": rows, "figure_windows": comparison}
+    return checks
+
+
+def write_evolution(run: str, arrays: dict) -> list:
+    """One file, or consecutive parts of whole times when one file would exceed EVOLUTION_FILE_LIMIT; the old files
+    of the run are replaced. Returns [(name, bytes)]."""
+    for old in list(style.HERE.joinpath("data").glob(f"dipole_evolution_{run}*.npz")):
+        old.unlink()
+    count = arrays["time"].size
+    parts = 1
+    while True:
+        bounds = np.linspace(0, count, parts + 1).round().astype(int)
+        written = []
+        for part in range(parts):
+            path = evolution_path(run, part + 1 if parts > 1 else 0)
+            chosen = slice(bounds[part], bounds[part + 1])
+            np.savez_compressed(path, time=arrays["time"][chosen], x=arrays["x"], y=arrays["y"],
+                                **{key: arrays[key][chosen] for key in ("vorticity", "departure") if key in arrays})
+            written.append((path.name, path.stat().st_size))
+        if max(size for _, size in written) <= EVOLUTION_FILE_LIMIT:
+            return written
+        for name, _ in written:
+            (style.HERE / "data" / name).unlink()
+        parts += 1
+
+
+def load_evolution(run: str) -> dict:
+    """The arrays of data/dipole_evolution_<run>.npz, or of its parts joined along time."""
+    single = evolution_path(run)
+    if single.exists():
+        return dict(np.load(single))
+    parts = sorted(style.HERE.joinpath("data").glob(f"dipole_evolution_{run}_part*.npz"),
+                   key=lambda path: int(path.stem.rsplit("_part", 1)[1]))
+    loaded = [dict(np.load(path)) for path in parts]
+    joined = {"x": loaded[0]["x"], "y": loaded[0]["y"]}
+    for key in ("time", "vorticity", "departure"):
+        if key in loaded[0]:
+            joined[key] = np.concatenate([part[key] for part in loaded])
+    return joined
+
+
 def main() -> None:
+    if sys.argv[1:] == ["evolution"]:
+        import json
+        checks = export_evolution()
+        out = style.HERE / "data" / "dipole_evolution_checks.json"
+        out.write_text(json.dumps(checks, indent=1), encoding="utf-8", newline="\n")
+        for run, result in checks.items():
+            print(run, result["files"])
+            for row in result["times"]:
+                print(f"  t {row['time']:.3f} (stored {row['stored_time']:.4f}): outside {row['outside_share_upper_half']:.2e}"
+                      f" (with the mirror {row['outside_share_with_mirror']:+.2e}), antisymmetry "
+                      f"{row['antisymmetry_error']:.2e}, max |omega| {row['largest_vorticity']:.1f}")
+            for key, value in result["figure_windows"].items():
+                print(f"  fig_04 window {key}: {value}")
+        return
     style.setup()
     data = export()
     rows, columns = 4, len(TIMES)

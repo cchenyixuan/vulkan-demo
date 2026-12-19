@@ -1,0 +1,868 @@
+{
+ "control_n1000": {
+  "files": [
+   [
+    "dipole_evolution_control_n1000_part1.npz",
+    4013393
+   ],
+   [
+    "dipole_evolution_control_n1000_part2.npz",
+    4272396
+   ],
+   [
+    "dipole_evolution_control_n1000_part3.npz",
+    4681173
+   ],
+   [
+    "dipole_evolution_control_n1000_part4.npz",
+    4219869
+   ]
+  ],
+  "times": [
+   {
+    "time": 0.0,
+    "stored_time": 0.0,
+    "enstrophy": 800.0000000000024,
+    "outside_share_upper_half": 1.1111488220194554e-07,
+    "outside_share_with_mirror": 1.1111488220194554e-07,
+    "antisymmetry_error": 1.7045120751108389e-15,
+    "largest_vorticity": 316.8135251506276
+   },
+   {
+    "time": 0.025,
+    "stored_time": 0.025,
+    "enstrophy": 763.7134434042204,
+    "outside_share_upper_half": 5.2265739053637647e-05,
+    "outside_share_with_mirror": 5.4508906964010487e-05,
+    "antisymmetry_error": 0.06075991490843949,
+    "largest_vorticity": 314.0
+   },
+   {
+    "time": 0.05,
+    "stored_time": 0.05,
+    "enstrophy": 723.9496723357358,
+    "outside_share_upper_half": 0.00014429280953842232,
+    "outside_share_with_mirror": 0.00015049711698938105,
+    "antisymmetry_error": 0.06234718826405868,
+    "largest_vorticity": 306.75
+   },
+   {
+    "time": 0.075,
+    "stored_time": 0.07500000000000001,
+    "enstrophy": 686.9399237779105,
+    "outside_share_upper_half": 0.00023394591789432874,
+    "outside_share_with_mirror": 0.0002881974519411103,
+    "antisymmetry_error": 0.07628909551986475,
+    "largest_vorticity": 295.75
+   },
+   {
+    "time": 0.1,
+    "stored_time": 0.1,
+    "enstrophy": 652.19498521935,
+    "outside_share_upper_half": 0.00034686832826056035,
+    "outside_share_with_mirror": 0.0004695226809115343,
+    "antisymmetry_error": 0.07121212121212121,
+    "largest_vorticity": 288.75
+   },
+   {
+    "time": 0.125,
+    "stored_time": 0.125,
+    "enstrophy": 616.003250447789,
+    "outside_share_upper_half": 0.0005987943495721556,
+    "outside_share_with_mirror": 0.0007154006095747447,
+    "antisymmetry_error": 0.07630621693121693,
+    "largest_vorticity": 283.5
+   },
+   {
+    "time": 0.15,
+    "stored_time": 0.15000000000000002,
+    "enstrophy": 581.207950463114,
+    "outside_share_upper_half": 0.002858041166816023,
+    "outside_share_with_mirror": 0.0030133376733050845,
+    "antisymmetry_error": 0.06711254612546126,
+    "largest_vorticity": 271.0
+   },
+   {
+    "time": 0.175,
+    "stored_time": 0.17500000000000002,
+    "enstrophy": 548.7075107905763,
+    "outside_share_upper_half": 0.005500954312511256,
+    "outside_share_with_mirror": 0.005757281413980042,
+    "antisymmetry_error": 0.06523288973384031,
+    "largest_vorticity": 263.0
+   },
+   {
+    "time": 0.2,
+    "stored_time": 0.2,
+    "enstrophy": 519.1390121077259,
+    "outside_share_upper_half": 0.006861959420196396,
+    "outside_share_with_mirror": 0.007112277464079028,
+    "antisymmetry_error": 0.08024390243902439,
+    "largest_vorticity": 256.25
+   },
+   {
+    "time": 0.225,
+    "stored_time": 0.225,
+    "enstrophy": 493.0132482400613,
+    "outside_share_upper_half": 0.010776080555727933,
+    "outside_share_with_mirror": 0.011072338465040184,
+    "antisymmetry_error": 0.06712846347607053,
+    "largest_vorticity": 248.125
+   },
+   {
+    "time": 0.25,
+    "stored_time": 0.25,
+    "enstrophy": 471.95481227314235,
+    "outside_share_upper_half": 0.01720379707793394,
+    "outside_share_with_mirror": 0.017505509809284406,
+    "antisymmetry_error": 0.07958679833679834,
+    "largest_vorticity": 240.5
+   },
+   {
+    "time": 0.275,
+    "stored_time": 0.275,
+    "enstrophy": 460.6801541734828,
+    "outside_share_upper_half": 0.02412436279450959,
+    "outside_share_with_mirror": 0.024361191006648464,
+    "antisymmetry_error": 0.08464854111405835,
+    "largest_vorticity": 235.625
+   },
+   {
+    "time": 0.3,
+    "stored_time": 0.30000000000000004,
+    "enstrophy": 477.4919699167008,
+    "outside_share_upper_half": 0.02964764712559189,
+    "outside_share_with_mirror": 0.029745335447393367,
+    "antisymmetry_error": 0.057406321784073504,
+    "largest_vorticity": 326.5
+   },
+   {
+    "time": 0.325,
+    "stored_time": 0.325,
+    "enstrophy": 587.4761558665217,
+    "outside_share_upper_half": 0.029223669851495927,
+    "outside_share_with_mirror": 0.028955095149380564,
+    "antisymmetry_error": 0.06448275862068965,
+    "largest_vorticity": 725.0
+   },
+   {
+    "time": 0.35,
+    "stored_time": 0.35000000000000003,
+    "enstrophy": 826.7538992452756,
+    "outside_share_upper_half": 0.02423929420228542,
+    "outside_share_with_mirror": 0.023608568088255354,
+    "antisymmetry_error": 0.07892491467576791,
+    "largest_vorticity": 1172.0
+   },
+   {
+    "time": 0.375,
+    "stored_time": 0.37500000000000006,
+    "enstrophy": 928.9916754861008,
+    "outside_share_upper_half": 0.024400209641712203,
+    "outside_share_with_mirror": 0.024626292762608814,
+    "antisymmetry_error": 0.0726890756302521,
+    "largest_vorticity": 1190.0
+   },
+   {
+    "time": 0.4,
+    "stored_time": 0.4,
+    "enstrophy": 812.7199217724399,
+    "outside_share_upper_half": 0.030710326658862412,
+    "outside_share_with_mirror": 0.031691617235142994,
+    "antisymmetry_error": 0.08544125913434514,
+    "largest_vorticity": 889.5
+   },
+   {
+    "time": 0.425,
+    "stored_time": 0.42500000000000004,
+    "enstrophy": 641.0927126063985,
+    "outside_share_upper_half": 0.041866363774123325,
+    "outside_share_with_mirror": 0.04353579453819261,
+    "antisymmetry_error": 0.08911739502999143,
+    "largest_vorticity": 583.5
+   },
+   {
+    "time": 0.45,
+    "stored_time": 0.45,
+    "enstrophy": 510.93858011053595,
+    "outside_share_upper_half": 0.05531317694470489,
+    "outside_share_with_mirror": 0.05701093317054087,
+    "antisymmetry_error": 0.10771570796460177,
+    "largest_vorticity": 339.0
+   },
+   {
+    "time": 0.475,
+    "stored_time": 0.47500000000000003,
+    "enstrophy": 430.61910344265146,
+    "outside_share_upper_half": 0.06782907053924452,
+    "outside_share_with_mirror": 0.06956590698714309,
+    "antisymmetry_error": 0.14788566085749538,
+    "largest_vorticity": 202.625
+   },
+   {
+    "time": 0.5,
+    "stored_time": 0.5,
+    "enstrophy": 381.40895110334,
+    "outside_share_upper_half": 0.07801109379845154,
+    "outside_share_with_mirror": 0.07971471038319619,
+    "antisymmetry_error": 0.10957736877982277,
+    "largest_vorticity": 183.375
+   },
+   {
+    "time": 0.525,
+    "stored_time": 0.525,
+    "enstrophy": 348.6838052943235,
+    "outside_share_upper_half": 0.0859737115691503,
+    "outside_share_with_mirror": 0.08770001891462646,
+    "antisymmetry_error": 0.08888499298737727,
+    "largest_vorticity": 178.25
+   },
+   {
+    "time": 0.55,
+    "stored_time": 0.55,
+    "enstrophy": 325.6663291937393,
+    "outside_share_upper_half": 0.09207151839767246,
+    "outside_share_with_mirror": 0.09377492202027095,
+    "antisymmetry_error": 0.0830604075691412,
+    "largest_vorticity": 171.75
+   },
+   {
+    "time": 0.575,
+    "stored_time": 0.5750000000000001,
+    "enstrophy": 310.2612117960807,
+    "outside_share_upper_half": 0.09625895015295995,
+    "outside_share_with_mirror": 0.09784969521382955,
+    "antisymmetry_error": 0.07113670133729569,
+    "largest_vorticity": 168.25
+   },
+   {
+    "time": 0.6,
+    "stored_time": 0.6000000000000001,
+    "enstrophy": 302.54247182933597,
+    "outside_share_upper_half": 0.09809837305012711,
+    "outside_share_with_mirror": 0.09961622558026965,
+    "antisymmetry_error": 0.06291490645745323,
+    "largest_vorticity": 207.125
+   },
+   {
+    "time": 0.625,
+    "stored_time": 0.625,
+    "enstrophy": 301.95780136098887,
+    "outside_share_upper_half": 0.0976295772810783,
+    "outside_share_with_mirror": 0.09906890089329949,
+    "antisymmetry_error": 0.057392996108949414,
+    "largest_vorticity": 257.0
+   },
+   {
+    "time": 0.65,
+    "stored_time": 0.65,
+    "enstrophy": 303.47717913230707,
+    "outside_share_upper_half": 0.09650594622435928,
+    "outside_share_with_mirror": 0.09780168659677174,
+    "antisymmetry_error": 0.06134453781512605,
+    "largest_vorticity": 297.5
+   },
+   {
+    "time": 0.675,
+    "stored_time": 0.675,
+    "enstrophy": 299.45246531209466,
+    "outside_share_upper_half": 0.09729254994338435,
+    "outside_share_with_mirror": 0.09860813260870287,
+    "antisymmetry_error": 0.06939090208172706,
+    "largest_vorticity": 324.25
+   },
+   {
+    "time": 0.7,
+    "stored_time": 0.7000000000000001,
+    "enstrophy": 286.97833798249155,
+    "outside_share_upper_half": 0.10122649724160442,
+    "outside_share_with_mirror": 0.10360622126087815,
+    "antisymmetry_error": 0.062450592885375494,
+    "largest_vorticity": 316.25
+   },
+   {
+    "time": 0.725,
+    "stored_time": 0.7250000000000001,
+    "enstrophy": 270.23473173002265,
+    "outside_share_upper_half": 0.10744053888911846,
+    "outside_share_with_mirror": 0.11131475141302506,
+    "antisymmetry_error": 0.05725190839694656,
+    "largest_vorticity": 294.75
+   },
+   {
+    "time": 0.75,
+    "stored_time": 0.7500000000000001,
+    "enstrophy": 254.6222983666583,
+    "outside_share_upper_half": 0.11417237569570472,
+    "outside_share_with_mirror": 0.11938177754497556,
+    "antisymmetry_error": 0.08213755566551212,
+    "largest_vorticity": 252.625
+   },
+   {
+    "time": 0.775,
+    "stored_time": 0.775,
+    "enstrophy": 240.4613441865789,
+    "outside_share_upper_half": 0.1213354645232232,
+    "outside_share_with_mirror": 0.12767071161896207,
+    "antisymmetry_error": 0.07801418439716312,
+    "largest_vorticity": 211.5
+   },
+   {
+    "time": 0.8,
+    "stored_time": 0.8,
+    "enstrophy": 225.8838373755754,
+    "outside_share_upper_half": 0.1299790412976673,
+    "outside_share_with_mirror": 0.13738139257443185,
+    "antisymmetry_error": 0.08825597749648383,
+    "largest_vorticity": 177.75
+   },
+   {
+    "time": 0.825,
+    "stored_time": 0.8250000000000001,
+    "enstrophy": 210.7604643842438,
+    "outside_share_upper_half": 0.14059811496234276,
+    "outside_share_with_mirror": 0.14862500181439728,
+    "antisymmetry_error": 0.11567476948868399,
+    "largest_vorticity": 149.125
+   },
+   {
+    "time": 0.85,
+    "stored_time": 0.8500000000000001,
+    "enstrophy": 196.23861433390667,
+    "outside_share_upper_half": 0.15288882475308943,
+    "outside_share_with_mirror": 0.16119912988491136,
+    "antisymmetry_error": 0.14977420973406924,
+    "largest_vorticity": 124.5625
+   },
+   {
+    "time": 0.875,
+    "stored_time": 0.8750000000000001,
+    "enstrophy": 183.4429415039254,
+    "outside_share_upper_half": 0.166213050327983,
+    "outside_share_with_mirror": 0.17438551581427472,
+    "antisymmetry_error": 0.16542948038176034,
+    "largest_vorticity": 117.875
+   },
+   {
+    "time": 0.9,
+    "stored_time": 0.9,
+    "enstrophy": 172.88021025400695,
+    "outside_share_upper_half": 0.179880054967264,
+    "outside_share_with_mirror": 0.18755386709425412,
+    "antisymmetry_error": 0.16884531590413943,
+    "largest_vorticity": 114.75
+   },
+   {
+    "time": 0.925,
+    "stored_time": 0.925,
+    "enstrophy": 164.63205814708047,
+    "outside_share_upper_half": 0.19339426126593226,
+    "outside_share_with_mirror": 0.2003145562639786,
+    "antisymmetry_error": 0.15751121076233185,
+    "largest_vorticity": 111.5
+   },
+   {
+    "time": 0.95,
+    "stored_time": 0.9500000000000001,
+    "enstrophy": 158.4763669409849,
+    "outside_share_upper_half": 0.20642234079032878,
+    "outside_share_with_mirror": 0.21259574257905778,
+    "antisymmetry_error": 0.15270212155963303,
+    "largest_vorticity": 109.0
+   },
+   {
+    "time": 0.975,
+    "stored_time": 0.9750000000000001,
+    "enstrophy": 153.99526456067804,
+    "outside_share_upper_half": 0.21893205838598143,
+    "outside_share_with_mirror": 0.22432882571065904,
+    "antisymmetry_error": 0.14223251028806586,
+    "largest_vorticity": 106.3125
+   },
+   {
+    "time": 1.0,
+    "stored_time": 1.0,
+    "enstrophy": 150.6720921345366,
+    "outside_share_upper_half": 0.2310738591151768,
+    "outside_share_with_mirror": 0.23569826264774799,
+    "antisymmetry_error": 0.12749546279491833,
+    "largest_vorticity": 103.3125
+   }
+  ],
+  "figure_windows": {
+   "0.35_vorticity": {
+    "largest_difference": 0.5,
+    "largest_float16_rounding_of_the_kept": 0.5,
+    "largest_value": 1079.25
+   },
+   "0.45_vorticity": {
+    "largest_difference": 0.125,
+    "largest_float16_rounding_of_the_kept": 0.125,
+    "largest_value": 331.25
+   },
+   "0.55_vorticity": {
+    "largest_difference": 0.0625,
+    "largest_float16_rounding_of_the_kept": 0.0625,
+    "largest_value": 169.75
+   },
+   "0.65_vorticity": {
+    "largest_difference": 0.125,
+    "largest_float16_rounding_of_the_kept": 0.125,
+    "largest_value": 285.125
+   }
+  }
+ },
+ "mp_l50_n1000": {
+  "files": [
+   [
+    "dipole_evolution_mp_l50_n1000_part1.npz",
+    3598629
+   ],
+   [
+    "dipole_evolution_mp_l50_n1000_part2.npz",
+    3427162
+   ],
+   [
+    "dipole_evolution_mp_l50_n1000_part3.npz",
+    4293132
+   ],
+   [
+    "dipole_evolution_mp_l50_n1000_part4.npz",
+    3432882
+   ],
+   [
+    "dipole_evolution_mp_l50_n1000_part5.npz",
+    4285454
+   ],
+   [
+    "dipole_evolution_mp_l50_n1000_part6.npz",
+    3414626
+   ],
+   [
+    "dipole_evolution_mp_l50_n1000_part7.npz",
+    4258832
+   ],
+   [
+    "dipole_evolution_mp_l50_n1000_part8.npz",
+    3398747
+   ],
+   [
+    "dipole_evolution_mp_l50_n1000_part9.npz",
+    4233878
+   ]
+  ],
+  "times": [
+   {
+    "time": 0.0,
+    "stored_time": 0.0,
+    "enstrophy": 800.0000000000024,
+    "outside_share_upper_half": 1.1111488220194554e-07,
+    "outside_share_with_mirror": 1.1111488220194554e-07,
+    "antisymmetry_error": 1.7045120751108389e-15,
+    "largest_vorticity": 316.8135251506276
+   },
+   {
+    "time": 0.025,
+    "stored_time": 0.025,
+    "enstrophy": 763.452877339826,
+    "outside_share_upper_half": 4.429059860913518e-05,
+    "outside_share_with_mirror": 6.001914763489936e-05,
+    "antisymmetry_error": 0.04302788844621514,
+    "largest_vorticity": 313.75
+   },
+   {
+    "time": 0.05,
+    "stored_time": 0.05,
+    "enstrophy": 723.1756853810946,
+    "outside_share_upper_half": 0.00011626122023291883,
+    "outside_share_with_mirror": 0.0001286706713303891,
+    "antisymmetry_error": 0.04625822368421053,
+    "largest_vorticity": 304.0
+   },
+   {
+    "time": 0.075,
+    "stored_time": 0.07500000000000001,
+    "enstrophy": 685.6196666274261,
+    "outside_share_upper_half": 0.00018874361367580123,
+    "outside_share_with_mirror": 0.00019454458654096356,
+    "antisymmetry_error": 0.060810810810810814,
+    "largest_vorticity": 296.0
+   },
+   {
+    "time": 0.1,
+    "stored_time": 0.1,
+    "enstrophy": 650.3461872222961,
+    "outside_share_upper_half": 0.0002826429541958318,
+    "outside_share_with_mirror": 0.0003029565945515757,
+    "antisymmetry_error": 0.062117903930131,
+    "largest_vorticity": 286.25
+   },
+   {
+    "time": 0.125,
+    "stored_time": 0.125,
+    "enstrophy": 613.5472801901215,
+    "outside_share_upper_half": 0.0005144404956140448,
+    "outside_share_with_mirror": 0.0005694230197783973,
+    "antisymmetry_error": 0.05770099367660343,
+    "largest_vorticity": 276.75
+   },
+   {
+    "time": 0.15,
+    "stored_time": 0.15000000000000002,
+    "enstrophy": 578.0895723268424,
+    "outside_share_upper_half": 0.002684901067160699,
+    "outside_share_with_mirror": 0.0026863598027554495,
+    "antisymmetry_error": 0.059149722735674676,
+    "largest_vorticity": 270.5
+   },
+   {
+    "time": 0.175,
+    "stored_time": 0.17500000000000002,
+    "enstrophy": 544.9135177590165,
+    "outside_share_upper_half": 0.005314149071796309,
+    "outside_share_with_mirror": 0.005401200625120689,
+    "antisymmetry_error": 0.060654761904761906,
+    "largest_vorticity": 262.5
+   },
+   {
+    "time": 0.2,
+    "stored_time": 0.2,
+    "enstrophy": 514.5894624843215,
+    "outside_share_upper_half": 0.006671266269078687,
+    "outside_share_with_mirror": 0.006803708805056616,
+    "antisymmetry_error": 0.05330700888450148,
+    "largest_vorticity": 253.25
+   },
+   {
+    "time": 0.225,
+    "stored_time": 0.225,
+    "enstrophy": 487.66413339272555,
+    "outside_share_upper_half": 0.010514025367495577,
+    "outside_share_with_mirror": 0.010621634992654946,
+    "antisymmetry_error": 0.05911471640265713,
+    "largest_vorticity": 244.625
+   },
+   {
+    "time": 0.25,
+    "stored_time": 0.25,
+    "enstrophy": 465.3221659972779,
+    "outside_share_upper_half": 0.01701936346426783,
+    "outside_share_with_mirror": 0.017114779478722794,
+    "antisymmetry_error": 0.055643459915611815,
+    "largest_vorticity": 237.0
+   },
+   {
+    "time": 0.275,
+    "stored_time": 0.275,
+    "enstrophy": 451.2010021232698,
+    "outside_share_upper_half": 0.024227314499222673,
+    "outside_share_with_mirror": 0.024341314449706376,
+    "antisymmetry_error": 0.05239118753358409,
+    "largest_vorticity": 232.625
+   },
+   {
+    "time": 0.3,
+    "stored_time": 0.30000000000000004,
+    "enstrophy": 459.0767671326956,
+    "outside_share_upper_half": 0.03045821682178573,
+    "outside_share_with_mirror": 0.030620116878187803,
+    "antisymmetry_error": 0.05025900345337938,
+    "largest_vorticity": 253.375
+   },
+   {
+    "time": 0.325,
+    "stored_time": 0.325,
+    "enstrophy": 536.9367439225401,
+    "outside_share_upper_half": 0.03165797571354801,
+    "outside_share_with_mirror": 0.03184532695134654,
+    "antisymmetry_error": 0.050809352517985615,
+    "largest_vorticity": 556.0
+   },
+   {
+    "time": 0.35,
+    "stored_time": 0.35000000000000003,
+    "enstrophy": 710.6978616334807,
+    "outside_share_upper_half": 0.02795213021290915,
+    "outside_share_with_mirror": 0.028030621051291324,
+    "antisymmetry_error": 0.04185267857142857,
+    "largest_vorticity": 896.0
+   },
+   {
+    "time": 0.375,
+    "stored_time": 0.37500000000000006,
+    "enstrophy": 781.5600819143966,
+    "outside_share_upper_half": 0.02876841436526559,
+    "outside_share_with_mirror": 0.028930323234257,
+    "antisymmetry_error": 0.04925290536801328,
+    "largest_vorticity": 903.5
+   },
+   {
+    "time": 0.4,
+    "stored_time": 0.4,
+    "enstrophy": 690.9503983656473,
+    "outside_share_upper_half": 0.035803592895262526,
+    "outside_share_with_mirror": 0.03578176335864287,
+    "antisymmetry_error": 0.04522246535375638,
+    "largest_vorticity": 685.5
+   },
+   {
+    "time": 0.425,
+    "stored_time": 0.42500000000000004,
+    "enstrophy": 558.3659339058744,
+    "outside_share_upper_half": 0.04760750046872094,
+    "outside_share_with_mirror": 0.04749422872333927,
+    "antisymmetry_error": 0.05221432476763259,
+    "largest_vorticity": 457.25
+   },
+   {
+    "time": 0.45,
+    "stored_time": 0.45,
+    "enstrophy": 455.5759510180443,
+    "outside_share_upper_half": 0.06140446101887372,
+    "outside_share_with_mirror": 0.06132389548760121,
+    "antisymmetry_error": 0.06425339366515836,
+    "largest_vorticity": 276.25
+   },
+   {
+    "time": 0.475,
+    "stored_time": 0.47500000000000003,
+    "enstrophy": 390.2882764987059,
+    "outside_share_upper_half": 0.07407510448807232,
+    "outside_share_with_mirror": 0.07401279597259888,
+    "antisymmetry_error": 0.05804480651731161,
+    "largest_vorticity": 184.125
+   },
+   {
+    "time": 0.5,
+    "stored_time": 0.5,
+    "enstrophy": 349.09258535313256,
+    "outside_share_upper_half": 0.08432209860706147,
+    "outside_share_with_mirror": 0.08438434074058349,
+    "antisymmetry_error": 0.05270555165144062,
+    "largest_vorticity": 177.875
+   },
+   {
+    "time": 0.525,
+    "stored_time": 0.525,
+    "enstrophy": 321.27957077798067,
+    "outside_share_upper_half": 0.09227876046404221,
+    "outside_share_with_mirror": 0.09240391498765019,
+    "antisymmetry_error": 0.04457095561918396,
+    "largest_vorticity": 174.625
+   },
+   {
+    "time": 0.55,
+    "stored_time": 0.55,
+    "enstrophy": 301.80152560628176,
+    "outside_share_upper_half": 0.09822550697445841,
+    "outside_share_with_mirror": 0.09834511413027693,
+    "antisymmetry_error": 0.04971381093057607,
+    "largest_vorticity": 169.25
+   },
+   {
+    "time": 0.575,
+    "stored_time": 0.5750000000000001,
+    "enstrophy": 288.96543263127313,
+    "outside_share_upper_half": 0.10214484123890999,
+    "outside_share_with_mirror": 0.10233558160856877,
+    "antisymmetry_error": 0.037728658536585365,
+    "largest_vorticity": 164.0
+   },
+   {
+    "time": 0.6,
+    "stored_time": 0.6000000000000001,
+    "enstrophy": 281.81130364313856,
+    "outside_share_upper_half": 0.10404806132508031,
+    "outside_share_with_mirror": 0.10427451502288007,
+    "antisymmetry_error": 0.04080221300138313,
+    "largest_vorticity": 180.75
+   },
+   {
+    "time": 0.625,
+    "stored_time": 0.625,
+    "enstrophy": 277.13223964004436,
+    "outside_share_upper_half": 0.10503731845716484,
+    "outside_share_with_mirror": 0.1053157266689918,
+    "antisymmetry_error": 0.043478260869565216,
+    "largest_vorticity": 209.875
+   },
+   {
+    "time": 0.65,
+    "stored_time": 0.65,
+    "enstrophy": 269.290502833863,
+    "outside_share_upper_half": 0.10730103132323,
+    "outside_share_with_mirror": 0.10754237125503639,
+    "antisymmetry_error": 0.043202764976958526,
+    "largest_vorticity": 217.0
+   },
+   {
+    "time": 0.675,
+    "stored_time": 0.675,
+    "enstrophy": 255.9231179545096,
+    "outside_share_upper_half": 0.11213384678843344,
+    "outside_share_with_mirror": 0.11209113274991557,
+    "antisymmetry_error": 0.042067307692307696,
+    "largest_vorticity": 208.0
+   },
+   {
+    "time": 0.7,
+    "stored_time": 0.7000000000000001,
+    "enstrophy": 239.37948301746135,
+    "outside_share_upper_half": 0.11915786609972476,
+    "outside_share_with_mirror": 0.11874103908889683,
+    "antisymmetry_error": 0.044971671388101986,
+    "largest_vorticity": 176.5
+   },
+   {
+    "time": 0.725,
+    "stored_time": 0.7250000000000001,
+    "enstrophy": 223.63928530633882,
+    "outside_share_upper_half": 0.12696032822965148,
+    "outside_share_with_mirror": 0.1262308211402316,
+    "antisymmetry_error": 0.058423913043478264,
+    "largest_vorticity": 138.0
+   },
+   {
+    "time": 0.75,
+    "stored_time": 0.7500000000000001,
+    "enstrophy": 209.64096702600852,
+    "outside_share_upper_half": 0.13504974535516048,
+    "outside_share_with_mirror": 0.13414060897240684,
+    "antisymmetry_error": 0.03712406015037594,
+    "largest_vorticity": 133.0
+   },
+   {
+    "time": 0.775,
+    "stored_time": 0.775,
+    "enstrophy": 196.91915380315396,
+    "outside_share_upper_half": 0.14368824998761687,
+    "outside_share_with_mirror": 0.1426883284800427,
+    "antisymmetry_error": 0.04061895551257253,
+    "largest_vorticity": 129.25
+   },
+   {
+    "time": 0.8,
+    "stored_time": 0.8,
+    "enstrophy": 185.55628957418492,
+    "outside_share_upper_half": 0.1527799616373103,
+    "outside_share_with_mirror": 0.1517850851094263,
+    "antisymmetry_error": 0.03838484546360917,
+    "largest_vorticity": 125.375
+   },
+   {
+    "time": 0.825,
+    "stored_time": 0.8250000000000001,
+    "enstrophy": 175.87119650948162,
+    "outside_share_upper_half": 0.16199256443508483,
+    "outside_share_with_mirror": 0.1611237747421027,
+    "antisymmetry_error": 0.04108885464817668,
+    "largest_vorticity": 121.6875
+   },
+   {
+    "time": 0.85,
+    "stored_time": 0.8500000000000001,
+    "enstrophy": 168.01576015345594,
+    "outside_share_upper_half": 0.17093129395230083,
+    "outside_share_with_mirror": 0.17017419822339633,
+    "antisymmetry_error": 0.032407407407407406,
+    "largest_vorticity": 118.125
+   },
+   {
+    "time": 0.875,
+    "stored_time": 0.8750000000000001,
+    "enstrophy": 161.88549704810637,
+    "outside_share_upper_half": 0.17946816963791334,
+    "outside_share_with_mirror": 0.17884115434204992,
+    "antisymmetry_error": 0.030927835051546393,
+    "largest_vorticity": 115.1875
+   },
+   {
+    "time": 0.9,
+    "stored_time": 0.9,
+    "enstrophy": 157.1158957227457,
+    "outside_share_upper_half": 0.18771717619208572,
+    "outside_share_with_mirror": 0.18722890163470285,
+    "antisymmetry_error": 0.031914893617021274,
+    "largest_vorticity": 111.625
+   },
+   {
+    "time": 0.925,
+    "stored_time": 0.925,
+    "enstrophy": 153.29264743478035,
+    "outside_share_upper_half": 0.19598650029465825,
+    "outside_share_with_mirror": 0.19558480512944115,
+    "antisymmetry_error": 0.03298010380622837,
+    "largest_vorticity": 108.375
+   },
+   {
+    "time": 0.95,
+    "stored_time": 0.9500000000000001,
+    "enstrophy": 150.00330976548554,
+    "outside_share_upper_half": 0.2046739104280728,
+    "outside_share_with_mirror": 0.20430111414524293,
+    "antisymmetry_error": 0.03198227749852158,
+    "largest_vorticity": 105.6875
+   },
+   {
+    "time": 0.975,
+    "stored_time": 0.9750000000000001,
+    "enstrophy": 146.90262302854995,
+    "outside_share_upper_half": 0.21415508287161453,
+    "outside_share_with_mirror": 0.2137954268734693,
+    "antisymmetry_error": 0.03544437726723096,
+    "largest_vorticity": 103.375
+   },
+   {
+    "time": 1.0,
+    "stored_time": 1.0,
+    "enstrophy": 143.77552500690433,
+    "outside_share_upper_half": 0.22460698029782422,
+    "outside_share_with_mirror": 0.2242403205976045,
+    "antisymmetry_error": 0.03395638629283489,
+    "largest_vorticity": 100.3125
+   }
+  ],
+  "figure_windows": {
+   "0.35_vorticity": {
+    "largest_difference": 0.25,
+    "largest_float16_rounding_of_the_kept": 0.25,
+    "largest_value": 845.0
+   },
+   "0.35_departure": {
+    "largest_difference": 0.125,
+    "largest_float16_rounding_of_the_kept": 0.125,
+    "largest_value": 417.625
+   },
+   "0.45_vorticity": {
+    "largest_difference": 0.125,
+    "largest_float16_rounding_of_the_kept": 0.125,
+    "largest_value": 269.875
+   },
+   "0.45_departure": {
+    "largest_difference": 0.0625,
+    "largest_float16_rounding_of_the_kept": 0.0625,
+    "largest_value": 132.0
+   },
+   "0.55_vorticity": {
+    "largest_difference": 0.0625,
+    "largest_float16_rounding_of_the_kept": 0.0625,
+    "largest_value": 167.5625
+   },
+   "0.55_departure": {
+    "largest_difference": 0.015625,
+    "largest_float16_rounding_of_the_kept": 0.015625,
+    "largest_value": 61.015625
+   },
+   "0.65_vorticity": {
+    "largest_difference": 0.0625,
+    "largest_float16_rounding_of_the_kept": 0.0625,
+    "largest_value": 210.34375
+   },
+   "0.65_departure": {
+    "largest_difference": 0.03125,
+    "largest_float16_rounding_of_the_kept": 0.03125,
+    "largest_value": 102.6875
+   }
+  }
+ }
+}
