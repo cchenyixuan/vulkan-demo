@@ -29,8 +29,15 @@ micropolar_dipole.Grid); the window takes 2 x 2 nodes averaged (COARSEN, as the 
 written as consecutive parts _part1, _part2, ... (each with time, x, y and the arrays of its times);
 load_evolution(run) joins them.
 
+The left strip (export_evolution_left, 2026-12-20): data/dipole_evolution_left_<run>_part<k>.npz, the same runs,
+times, quantities, nodes and format with x from -1 to -0.3 (x = -0.999 .. -0.301, X = 350); its last column
+x = -0.301 and the first column of the window above x = -0.299 are neighbours (no gap, no overlap).
+load_evolution_full(run) joins the two along x: x from -0.999 to 0.999 W (1000 nodes), y from 0.001 to 0.699 W
+(350), vorticity (and departure) [41, 1000, 350]. Checks in data/dipole_evolution_left_checks.json.
+
 Run from the repository root:  python claude/thesis_data/ch6_micropolar/fig_04_dipole_fields.py
                                python claude/thesis_data/ch6_micropolar/fig_04_dipole_fields.py evolution
+                               python claude/thesis_data/ch6_micropolar/fig_04_dipole_fields.py evolution-left
 """
 import sys
 
@@ -87,8 +94,8 @@ EVOLUTION_TIMES = [round(0.025 * index, 3) for index in range(41)]
 EVOLUTION_FILE_LIMIT = 5_000_000
 
 
-def evolution_path(run: str, part: int = 0):
-    return style.HERE / "data" / (f"dipole_evolution_{run}" + (f"_part{part}" if part else "") + ".npz")
+def evolution_path(run: str, part: int = 0, stem: str = "dipole_evolution"):
+    return style.HERE / "data" / (f"{stem}_{run}" + (f"_part{part}" if part else "") + ".npz")
 
 
 def window_nodes(field: np.ndarray, resolution: int, window: tuple) -> np.ndarray:
@@ -169,10 +176,10 @@ def export_evolution() -> dict:
     return checks
 
 
-def write_evolution(run: str, arrays: dict) -> list:
+def write_evolution(run: str, arrays: dict, stem: str = "dipole_evolution") -> list:
     """One file, or consecutive parts of whole times when one file would exceed EVOLUTION_FILE_LIMIT; the old files
     of the run are replaced. Returns [(name, bytes)]."""
-    for old in list(style.HERE.joinpath("data").glob(f"dipole_evolution_{run}*.npz")):
+    for old in list(style.HERE.joinpath("data").glob(f"{stem}_{run}*.npz")):
         old.unlink()
     count = arrays["time"].size
     parts = 1
@@ -180,7 +187,7 @@ def write_evolution(run: str, arrays: dict) -> list:
         bounds = np.linspace(0, count, parts + 1).round().astype(int)
         written = []
         for part in range(parts):
-            path = evolution_path(run, part + 1 if parts > 1 else 0)
+            path = evolution_path(run, part + 1 if parts > 1 else 0, stem)
             chosen = slice(bounds[part], bounds[part + 1])
             np.savez_compressed(path, time=arrays["time"][chosen], x=arrays["x"], y=arrays["y"],
                                 **{key: arrays[key][chosen] for key in ("vorticity", "departure") if key in arrays})
@@ -192,12 +199,12 @@ def write_evolution(run: str, arrays: dict) -> list:
         parts += 1
 
 
-def load_evolution(run: str) -> dict:
-    """The arrays of data/dipole_evolution_<run>.npz, or of its parts joined along time."""
-    single = evolution_path(run)
+def load_evolution(run: str, stem: str = "dipole_evolution") -> dict:
+    """The arrays of data/<stem>_<run>.npz, or of its parts joined along time."""
+    single = evolution_path(run, 0, stem)
     if single.exists():
         return dict(np.load(single))
-    parts = sorted(style.HERE.joinpath("data").glob(f"dipole_evolution_{run}_part*.npz"),
+    parts = sorted(style.HERE.joinpath("data").glob(f"{stem}_{run}_part*.npz"),
                    key=lambda path: int(path.stem.rsplit("_part", 1)[1]))
     loaded = [dict(np.load(path)) for path in parts]
     joined = {"x": loaded[0]["x"], "y": loaded[0]["y"]}
@@ -207,7 +214,93 @@ def load_evolution(run: str) -> dict:
     return joined
 
 
+LEFT_WINDOW = (-1.0, -0.3, 0.0, 0.7)
+LEFT_STEM = "dipole_evolution_left"
+
+
+def load_evolution_full(run: str) -> dict:
+    """The left strip (data/dipole_evolution_left_<run>_part<k>.npz, x from -1 to -0.3) and the window of
+    load_evolution (x from -0.3 to 1) joined along x: x from -0.999 to 0.999 W, 1000 nodes."""
+    left, right = load_evolution(run, LEFT_STEM), load_evolution(run)
+    if not np.array_equal(left["time"], right["time"]) or not np.array_equal(left["y"], right["y"]):
+        raise ValueError(f"{run}: the left strip and the window differ in time or y")
+    joined = {"time": right["time"], "y": right["y"], "x": np.concatenate([left["x"], right["x"]])}
+    for key in ("vorticity", "departure"):
+        if key in right:
+            joined[key] = np.concatenate([left[key], right[key]], axis=1)
+    return joined
+
+
+def export_evolution_left() -> dict:
+    """data/dipole_evolution_left_<run>_part<k>.npz: the strip x from -1 to -0.3 (LEFT_WINDOW) of every time of
+    export_evolution, the same quantities, nodes and format (its nodes join those of the window at x = -0.3 without a
+    gap or an overlap). Checks: the share of the upper half's enstrophy above y = 0.7 (outside the joined window
+    x -1 .. 1, y 0 .. 0.7), the seam (the largest difference between the node columns x = -0.301 and -0.299 over
+    the largest |omega| of the joined window at that time; the neighbouring column pairs beside it for comparison).
+    Returns the checks."""
+    checks = {}
+    for run in (CONTROL, MICROPOLAR):
+        p = dipole.parameters(run)
+        resolution = p["resolution"]
+        grid = dipole.Grid(resolution)
+        cell = grid.spacing ** 2
+        vorticity, departure, rows = [], [], []
+        for moment in EVOLUTION_TIMES:
+            if moment == 0.0:
+                x, y = np.meshgrid(grid.axis, grid.axis, indexing="ij")
+                field = dipole.analytic_fields(x, y)["vorticity"]
+                spin = np.zeros_like(field) if run == MICROPOLAR else None
+            else:
+                step = int(round(moment / p["timestep"]))
+                with np.load(dipole.OUT_ROOT / run / "fields" / f"field_{step:08d}.npz") as stored:
+                    field = stored["vorticity"].astype(np.float64)
+                    spin = stored["spin_departure"].astype(np.float64) if run == MICROPOLAR else None
+            upper = 0.5 * cell * float((field[:, resolution:] ** 2).sum())
+            above = 0.5 * cell * float((field[:, int(round((0.7 + 1.0) * resolution)):] ** 2).sum())
+            rows.append({"time": moment, "above_share_upper_half": above / upper})
+            vorticity.append(coarsened(window_nodes(field, resolution, LEFT_WINDOW)).astype(np.float16))
+            if spin is not None:
+                departure.append(coarsened(window_nodes(spin, resolution, LEFT_WINDOW)).astype(np.float16))
+        size = COARSEN * grid.spacing
+        arrays = {"time": np.asarray(EVOLUTION_TIMES, dtype=np.float64),
+                  "x": LEFT_WINDOW[0] + size * (np.arange(vorticity[0].shape[0]) + 0.5),
+                  "y": LEFT_WINDOW[2] + size * (np.arange(vorticity[0].shape[1]) + 0.5),
+                  "vorticity": np.asarray(vorticity)}
+        if departure:
+            arrays["departure"] = np.asarray(departure)
+        written = write_evolution(run, arrays, LEFT_STEM)
+        full = load_evolution_full(run)
+        seam = int(np.nonzero(np.isclose(full["x"], LEFT_WINDOW[1] - 0.5 * size))[0][0])
+        for index, row in enumerate(rows):
+            values = full["vorticity"][index].astype(np.float32)
+            largest = float(np.abs(values).max())
+            for name, column in (("seam", seam), ("left_neighbour", seam - 1), ("right_neighbour", seam + 1)):
+                row[f"{name}_difference_over_largest"] = float(np.abs(values[column + 1] - values[column]).max()) / largest
+            row["largest_vorticity_joined"] = largest
+        checks[run] = {"files": written, "x_first_last": [float(full["x"][0]), float(full["x"][-1])],
+                       "nodes_x": int(full["x"].size), "seam_columns": [float(full["x"][seam]), float(full["x"][seam + 1])],
+                       "largest_spacing_error": float(np.abs(np.diff(full["x"]) - size).max()),
+                       "seam_largest_over_times": max(row["seam_difference_over_largest"] for row in rows),
+                       "times": rows}
+    return checks
+
+
 def main() -> None:
+    if sys.argv[1:] == ["evolution-left"]:
+        import json
+        checks = export_evolution_left()
+        out = style.HERE / "data" / "dipole_evolution_left_checks.json"
+        out.write_text(json.dumps(checks, indent=1), encoding="utf-8", newline="\n")
+        for run, result in checks.items():
+            print(run, result["files"], result["x_first_last"], result["nodes_x"], result["seam_columns"],
+                  result["largest_spacing_error"], result["seam_largest_over_times"])
+            for row in result["times"]:
+                print(f"  t {row['time']:.3f}: above y = 0.7 {row['above_share_upper_half']:.2e}; seam "
+                      f"{row['seam_difference_over_largest']:.3e} (left pair {row['left_neighbour_difference_over_largest']:.3e}, "
+                      f"right pair {row['right_neighbour_difference_over_largest']:.3e}), max |omega| {row['largest_vorticity_joined']:.1f}")
+        return
+    if sys.argv[1:] not in ([], ["evolution"]):
+        raise SystemExit(f"arguments {sys.argv[1:]}: none (the figure), evolution or evolution-left")
     if sys.argv[1:] == ["evolution"]:
         import json
         checks = export_evolution()
