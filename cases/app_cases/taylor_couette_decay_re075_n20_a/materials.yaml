@@ -1,0 +1,10 @@
+# Taylor-Couette flow with end plates re075_n20, Re = 75, d / dx = 20, decay run re075_n20_a (method a, viscosity x 1.0)
+app_fluid:
+  kind: fluid
+  rest_density: 1000.0
+  viscosity: 0.013333333333333334
+
+app_wall:
+  kind: boundary
+  rest_density: 1000.0
+  viscosity: 0.013333333333333334
