@@ -1991,6 +1991,120 @@
    }
   ]
  },
+ "newt_re450_n1000": {
+  "label": "newt_re450_n1000_k2",
+  "series": "dipole_visible_energy_series_newt_re450_n1000.npz",
+  "maps": [
+   "dipole_visible_energy_maps_newt_re450_n1000.npz"
+  ],
+  "map_spacing": 0.004,
+  "times": [
+   {
+    "time": 0.0,
+    "kinetic_grid": 2.0000000000000053,
+    "dissipation_newtonian_grid": 3.555555555555566
+   },
+   {
+    "time": 0.1,
+    "kinetic_grid": 1.6875678826880742,
+    "kinetic_solver": 1.6876483121278,
+    "kinetic_grid_over_solver": 0.999952342298364,
+    "dissipation_newtonian_grid": 2.702722193357937,
+    "dissipation_newtonian_solver": 2.6956766354811177,
+    "dissipation_newtonian_grid_over_solver": 1.0026136509787873
+   },
+   {
+    "time": 0.2,
+    "kinetic_grid": 1.452742153631844,
+    "kinetic_solver": 1.45304155709054,
+    "kinetic_grid_over_solver": 0.9997939470779518,
+    "dissipation_newtonian_grid": 2.0034870812533336,
+    "dissipation_newtonian_solver": 1.9988874266662167,
+    "dissipation_newtonian_grid_over_solver": 1.002301107368907
+   },
+   {
+    "time": 0.3,
+    "kinetic_grid": 1.2741201101898876,
+    "kinetic_solver": 1.2744872563087097,
+    "kinetic_grid_over_solver": 0.9997119264104016,
+    "dissipation_newtonian_grid": 1.6279079572325996,
+    "dissipation_newtonian_solver": 1.624569840398033,
+    "dissipation_newtonian_grid_over_solver": 1.0020547696698276
+   },
+   {
+    "time": 0.35,
+    "kinetic_grid": 1.1868531515722331,
+    "kinetic_solver": 1.187294510311341,
+    "kinetic_grid_over_solver": 0.9996282651563915,
+    "dissipation_newtonian_grid": 2.0180244475901343,
+    "dissipation_newtonian_solver": 2.0131464726883657,
+    "dissipation_newtonian_grid_over_solver": 1.0024230601041437
+   },
+   {
+    "time": 0.4,
+    "kinetic_grid": 1.064357732271178,
+    "kinetic_solver": 1.06496561985849,
+    "kinetic_grid_over_solver": 0.9994291951064177,
+    "dissipation_newtonian_grid": 2.671748776417439,
+    "dissipation_newtonian_solver": 2.6604055423878723,
+    "dissipation_newtonian_grid_over_solver": 1.004263723649961
+   },
+   {
+    "time": 0.45,
+    "kinetic_grid": 0.9445733723175902,
+    "kinetic_solver": 0.945118096411891,
+    "kinetic_grid_over_solver": 0.9994236444139956,
+    "dissipation_newtonian_grid": 2.031623912440126,
+    "dissipation_newtonian_solver": 2.024491886836554,
+    "dissipation_newtonian_grid_over_solver": 1.0035228719116858
+   },
+   {
+    "time": 0.5,
+    "kinetic_grid": 0.8603915872878015,
+    "kinetic_solver": 0.860813677199932,
+    "kinetic_grid_over_solver": 0.9995096617034439,
+    "dissipation_newtonian_grid": 1.4072823885831198,
+    "dissipation_newtonian_solver": 1.4035648211718923,
+    "dissipation_newtonian_grid_over_solver": 1.0026486610059973
+   },
+   {
+    "time": 0.6,
+    "kinetic_grid": 0.7490520083029615,
+    "kinetic_solver": 0.7493456972130266,
+    "kinetic_grid_over_solver": 0.9996080728678934,
+    "dissipation_newtonian_grid": 0.9241321829245541,
+    "dissipation_newtonian_solver": 0.9222120692775152,
+    "dissipation_newtonian_grid_over_solver": 1.0020820738645757
+   },
+   {
+    "time": 0.65,
+    "kinetic_grid": 0.7055261271609446,
+    "kinetic_solver": 0.7057939169947465,
+    "kinetic_grid_over_solver": 0.9996205835338705,
+    "dissipation_newtonian_grid": 0.8267498669965525,
+    "dissipation_newtonian_solver": 0.8251012743773717,
+    "dissipation_newtonian_grid_over_solver": 1.0019980488097353
+   },
+   {
+    "time": 0.8,
+    "kinetic_grid": 0.5935771186309483,
+    "kinetic_solver": 0.5938139136420683,
+    "kinetic_grid_over_solver": 0.9996012302748725,
+    "dissipation_newtonian_grid": 0.654513886945003,
+    "dissipation_newtonian_solver": 0.6532238516230541,
+    "dissipation_newtonian_grid_over_solver": 1.001974874797887
+   },
+   {
+    "time": 1.0,
+    "kinetic_grid": 0.4884427590555713,
+    "kinetic_solver": 0.48870866043189554,
+    "kinetic_grid_over_solver": 0.9994559102429467,
+    "dissipation_newtonian_grid": 0.4319694404332639,
+    "dissipation_newtonian_solver": 0.4313460805507055,
+    "dissipation_newtonian_grid_over_solver": 1.0014451502185033
+   }
+  ]
+ },
  "newt_re500_n1000": {
   "label": "newt_re500_n1000_k2",
   "series": "dipole_visible_energy_series_newt_re500_n1000.npz",
