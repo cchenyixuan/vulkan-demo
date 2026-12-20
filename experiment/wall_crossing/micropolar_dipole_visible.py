@@ -27,6 +27,33 @@ What a row holds:
             its node ("largest", which can be the wall's boundary layer), and the strongest local extremum (5 x 5
             nodes) farther than 0.03 W from every wall ("off_wall");
         the area where omega > 50 U / W and where omega < -50 U / W.
+
+    energy     <run> [<run> ...]: the energy data of runs (added on the user's request, 2026-12-20 evening: "also record
+               some energy data so we might get some clue there"), per unit density and depth, the box holding K(0) = 2:
+               series   claude/thesis_data/ch6_micropolar/data/dipole_visible_energy_series_<run>.npz: every sample of
+                        the run (time) of E = K + S, K (kinetic, the solver's sum), S (spin), Z, P and the solver's
+                        terms X (exchange), Phi_N, Phi_r, Phi_gamma, sum V |omega|^2 for the whole box (<term>), the
+                        wall layer of 3 l and its interior (<term>_wall, <term>_interior) and, for the runs of
+                        VISIBLE_RUNS, the fixed layer of 0.06 W (<term>_wall_fixed, <term>_interior_fixed); the t = 0
+                        values set from the initial fields (micropolar_dipole_sensitivity.filled_terms); and their
+                        integrals from 0 (cumulative_<term>, trapezoid);
+               maps     claude/thesis_data/ch6_micropolar/data/dipole_visible_energy_maps_<run>[_part<k>].npz: at
+                        FIGURE_TIMES the densities on the upper half (x / W from -1 to 1, y / W from 0 to 1), from the
+                        stored vorticity omega and w - omega / 2 on the grid of one particle spacing, then averaged over
+                        blocks to MAP_SPACING (float16, [time, x, y]; parts below 5 MB):
+                            kinetic                 1/2 |u|^2, u from the stream function of omega (psi = 0 on the walls)
+                            spin                    1/2 Theta w^2, w = (w - omega / 2) + omega / 2
+                            exchange                c (w - omega / 2) omega
+                            dissipation_rotation    2 c (w - omega / 2)^2
+                            dissipation_gradient    xi |grad w|^2 (the solver's term is -xi w lap w: the same integral
+                                                    when w = 0 on the walls, not the same density)
+                            dissipation_newtonian   (nu - c / 2) omega^2
+                        (a Newtonian run: kinetic and dissipation_newtonian only; t = 0 from analytic_fields);
+               checks   claude/thesis_data/ch6_micropolar/data/dipole_visible_energy_checks.json: the integrals of the
+                        maps over the box (both halves, before the averaging) over the solver's sums at the same time.
+    energy-figure  <resolution> <run> ...: K(t), S(t), the dissipation rate and X(t) of the runs ->
+               quicklook_visible_energy_series_n<resolution>.png; energy-maps <run>: the densities against the control
+               at six times -> quicklook_visible_energy_maps_<run>.png
 """
 
 from __future__ import annotations
@@ -59,6 +86,16 @@ WALL_MARGIN = 0.03                     # W
 COLOUR_LIMIT = 150.0                   # U / W
 HALF_HEIGHT = 0.7                      # |y| / W drawn
 FIGURE_SPACING = 0.004                 # W: the nodes of the quick-look figure (as the thesis's figure 6.15)
+ENERGY_DATA = FIGURES / "data"
+MAP_SPACING = 0.004                    # W: the nodes of the energy maps
+MAP_FIELDS = ("kinetic", "spin", "exchange", "dissipation_rotation", "dissipation_gradient", "dissipation_newtonian")
+FILE_LIMIT = 5_000_000                 # bytes: a map file above this is split by time
+SERIES_TERMS = ("kinetic", "spin", "exchange", "dissipation_rotation", "dissipation_gradient", "dissipation_newtonian",
+                "vorticity_square")
+# map field -> the solver's sum it is checked against
+SOLVER_SUM = {"kinetic": "kinetic", "spin": "spin", "exchange": "exchange",
+              "dissipation_rotation": "dissipation_rotation", "dissipation_gradient": "dissipation_gradient",
+              "dissipation_newtonian": "dissipation_newtonian"}
 
 
 def label_of(name: str) -> str | None:
@@ -266,6 +303,314 @@ def print_table(rows: dict) -> None:
                   + f"{entry['area_positive']:7.4f} {entry['area_negative']:7.4f}")
 
 
+# ------------------------------------------------------------------------------------------------ energy
+def run_parameters(label: str) -> dict:
+    p = dict(dipole.load_run(label)["summary"]["parameters"])
+    p.setdefault("initial_micro_rotation", "zero" if p["kind"] == "newtonian" else "half_vorticity")
+    return p
+
+
+def energy_series(label: str) -> dict:
+    """The series of the module docstring (float64 arrays)."""
+    samples = dipole.load_run(label)["samples"]
+    p = run_parameters(label)
+    times = np.asarray(samples["time"], dtype=np.float64)
+    arrays = {"time": times}
+    for key in ("energy", "kinetic_energy", "spin_energy", "enstrophy", "palinstrophy"):
+        arrays[key] = np.asarray(samples[key], dtype=np.float64)
+    terms = sensitivity.filled_terms(samples, p)
+    for name in SERIES_TERMS:
+        # the value of the whole box at t = 0; all of it lies off the walls then (the wall layers get 0)
+        start = (arrays["kinetic_energy" if name == "kinetic" else "spin_energy"][0] if name in ("kinetic", "spin")
+                 else terms[name][0])
+        for region in ("", "_wall", "_interior", "_wall_fixed", "_interior_fixed"):
+            key = name + region
+            if name not in ("kinetic", "spin") and not region.endswith("_fixed"):
+                arrays[key] = terms[key]
+                continue
+            if key not in samples:
+                continue
+            values = np.array(samples[key], dtype=np.float64)
+            values[0] = 0.0 if region.startswith("_wall") else start
+            arrays[key] = values
+    for name in ("exchange", "dissipation_rotation", "dissipation_gradient", "dissipation_newtonian"):
+        for region in ("", "_wall", "_interior", "_wall_fixed", "_interior_fixed"):
+            if name + region in arrays:
+                values = arrays[name + region]
+                arrays[f"cumulative_{name}{region}"] = np.concatenate(
+                    [[0.0], np.cumsum(0.5 * (values[1:] + values[:-1]) * np.diff(times))])
+    return arrays
+
+
+def energy_densities(p: dict, vorticity: np.ndarray, departure, spacing: float, velocity=None) -> dict:
+    """The densities of the module docstring on the grid (index 0 = x); departure = w - omega / 2 or None (Newtonian);
+    velocity = (u, v) or None (from the stream function)."""
+    if velocity is None:
+        psi = sensitivity.stream_function(vorticity, spacing)
+        psi_x, psi_y = np.gradient(psi, spacing)
+        velocity = (psi_y, -psi_x)
+    coupling = float(p["coupling"])
+    result = {"kinetic": 0.5 * (velocity[0] ** 2 + velocity[1] ** 2),
+              "dissipation_newtonian": (float(p["viscosity"]) - 0.5 * coupling) * vorticity ** 2}
+    if departure is not None:
+        spin = departure + 0.5 * vorticity
+        gradient_x, gradient_y = np.gradient(spin, spacing)
+        result.update(spin=0.5 * float(p["micro_inertia"]) * spin ** 2, exchange=coupling * departure * vorticity,
+                      dissipation_rotation=2.0 * coupling * departure ** 2,
+                      dissipation_gradient=float(p["viscosity_rotation"]) * (gradient_x ** 2 + gradient_y ** 2))
+    return result
+
+
+def energy_maps(name: str, label: str) -> tuple:
+    """(arrays of the maps, the checks) of a run at FIGURE_TIMES."""
+    p = run_parameters(label)
+    resolution = int(p["resolution"])
+    grid = dipole.Grid(resolution)
+    cell = grid.spacing ** 2
+    factor = int(round(MAP_SPACING / grid.spacing))
+    micropolar = p["kind"] == "micropolar"
+    samples = dipole.load_run(label)["samples"]
+    sample_times = np.asarray(samples["time"], dtype=np.float64)
+    stacks = {field: [] for field in MAP_FIELDS}
+    checks = []
+    for moment in FIGURE_TIMES:
+        if moment == 0.0:
+            x, y = np.meshgrid(grid.axis, grid.axis, indexing="ij")
+            fields = dipole.analytic_fields(x, y)
+            vorticity = fields["vorticity"]
+            departure = np.zeros_like(vorticity) if micropolar else None
+            velocity = (fields["u"], fields["v"])
+        else:
+            vorticity = field_at(name, label, moment)
+            departure = None
+            if micropolar:
+                step = int(round(moment / p["timestep"]))
+                with np.load(dipole.run_directory(label) / "fields" / f"field_{step:08d}.npz") as stored:
+                    departure = stored["spin_departure"].astype(np.float64)
+            velocity = None
+        densities = energy_densities(p, vorticity, departure, grid.spacing, velocity)
+        row = {"time": moment}
+        index = int(np.argmin(np.abs(sample_times - moment)))
+        for field, values in densities.items():
+            integral = cell * float(values.sum())
+            row[f"{field}_grid"] = integral
+            if moment > 0.0 and abs(sample_times[index] - moment) < 1e-6:
+                solver = float(samples[SOLVER_SUM[field]][index])
+                row[f"{field}_solver"] = solver
+                row[f"{field}_grid_over_solver"] = integral / solver if solver != 0.0 else None
+        checks.append(row)
+        for field in MAP_FIELDS:
+            if field in densities:
+                upper = densities[field][:, resolution:]
+                count_x, count_y = upper.shape[0] // factor, upper.shape[1] // factor
+                stacks[field].append(upper.reshape(count_x, factor, count_y, factor).mean(axis=(1, 3))
+                                     .astype(np.float16))
+    count_x, count_y = stacks["kinetic"][0].shape
+    arrays = {"time": np.asarray(FIGURE_TIMES, dtype=np.float64),
+              "x": -dipole.HALF_WIDTH + MAP_SPACING * (np.arange(count_x) + 0.5),
+              "y": MAP_SPACING * (np.arange(count_y) + 0.5)}
+    for field in MAP_FIELDS:
+        if stacks[field]:
+            arrays[field] = np.asarray(stacks[field])
+    return arrays, checks
+
+
+def write_parts(stem: str, arrays: dict) -> list:
+    """data/<stem>.npz, or data/<stem>_part<k>.npz split by time when one file would pass FILE_LIMIT."""
+    timed = [key for key in arrays if key not in ("time", "x", "y")]
+    for old in list(ENERGY_DATA.glob(f"{stem}.npz")) + list(ENERGY_DATA.glob(f"{stem}_part*.npz")):
+        old.unlink()
+    whole = ENERGY_DATA / f"{stem}.npz"
+    np.savez_compressed(whole, **arrays)
+    if whole.stat().st_size <= FILE_LIMIT:
+        return [whole.name]
+    whole.unlink()
+    size = sum(arrays[key].nbytes for key in timed)
+    parts = max(2, int(math.ceil(size / (0.8 * FILE_LIMIT) / 2.0)))
+    while True:
+        chunks = np.array_split(np.arange(arrays["time"].size), parts)
+        written = []
+        for number, chunk in enumerate(chunks, start=1):
+            path = ENERGY_DATA / f"{stem}_part{number}.npz"
+            np.savez_compressed(path, time=arrays["time"][chunk], x=arrays["x"], y=arrays["y"],
+                                **{key: arrays[key][chunk] for key in timed})
+            written.append(path)
+        if all(path.stat().st_size <= FILE_LIMIT for path in written):
+            return [path.name for path in written]
+        for path in written:
+            path.unlink()
+        parts += 1
+
+
+def load_energy_maps(name: str) -> dict:
+    """The maps of a run joined along time."""
+    paths = sorted(ENERGY_DATA.glob(f"dipole_visible_energy_maps_{name}_part*.npz"),
+                   key=lambda path: int(path.stem.rsplit("_part", 1)[1])) or \
+        [ENERGY_DATA / f"dipole_visible_energy_maps_{name}.npz"]
+    loaded = []
+    for path in paths:
+        with np.load(path) as archive:
+            loaded.append({key: archive[key] for key in archive.files})
+    joined = {"x": loaded[0]["x"], "y": loaded[0]["y"]}
+    for key in loaded[0]:
+        if key not in ("x", "y"):
+            joined[key] = np.concatenate([part[key] for part in loaded])
+    return joined
+
+
+def command_energy(arguments) -> int:
+    ENERGY_DATA.mkdir(parents=True, exist_ok=True)
+    checks_path = ENERGY_DATA / "dipole_visible_energy_checks.json"
+    checks = json.loads(checks_path.read_text(encoding="utf-8")) if checks_path.exists() else {}
+    for name in arguments.names:
+        label = label_of(name)
+        if label is None:
+            raise SystemExit(f"{name}: not finished")
+        series = energy_series(label)
+        series_path = ENERGY_DATA / f"dipole_visible_energy_series_{name}.npz"
+        np.savez_compressed(series_path, **series)
+        if arguments.series_only:
+            checks.setdefault(name, {}).update(label=label, series=series_path.name)
+            print(f"[micropolar_dipole_visible] {name}: {series_path.name} ({len(series['time'])} samples)")
+            continue
+        arrays, rows = energy_maps(name, label)
+        files = write_parts(f"dipole_visible_energy_maps_{name}", arrays)
+        checks[name] = {"label": label, "series": series_path.name, "maps": files, "map_spacing": MAP_SPACING,
+                        "times": rows}
+        print(f"[micropolar_dipole_visible] {name}: {series_path.name} ({len(series['time'])} samples), maps "
+              f"{files} ({', '.join(f'{(ENERGY_DATA / f).stat().st_size / 1e6:.2f}' for f in files)} MB)")
+        for row in rows[1:]:
+            ratios = ", ".join(f"{field} {row[f'{field}_grid_over_solver']:.3f}" for field in MAP_FIELDS
+                               if row.get(f"{field}_grid_over_solver") is not None)
+            print(f"    t {row['time']:.2f}: grid / solver {ratios}")
+    checks_path.write_text(json.dumps(dict(sorted(checks.items())), indent=1), encoding="utf-8", newline="\n")
+    return 0
+
+
+ENERGY_COLOURS = ("#000000", "#1b3a6b", "#3f8f5f", "#b5482a", "#c79a2a", "#8a6fb3", "#2a9fb5", "#7a7a7a")
+ENERGY_STYLES = ("-", "-", "--", "-", "-.", ":", "--", (0, (1, 1)))
+MAP_TIMES = (0.35, 0.45, 0.5, 0.65, 0.8, 1.0)
+MAP_WINDOW = (0.0, 1.0, 0.0, 0.7)       # x from, to, y from, to (W)
+
+
+def setup_style():
+    import matplotlib
+    matplotlib.use("Agg")
+    sys.path.insert(0, str(FIGURES))
+    import style
+    style.setup()
+    import matplotlib.pyplot as plt
+    plt.rcParams["font.serif"] = ["CMU Serif", "Latin Modern Roman", "DejaVu Serif"]
+    return style, plt
+
+
+def command_energy_figure(arguments) -> int:
+    """K(t), S(t), the dissipation rate Phi_N + Phi_r + Phi_gamma, X(t) and its integrals over the fixed wall layer
+    and its interior, from the series files."""
+    style, plt = setup_style()
+    figure, axes = plt.subplots(2, 3, figsize=(style.WIDE, 0.62 * style.WIDE))
+    for index, name in enumerate(arguments.names):
+        path = ENERGY_DATA / f"dipole_visible_energy_series_{name}.npz"
+        with np.load(path) as archive:
+            data = {key: archive[key] for key in archive.files}
+        looks = {"color": ENERGY_COLOURS[index % len(ENERGY_COLOURS)],
+                 "linestyle": ENERGY_STYLES[index % len(ENERGY_STYLES)], "linewidth": 1.0, "label": name}
+        time = data["time"]
+        axes[0, 0].plot(time, data["kinetic"], **looks)
+        if np.any(data["spin"] > 0.0):                              # the Newtonian runs have S = 0
+            axes[0, 1].plot(time, data["spin"], **looks)
+        axes[0, 2].plot(time, data["dissipation_newtonian"] + data["dissipation_rotation"]
+                        + data["dissipation_gradient"], **looks)
+        axes[1, 0].plot(time, data["exchange"], **looks)
+        interior = data.get("cumulative_exchange_interior_fixed", data["cumulative_exchange_interior"])
+        wall = data.get("cumulative_exchange_wall_fixed", data["cumulative_exchange_wall"])
+        axes[1, 1].plot(time, interior, **looks)
+        axes[1, 2].plot(time, wall, **looks)
+    labels = ("$K$", "$S$ (Newtonian runs: 0)", r"$\Phi_N+\Phi_r+\Phi_\gamma$", "$X$",
+              r"$\int X\,\mathrm{d}t$, interior", r"$\int X\,\mathrm{d}t$, wall layer")
+    for axis, label, letter in zip(axes.flat, labels, "abcdef"):
+        axis.set_xlabel("$tU/W$")
+        axis.set_ylabel(label)
+        axis.set_xlim(0.0, 1.0)
+        axis.axhline(0.0, color=style.GRID, linewidth=0.6, zorder=0)
+        style.panel_letter(axis, letter)
+    axes[0, 1].set_yscale("log")
+    figure.legend(*axes[0, 0].get_legend_handles_labels(), loc="upper center", ncol=4,
+                  fontsize=style.FONT_SIZE - 2.0, bbox_to_anchor=(0.5, 1.0), handlelength=2.6)
+    figure.text(0.5, 0.005, "X integrals: the fixed wall layer of 0.06 W and its interior (the chapter's runs: the "
+                "layer of 3 l = 0.06 W); per unit density and depth, K(0) = 2", ha="center", va="bottom",
+                fontsize=style.FONT_SIZE - 2.5)
+    figure.subplots_adjust(left=0.08, right=0.97, bottom=0.12, top=0.86, wspace=0.45, hspace=0.45)
+    out = FIGURES / f"quicklook_visible_energy_series_n{arguments.resolution}.png"
+    figure.savefig(out, dpi=300)
+    plt.close(figure)
+    print(f"[micropolar_dipole_visible] {out}")
+    return 0
+
+
+def command_energy_maps(arguments) -> int:
+    """The densities of a run against the control of its resolution at MAP_TIMES in MAP_WINDOW: kinetic and
+    Newtonian dissipation as run - control, the exchange and Phi_r + Phi_gamma of the run (micropolar runs)."""
+    from matplotlib.colors import TwoSlopeNorm, Normalize
+    style, plt = setup_style()
+    for name in arguments.names:
+        resolution = dipole.parameters(name)["resolution"]
+        control = CONTROLS[resolution]
+        mine, theirs = load_energy_maps(name), load_energy_maps(control)
+        x, y = mine["x"], mine["y"]
+        keep_x = (x >= MAP_WINDOW[0]) & (x <= MAP_WINDOW[1])
+        keep_y = (y >= MAP_WINDOW[2]) & (y <= MAP_WINDOW[3])
+        picked = [int(np.argmin(np.abs(mine["time"] - moment))) for moment in MAP_TIMES]
+
+        def window(values):
+            return values.astype(np.float32)[:, keep_x][:, :, keep_y]
+
+        columns = [("kinetic difference", window(mine["kinetic"][picked]) - window(theirs["kinetic"][picked]),
+                    "diverging", r"$\Delta\,\frac{1}{2}|\mathbf{u}|^2$"),
+                   ("Phi_N difference", window(mine["dissipation_newtonian"][picked])
+                    - window(theirs["dissipation_newtonian"][picked]), "diverging", r"$\Delta\,\Phi_N$ density")]
+        if "exchange" in mine:
+            columns.append(("exchange", window(mine["exchange"][picked]), "diverging",
+                            r"$c\,(w-\omega/2)\,\omega$"))
+            columns.append(("Phi_r + Phi_gamma", window(mine["dissipation_rotation"][picked])
+                            + window(mine["dissipation_gradient"][picked]), "sequential",
+                            r"$\Phi_r+\Phi_\gamma$ density"))
+        rows = len(MAP_TIMES)
+        width = style.WIDE
+        figure, axes = plt.subplots(rows, len(columns), figsize=(width, width * rows * 0.7 / len(columns) * 1.05 + 0.6),
+                                    squeeze=False)
+        extent = [x[keep_x][0] - MAP_SPACING / 2, x[keep_x][-1] + MAP_SPACING / 2,
+                  y[keep_y][0] - MAP_SPACING / 2, y[keep_y][-1] + MAP_SPACING / 2]
+        for column, (key, values, kind, label) in enumerate(columns):
+            limit = float(np.percentile(np.abs(values), 99.5)) or 1.0
+            norm = (TwoSlopeNorm(vmin=-limit, vcenter=0.0, vmax=limit) if kind == "diverging"
+                    else Normalize(vmin=0.0, vmax=limit))
+            for row in range(rows):
+                axis = axes[row, column]
+                image = axis.imshow(values[row].T, origin="lower", extent=extent, interpolation="nearest",
+                                    cmap="RdBu_r" if kind == "diverging" else "viridis", norm=norm, rasterized=True)
+                axis.set_aspect("equal")
+                axis.set_xticks([0.0, 0.5, 1.0])
+                axis.set_xticklabels(["0", "0.5", ""])
+                axis.set_yticks([0.0, 0.3, 0.6])
+                axis.tick_params(labelbottom=row == rows - 1, labelleft=column == 0, length=2.0,
+                                 labelsize=style.FONT_SIZE - 2.5)
+                if column == 0:
+                    axis.set_ylabel(f"t = {MAP_TIMES[row]:g}", fontsize=style.FONT_SIZE - 2.0)
+                if row == 0:
+                    axis.set_title(f"{label}\n(colour to $\\pm${limit:.3g})" if kind == "diverging"
+                                   else f"{label}\n(colour to {limit:.3g})", fontsize=style.FONT_SIZE - 2.0)
+        figure.suptitle(f"{name} against {control}: energy densities, upper half, x/W 0..1, y/W 0..0.7\n"
+                        f"per unit density; each column's colour limit = 99.5th percentile of |value| over its rows",
+                        fontsize=style.FONT_SIZE - 2.5, y=0.998)
+        figure.subplots_adjust(left=0.08, right=0.99, bottom=0.03, top=0.93, wspace=0.08, hspace=0.12)
+        out = FIGURES / f"quicklook_visible_energy_maps_{name}.png"
+        figure.savefig(out, dpi=250)
+        plt.close(figure)
+        print(f"[micropolar_dipole_visible] {out}")
+    return 0
+
+
 # ------------------------------------------------------------------------------------------------ quick look
 def describe_run(name: str) -> str:
     """The label of the lower half of a quick-look figure."""
@@ -373,11 +718,21 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("table")
+    energy = commands.add_parser("energy")
+    energy.add_argument("names", nargs="+")
+    energy.add_argument("--series-only", action="store_true", help="the series, not the maps")
+    series_figure = commands.add_parser("energy-figure")
+    series_figure.add_argument("resolution", type=int)
+    series_figure.add_argument("names", nargs="+")
+    maps_figure = commands.add_parser("energy-maps")
+    maps_figure.add_argument("names", nargs="+")
     look = commands.add_parser("quicklook")
     look.add_argument("names", nargs="+")
     look.add_argument("--directory", type=pathlib.Path, default=FIGURES)
     arguments = parser.parse_args()
-    return {"table": command_table, "quicklook": command_quicklook}[arguments.command](arguments)
+    return {"table": command_table, "energy": command_energy, "energy-figure": command_energy_figure,
+            "energy-maps": command_energy_maps,
+            "quicklook": command_quicklook}[arguments.command](arguments)
 
 
 if __name__ == "__main__":

@@ -75,6 +75,8 @@ Clercx & Bruneau (2006) 的正撞算例：方盒 [−W, W]²，Re = UW/((μ+κ/2
 
 **可见差异的速览图（2026-12-20 晚，只是速览）：** `quicklook_visible_<run>.png`，版式同论文图 6.15（12 个时刻，x/W ∈ [−1, 1]、|y|/W ≤ 0.7，上半 `control_n500`，下半是该运行的上半反射变号，±150 U/W 饱和）。W/Δx = 500 的八个运行：`mp_l20_n500`、`mp_l10_n500`、`mp_l5_n500`（j = ℓ²）、`mp_l10_j01_n500`、`mp_l5_j01_n500`（j = 0.1ℓ²）、`mp_l10_j10_n500`（j = 10ℓ²）、`mp_l10_k10_n500`（κ/μ = 10）、`newt_mk_n500`（黏度 μ + κ 的牛顿流体）。生成：`python -m experiment.wall_crossing.micropolar_dipole_visible quicklook <run> ...`；量的表 `claude/micropolar_crossing/dipole_visible.json`。选去算 W/Δx = 1000 的是 `mp_l10_j01`。见报告第 15 节。
 
+**能量数据（2026-12-20 晚，用户追加）：** `data/dipole_visible_energy_series_<run>.npz`（每个样本的 K、S、X、Φ_N、Φ_r、Φ_γ、Σ|ω|²，全盒 / 3ℓ 壁面层 / 内部 / 固定 0.06 W 层，和从 0 起的积分 `cumulative_<项>`）；`data/dipole_visible_energy_maps_<run>[_part<k>].npz`（12 个速览时刻、上半方盒、0.004 W 网格的能量密度：kinetic、spin、exchange、dissipation_rotation、dissipation_gradient、dissipation_newtonian，float16 [时刻, x, y]；读 `micropolar_dipole_visible.load_energy_maps`）；检查 `data/dipole_visible_energy_checks.json`；速览图 `quicklook_visible_energy_series_n500.png`、`quicklook_visible_energy_maps_<run>.png`。生成：`python -m experiment.wall_crossing.micropolar_dipole_visible energy <run> ...`（`--series-only` 只出序列）、`energy-figure 500 <run> ...`、`energy-maps <run> ...`。见报告 15.8 节。
+
 ### 图 06 偏心轴承
 
 外筒静止，轴颈偏心率 0.6、以 Ω 转动，Re = 1，g/Δx = 100；参考解是双极坐标下的谱解（`experiment/validation/micropolar_bearing_reference.py`）。(a) m_ℓ = 5 的压力（去掉平均值，单位 (μ+κ/2)UR₁/g²），黑线是谱解的等值线，黄虚线是运行自己的；(b) 同一运行的 w − ½∇×v，最窄间隙放大；(c) 绕轴颈、位于最窄间隙一半处的圆上的压力：牛顿对照、m_ℓ = 5、m_ℓ = 2，线是谱解，符号是运行；(d) 载荷（实线、圆点）和力矩（虚线、方块）相对牛顿流体的变化随 m_ℓ；细线和空心符号是轴颈 w_b = Ω；灰色点划线是薄膜近似的载荷变化。载荷对谱解 −0.57 % 到 −0.70 %，力矩 ±0.25 % 以内；载荷变化 +39.3 % / +21.4 % / +11.8 %（谱解 +39.4 % / +21.4 % / +11.8 %）。
