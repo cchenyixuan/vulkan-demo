@@ -39,6 +39,8 @@ Another run, both windows at once (export_evolution_run, 2026-12-20): `evolution
 data/dipole_evolution_<run>[_part<k>].npz and data/dipole_evolution_left_<run>[_part<k>].npz in the same format and
 data/dipole_evolution_<run>_checks.json; used for mp_l50_k10_n1000 (kappa / mu = 10, l = W / 50, j = l^2, w = 0 on the
 walls, w(0) = omega / 2; label mp_l50_k10_n1000_k2: run on two cards). load_evolution_full(run) joins its windows.
+Also used for mp_l10_j01_n1000, newt_mk_n1000 (report section 15.5) and the intermediate-viscosity Newtonian runs
+newt_re500_n1000 / newt_re450_n1000 (section 16; labels <run>_k2); a Newtonian run has vorticity only.
 
 Run from the repository root:  python claude/thesis_data/ch6_micropolar/fig_04_dipole_fields.py
                                python claude/thesis_data/ch6_micropolar/fig_04_dipole_fields.py evolution

@@ -39,7 +39,9 @@ Theta growing as l^2. VISIBLE_RUNS, output in logs/micropolar_visible/dipole/<la
 10 l^2 and kappa / mu = 3 or 10, and newt_mk_n<N>: the control's build with the viscosity mu + kappa of the
 micropolar fluid (Re = 390.625 at kappa / mu = 3). Their energy terms are kept for the wall layer of 3 l as before
 and also for the fixed layer of VISIBLE_FIXED_LAYER (that of the runs with l = W / 50): <term>_wall_fixed,
-<term>_interior_fixed.
+<term>_interior_fixed. newt_re500_n1000 and newt_re450_n1000 (report section 16): the same Newtonian build with the
+viscosity U W / Re of VISIBLE_REYNOLDS (Re = 500, 450: 1.25 and 1.389 (mu + kappa / 2)), compared with mp_l50_n1000 and
+mp_l10_j01_n1000.
 
 The coupling-share round (claude/micropolar_mechanism_report.md, the section on the scan of kappa; table by
 micropolar_dipole_sensitivity.py share) keeps nu = (mu + kappa) / rho = U W / 625, the coefficient in front of lap v,
@@ -162,7 +164,13 @@ VISIBLE_RUNS = {
     # part 2: the run chosen from the quick looks of part 1 at W / dx = 1000, and its Newtonian fluid mu + kappa
     "mp_l10_j01_n1000": (1000, 1.0 / 10.0, 0.1, COUPLING_RATIO),
     "newt_mk_n1000": (1000, None, None, COUPLING_RATIO),
+    # intermediate-viscosity Newtonian controls (2026-12-20 evening, report section 16): Re of VISIBLE_REYNOLDS
+    "newt_re500_n1000": (1000, None, None, COUPLING_RATIO),
+    "newt_re450_n1000": (1000, None, None, COUPLING_RATIO),
 }
+# a Newtonian run of VISIBLE_RUNS listed here has the viscosity U W / Re (Re = 625 is the control, mu + kappa / 2)
+# instead of mu + kappa; the passive w as in newt_mk
+VISIBLE_REYNOLDS = {"newt_re500_n1000": 500.0, "newt_re450_n1000": 450.0}
 
 
 def _role_two_runs() -> dict:
@@ -374,7 +382,16 @@ def visible_parameters(name: str) -> dict:
          "timestep": CFL * support / SOUND_SPEED, "cfl": CFL, "sound": SOUND_SPEED,
          "epsilon_squared_factor": chapter.EPSILON_SQUARED_FACTOR, "coupling_ratio": coupling_ratio,
          "group": "visible", "fixed_wall_layer": VISIBLE_FIXED_LAYER}
-    if length is None:
+    if length is None and name in VISIBLE_REYNOLDS:
+        reynolds = VISIBLE_REYNOLDS[name]
+        viscosity = RMS_VELOCITY * HALF_WIDTH / reynolds
+        passive = reference.solver_parameters_from_design(FAR_VISCOSITY, COUPLING_RATIO, CONTROL_LENGTH * HALF_WIDTH)
+        p.update(far_viscosity=viscosity, viscosity=viscosity, viscosity_transfer=-viscosity, reynolds=reynolds,
+                 coupling=0.0, micro_inertia=passive.micro_inertia, viscosity_rotation=passive.viscosity_rotation,
+                 initial_micro_rotation="zero",
+                 viscosity_note=(f"the Newtonian fluid of Re = U W / nu = {reynolds:g}: nu = {viscosity!r} = "
+                                 f"{REYNOLDS / reynolds:.6g} (mu + kappa / 2)"))
+    elif length is None:
         passive = reference.solver_parameters_from_design(FAR_VISCOSITY, COUPLING_RATIO, CONTROL_LENGTH * HALF_WIDTH)
         p.update(far_viscosity=solver.viscosity, viscosity=solver.viscosity, viscosity_transfer=-solver.viscosity,
                  coupling=0.0, micro_inertia=passive.micro_inertia, viscosity_rotation=passive.viscosity_rotation,
@@ -483,7 +500,9 @@ def command_cases(arguments) -> int:
             title = f"dipole-wall collision, run {name} of the coupling-share round"
         elif p["group"] == "visible":
             title = (f"dipole-wall collision, run {name} of the round of visible differences: "
-                     + (f"the Newtonian fluid of viscosity mu + kappa (kappa / mu = {p['coupling_ratio']:g})"
+                     + (f"the Newtonian fluid of Re = {p['reynolds']:g} (viscosity {REYNOLDS / p['reynolds']:.6g} "
+                        f"(mu + kappa / 2))" if "reynolds" in p else
+                        f"the Newtonian fluid of viscosity mu + kappa (kappa / mu = {p['coupling_ratio']:g})"
                         if p["kind"] == "newtonian" else
                         f"micropolar, l = {p['length']:g}, Theta = {p['micro_inertia'] / p['length'] ** 2:g} l^2, "
                         f"kappa / mu = {p['coupling_ratio']:g}, w(0) = omega / 2"))

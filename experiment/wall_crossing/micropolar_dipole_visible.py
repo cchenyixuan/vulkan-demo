@@ -10,7 +10,13 @@ resolution (control_n500 / control_n1000, viscosity mu + kappa / 2, Re = 625).
                fig_dipole_evolution.py of the thesis): each panel the box x / W from -1 to 1 for |y| / W up to 0.7, the
                upper half the control of the run's resolution, the lower half the run's own upper half reflected about
                y = 0 with the sign of the vorticity changed; linear colour, saturated at +-150 U / W; the nodes averaged
-               to 0.004 W as in the thesis's figure -> claude/thesis_data/ch6_micropolar/quicklook_visible_<run>.png
+               to 0.004 W as in the thesis's figure -> claude/thesis_data/ch6_micropolar/quicklook_visible_<run>.png;
+               --pair: the upper half the micropolar run of PAIRS instead -> quicklook_pair_<run>.png
+
+The intermediate-viscosity Newtonian runs (2026-12-20 evening, report section 16; PAIRS: newt_re500_n1000 against
+mp_l50_n1000, newt_re450_n1000 against mp_l10_j01_n1000) have, besides the measures below, "against_micropolar": at
+FIELD_TIMES on the upper half rms(omega - omega_mp) / rms(omega_N) and the distance of the primary vortex centres,
+and the same two for the control against the micropolar run (the reference).
 
 What a row holds:
 
@@ -78,6 +84,8 @@ FIGURES = REPOSITORY_ROOT / "claude" / "thesis_data" / "ch6_micropolar"
 CONTROLS = {500: "control_n500", 1000: "control_n1000"}
 REFERENCE_RUNS = ("control_n500", "mp_l50_n500", "mp_l25_n500", "control_n1000", "mp_l50_n1000",
                   "mp_l50_k10_n1000")
+# the intermediate-viscosity Newtonian runs (report section 16) -> the micropolar run each is compared with
+PAIRS = {"newt_re500_n1000": "mp_l50_n1000", "newt_re450_n1000": "mp_l10_j01_n1000"}
 FIELD_TIMES = (0.35, 0.45, 0.5, 0.65, 0.8, 1.0)
 FIGURE_TIMES = (0.0, 0.1, 0.2, 0.3, 0.35, 0.4, 0.45, 0.5, 0.6, 0.65, 0.8, 1.0)
 AREA_LEVEL = 50.0                      # U / W
@@ -169,6 +177,31 @@ def field_measures(name: str, label: str, control_label: str, trajectory: dict, 
     return result
 
 
+def pair_measures(name: str, label: str, labels: dict, trajectories: dict) -> dict:
+    """A run of PAIRS against its micropolar run at FIELD_TIMES, on the upper half: rms(omega - omega_mp) /
+    rms(omega_N) (omega_N: the control of the resolution) and the distance between the primary vortex centres; the same
+    two for the control against the micropolar run (control_...), the reference."""
+    micropolar = PAIRS[name]
+    resolution = dipole.parameters(name)["resolution"]
+    control = CONTROLS[resolution]
+    result = {"micropolar": micropolar, "control": control, "times": {}}
+    for moment in FIELD_TIMES:
+        field = field_at(name, label, moment)[:, resolution:]
+        theirs = field_at(micropolar, labels[micropolar], moment)[:, resolution:]
+        reference = field_at(control, labels[control], moment)[:, resolution:]
+        norm = float(np.sqrt((reference ** 2).sum()))
+        entry = {"rms_difference_over_control": float(np.sqrt(((field - theirs) ** 2).sum())) / norm,
+                 "control_rms_difference_over_control": float(np.sqrt(((reference - theirs) ** 2).sum())) / norm}
+        centre, centre_mp, centre_control = (trajectories[run].get(moment) for run in (name, micropolar, control))
+        entry["primary_distance_to_micropolar"] = (None if centre is None or centre_mp is None else
+                                                   math.hypot(centre["x"] - centre_mp["x"], centre["y"] - centre_mp["y"]))
+        entry["control_primary_distance_to_micropolar"] = (
+            None if centre_control is None or centre_mp is None else
+            math.hypot(centre_control["x"] - centre_mp["x"], centre_control["y"] - centre_mp["y"]))
+        result["times"][str(moment)] = entry
+    return result
+
+
 def tracked(label: str) -> dict:
     """moment -> the tracked primary vortex {x, y, vorticity} at FIELD_TIMES (None where it is lost)."""
     samples = dipole.load_run(label)["samples"]
@@ -253,6 +286,9 @@ def command_table(arguments) -> int:
         control = CONTROLS[resolution]
         row = control_rows[resolution] if name == control else row_of(name, label, control_rows[resolution])
         row["fields"] = field_measures(name, label, labels[control], tracked(label), trajectories[resolution])
+        if name in PAIRS and labels.get(PAIRS[name]):
+            row["against_micropolar"] = pair_measures(
+                name, label, labels, {run: tracked(labels[run]) for run in (name, PAIRS[name], control)})
         rows[name] = row
     TABLE.parent.mkdir(parents=True, exist_ok=True)
     TABLE.write_text(json.dumps({"controls": CONTROLS, "field_times": list(FIELD_TIMES), "area_level": AREA_LEVEL,
@@ -616,6 +652,8 @@ def describe_run(name: str) -> str:
     """The label of the lower half of a quick-look figure."""
     p = dipole.parameters(name)
     if p["kind"] == "newtonian":
+        if "reynolds" in p:
+            return "Newtonian\n" + rf"($Re={p['reynolds']:g}$)"
         if name.startswith("newt_mk"):
             return "Newtonian, " + rf"$\mu+\kappa$" + "\n" + rf"($\kappa/\mu={p['coupling_ratio']:g}$)"
         return "Newtonian"
@@ -634,7 +672,9 @@ def averaged(field: np.ndarray, resolution: int) -> np.ndarray:
     return field.reshape(count, factor, count, factor).mean(axis=(1, 3))
 
 
-def quicklook(name: str, directory: pathlib.Path = FIGURES) -> pathlib.Path:
+def quicklook(name: str, directory: pathlib.Path = FIGURES, upper_run: str | None = None) -> pathlib.Path:
+    """The quick look of `name` (lower halves) under the control of its resolution, or under `upper_run`
+    (-> quicklook_pair_<name>.png)."""
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
@@ -646,7 +686,7 @@ def quicklook(name: str, directory: pathlib.Path = FIGURES) -> pathlib.Path:
     label = label_of(name)
     p = dipole.parameters(name)
     resolution = p["resolution"]
-    control = CONTROLS[resolution]
+    control = upper_run or CONTROLS[resolution]
     control_label = label_of(control)
     count = int(round(2.0 * dipole.HALF_WIDTH / FIGURE_SPACING))
     axis_nodes = -dipole.HALF_WIDTH + FIGURE_SPACING * (np.arange(count) + 0.5)
@@ -689,12 +729,13 @@ def quicklook(name: str, directory: pathlib.Path = FIGURES) -> pathlib.Path:
         axis.set_title(rf"({'abcdefghijkl'[index]}) $tU/W={moment:g}$", fontsize=style.FONT_SIZE - 1.0, pad=2.5,
                        loc="left")
         if index == 0:
-            axis.text(0.97, 0.94, "Newtonian", transform=axis.transAxes, ha="right", va="top",
-                      fontsize=style.FONT_SIZE - 2.0)
+            axis.text(0.97, 0.94, "Newtonian" if upper_run is None else describe_run(upper_run),
+                      transform=axis.transAxes, ha="right", va="top", fontsize=style.FONT_SIZE - 2.0)
             axis.text(0.97, 0.06, describe_run(name), transform=axis.transAxes, ha="right", va="bottom",
                       fontsize=style.FONT_SIZE - 2.0)
+    upper_note = "Newtonian, Re = 625" if upper_run is None else describe_run(upper_run).replace("\n", ", ")
     figure.text(left_mm / width_mm, 1.0 - 2.0 / height_mm,
-                f"upper halves: {control} (Newtonian, Re = 625); lower halves: {name}; W/dx = {resolution}",
+                f"upper halves: {control} ({upper_note}); lower halves: {name}; W/dx = {resolution}",
                 ha="left", va="top", fontsize=style.FONT_SIZE - 2.0)
     span = rows * (panel_h + title_mm) + (rows - 1) * gap_y_mm
     bar = figure.add_axes([(width_mm - right_mm - bar_mm) / width_mm, (bottom_mm + 0.125 * span) / height_mm,
@@ -702,7 +743,8 @@ def quicklook(name: str, directory: pathlib.Path = FIGURES) -> pathlib.Path:
     colour_bar = figure.colorbar(image, cax=bar, extend="both")
     colour_bar.set_label(r"$\omega W/U$")
     colour_bar.set_ticks([-150, -100, -50, 0, 50, 100, 150])
-    out = pathlib.Path(directory) / f"quicklook_visible_{name}.png"
+    out = pathlib.Path(directory) / (f"quicklook_visible_{name}.png" if upper_run is None
+                                     else f"quicklook_pair_{name}.png")
     figure.savefig(out, dpi=300)
     plt.close(figure)
     return out
@@ -710,7 +752,8 @@ def quicklook(name: str, directory: pathlib.Path = FIGURES) -> pathlib.Path:
 
 def command_quicklook(arguments) -> int:
     for name in arguments.names:
-        print(f"[micropolar_dipole_visible] {quicklook(name, arguments.directory)}")
+        upper_run = PAIRS[name] if arguments.pair else None
+        print(f"[micropolar_dipole_visible] {quicklook(name, arguments.directory, upper_run)}")
     return 0
 
 
@@ -729,6 +772,8 @@ def main() -> int:
     look = commands.add_parser("quicklook")
     look.add_argument("names", nargs="+")
     look.add_argument("--directory", type=pathlib.Path, default=FIGURES)
+    look.add_argument("--pair", action="store_true",
+                      help="upper halves: the micropolar run of PAIRS (-> quicklook_pair_<run>.png)")
     arguments = parser.parse_args()
     return {"table": command_table, "energy": command_energy, "energy-figure": command_energy_figure,
             "energy-maps": command_energy_maps,
