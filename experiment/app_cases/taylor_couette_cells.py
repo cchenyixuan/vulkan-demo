@@ -593,7 +593,7 @@ def command_table(arguments) -> int:
 
 # ------------------------------------------------------------------------------------------------ decay
 DECAY_TOOL = "taylor_couette_decay"
-DECAY_NAME_PATTERN = re.compile(r"(re\d+_n\d+(?:_m\d+)?)_(a|b1|b2)(?:_f(\d+))?(?:_j(\d+(?:p\d+)?))?$")
+DECAY_NAME_PATTERN = re.compile(r"(re\d+_n\d+(?:_m\d+)?)_(a|b1|b2)(?:_f(\d+))?(?:_j(\d+(?:p\d+)?))?(?:_dt(\d+))?$")
 DECAY_SAMPLE_TIME = 0.002                   # d^2 / nu: the defrag cadence and the sample interval of a decay run
 DECAY_FIELD_TIMES = (0.0, 0.01, 0.02, 0.05, 0.1, 0.2, 0.4, 0.6, 1.0)
 DECAY_LEVELS = {"one_over_e": math.exp(-1.0), "e_minus_three": math.exp(-3.0), "one_percent": 0.01}
@@ -607,17 +607,25 @@ DECAY_LINEAR_THEORY = {"newtonian": (0.0263, 0.0783, 0.120),
 
 
 def decay_parameters(label: str) -> dict:
-    """The parameters of a decay run <source>_<method>[_f<1000 f>][_j<j / l^2>], e.g. re075_n20_b2,
+    """The parameters of a decay run <source>_<method>[_f<1000 f>][_j<j / l^2>][_dt<1000 g>], e.g. re075_n20_b2,
     re075_n20_b2_f1116, re101_n20_m4_b2_j0p1, re112_n20_m2_a: the source run's parameters with every wall at rest,
     a sample (and a defrag) every DECAY_SAMPLE_TIME, the Newtonian viscosity x f (fluid and wall) or j = factor x l^2.
-    c0, dt, the volume constraint's relaxation time and the time unit d^2 / nu (nu of the source) are the source's."""
+    c0, dt, the volume constraint's relaxation time and the time unit d^2 / nu (nu of the source) are the source's;
+    _dt<1000 g> multiplies dt (and the cfl number) by g (2026-12-20: re101_n20_m4_b2_j0p1_dt950, whose near-wall
+    step number N_ang at the source's dt is above the loader's limit). source_timestep: the source's dt (the half kick
+    of decay_start)."""
     match = DECAY_NAME_PATTERN.match(label)
     if match is None:
-        raise ValueError(f"decay run {label!r}: <source>_<a|b1|b2>[_f<1000 f>][_j<j / l^2>]")
+        raise ValueError(f"decay run {label!r}: <source>_<a|b1|b2>[_f<1000 f>][_j<j / l^2>][_dt<1000 g>]")
     source, method = match.group(1), match.group(2)
     factor = None if match.group(3) is None else int(match.group(3)) / 1000.0
     inertia_factor = None if match.group(4) is None else float(match.group(4).replace("p", "."))
+    timestep_factor = 1.0 if match.group(5) is None else int(match.group(5)) / 1000.0
     p = dict(parameters(source))
+    p["source_timestep"] = p["timestep"]
+    if match.group(5) is not None:
+        p.update(timestep=p["timestep"] * timestep_factor, cfl=p["cfl"] * timestep_factor,
+                 timestep_factor=timestep_factor)
     if factor is not None and p["kind"] != "newtonian":
         raise ValueError(f"{label}: the viscosity factor is for a Newtonian source")
     if inertia_factor is not None and p["kind"] != "micropolar":
@@ -644,7 +652,7 @@ def write_decay_case(label: str) -> dict:
     write_case(p["source"], p=p, directory=decay_case_directory(label),
                note=f", decay run {label} (method {p['method']}, viscosity x {p['viscosity_factor']!r}"
                     + (f", j = {p['micro_inertia_factor']!r} l^2" if p["micro_inertia_factor"] is not None else "")
-                    + ")")
+                    + (f", dt x {p['timestep_factor']!r}" if "timestep_factor" in p else "") + ")")
     return p
 
 
@@ -657,7 +665,7 @@ def decay_start(p: dict) -> dict:
     saved = chapter.read_checkpoint(path)
     restart = saved["restart"]
     state = restart["state"]
-    half = 0.5 * p["timestep"]
+    half = 0.5 * p.get("source_timestep", p["timestep"])        # the checkpoint's leapfrog state is at the source's dt
     positions = state["position_voxel_id"][:, :3].astype(np.float64)
     velocities = state["velocity_mass"][:, :3].astype(np.float64) + half * state["acceleration"][:, :3].astype(np.float64)
     densities = state["density_pressure"][:, 0].astype(np.float64) + float(restart["stored_offset"])
@@ -1008,8 +1016,15 @@ def command_decay_table(arguments) -> int:
         for part in ("series", "fields"):
             source = common.LOGS / DECAY_TOOL / name / f"{part}.npz"
             if source.exists():
+                target = data / f"{name}_{part}.npz"
                 with np.load(source) as archive:
-                    np.savez_compressed(data / f"{name}_{part}.npz", **{key: archive[key] for key in archive.files})
+                    arrays = {key: archive[key] for key in archive.files}
+                if target.exists():          # a copy with the same arrays stays as it is (the zip holds a date)
+                    with np.load(target) as archive:
+                        if (set(archive.files) == set(arrays)
+                                and all(np.array_equal(archive[key], arrays[key]) for key in arrays)):
+                            continue
+                np.savez_compressed(target, **arrays)
     common.TABLES.mkdir(parents=True, exist_ok=True)
     path = common.TABLES / "taylor_decay.json"
     path.write_text(json.dumps({"levels": DECAY_LEVELS, "linear_theory_given": DECAY_LINEAR_THEORY,
@@ -1044,7 +1059,7 @@ def main() -> int:
     commands.add_parser("table")
     commands.add_parser("share-table")
     decay = commands.add_parser("decay")
-    decay.add_argument("--label", required=True, help="<source>_<a|b1|b2>[_f<1000 f>][_j<j / l^2>]")
+    decay.add_argument("--label", required=True, help="<source>_<a|b1|b2>[_f<1000 f>][_j<j / l^2>][_dt<1000 g>]")
     decay.add_argument("--time", type=float, required=True, help="the end (d^2 / nu of the source)")
     decay.add_argument("--device", default="1")
     decay.add_argument("--any-device", action="store_true")

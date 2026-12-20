@@ -1061,6 +1061,140 @@
    },
    "control": "re075_n20_b2"
   },
+  "re101_n20_m4_b2_j0p1_dt950": {
+   "name": "re101_n20_m4_b2_j0p1_dt950",
+   "source": "re101_n20_m4",
+   "method": "b2",
+   "kind": "micropolar",
+   "viscosity_factor": 1.0,
+   "micro_inertia_factor": 0.1,
+   "micro_inertia": 0.00625,
+   "length": 0.25,
+   "gap_over_length": 4,
+   "reynolds": 101,
+   "time_unit": 101.0,
+   "timestep": 0.00285,
+   "time_asked": 0.3,
+   "end_reason": "reached the given time",
+   "linear_theory_times": {
+    "one_over_e": 0.0191,
+    "e_minus_three": 0.0567,
+    "one_percent": 0.0869
+   },
+   "time": 0.30051980198019795,
+   "samples": 151,
+   "sample_time": 0.0020034653465346532,
+   "steps_per_second": 54.62412755713683,
+   "elapsed_seconds": 200.70814240025356,
+   "start": {
+    "source_checkpoint": "logs/app_cases/taylor_couette_cells/re101_n20_m4/checkpoint.npz",
+    "source_step": 403200,
+    "particles": 902400,
+    "source_density_mean": 1000.0002616151344,
+    "source_density_standard_deviation": 0.45420222365665547,
+    "source_energy_meridional": 0.12329215259583878,
+    "source_energy_azimuthal": 10.855021590252965,
+    "source_spin_energy": 0.17537743184192178
+   },
+   "wavenumber": 3.314545645365123,
+   "wavelength": 1.8956399999998927,
+   "amplitude_initial_table_definition": 0.0747047127794455,
+   "amplitude": {
+    "initial": 0.07057760752662774,
+    "times": {
+     "one_over_e": 0.01813951694991764,
+     "e_minus_three": 0.05526790278419444,
+     "one_percent": 0.08624968228479413
+    },
+    "half_time": 0.01261891332470949,
+    "window_early": {
+     "slope": -53.96375825696467,
+     "samples": 18,
+     "from": 0.01813951694991764,
+     "to": 0.05526790278419444,
+     "rms_residual": 0.007258024781036216,
+     "slope_over_control": 1.3890299198292455
+    },
+    "window_late": {
+     "slope": -51.841540473012536,
+     "samples": 16,
+     "from": 0.05526790278419444,
+     "to": 0.08624968228479413,
+     "rms_residual": 0.0008836037708505653,
+     "slope_over_control": 1.3955844441408138
+    },
+    "single_exponential_rms_residual": 0.016943382735871895,
+    "single_exponential_slope": -52.814061263981145,
+    "last_median": 2.7907297507763507e-08,
+    "smallest": 5.8793604554695564e-09,
+    "smallest_at": 0.30051980198019795
+   },
+   "amplitude_fit": {
+    "initial": 0.06330845625939177,
+    "times": {
+     "one_over_e": 0.019014025694081442,
+     "e_minus_three": 0.05693641253081599,
+     "one_percent": 0.0874311534739828
+    },
+    "half_time": 0.013198676207246785,
+    "window_early": {
+     "slope": -52.739430017990735,
+     "samples": 19,
+     "from": 0.019014025694081442,
+     "to": 0.05693641253081599,
+     "rms_residual": 0.00020539084879189878,
+     "slope_over_control": 1.3914579041571173
+    },
+    "window_late": {
+     "slope": -52.63853506204908,
+     "samples": 15,
+     "from": 0.05693641253081599,
+     "to": 0.0874311534739828,
+     "rms_residual": 5.0414961170991304e-05,
+     "slope_over_control": 1.3918503595150584
+    },
+    "single_exponential_rms_residual": 0.0006346351582647951,
+    "single_exponential_slope": -52.69905143850177,
+    "last_median": 2.5273775831186555e-08,
+    "smallest": 4.647517261558992e-09,
+    "smallest_at": 0.30051980198019795
+   },
+   "mid_gap_mean_middle": {
+    "initial": 0.0034294257487524583,
+    "standard_deviation": 0.0006252941279998469,
+    "largest_departure": 0.003429425469684241,
+    "standard_deviation_first_0p05": 0.0009127990684249719
+   },
+   "mid_gap_mean": {
+    "initial": -0.0006976783785420576,
+    "standard_deviation": 9.709539550982916e-05,
+    "largest_departure": 0.0007030679015349535,
+    "standard_deviation_first_0p05": 0.00021047874561775937
+   },
+   "energy": {
+    "meridional_initial": 0.05317853230321363,
+    "azimuthal_initial": 5.730344136892795e-10,
+    "azimuthal_over_meridional_largest": 0.661373217079675,
+    "azimuthal_largest": 4.2430388784875245e-07,
+    "azimuthal_largest_at": 0.0020034653465346532,
+    "spin_initial": 0.0006329205775443338,
+    "spin_over_meridional": {
+     "0": 0.011901806050899336,
+     "0.01": 0.009684535145390286,
+     "0.02": 0.00967797817598635,
+     "0.05": 0.009715377319199721,
+     "0.1": 0.009724891314778201,
+     "0.2": 0.006546616779325646
+    }
+   },
+   "torque_initial": {
+    "torque_inner": 7.835859940763513e-06,
+    "torque_outer": -7.331238348430339e-06,
+    "torque_plates": -3.5407053443737793e-07
+   },
+   "density_error_maximum_largest": 0.00015890146791930349,
+   "control": "re075_n20_b2"
+  },
   "re101_n20_m4_b2_j1": {
    "name": "re101_n20_m4_b2_j1",
    "source": "re101_n20_m4",
