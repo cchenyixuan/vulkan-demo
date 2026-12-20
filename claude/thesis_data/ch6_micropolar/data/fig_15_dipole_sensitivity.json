@@ -109,6 +109,19 @@
  ],
  "ratio": [
   {
+   "run": "mp_l50_k10_n500",
+   "micro_inertia_over_critical": 0.5499999999999999,
+   "coupling_ratio": 10.0,
+   "length": 0.02,
+   "initial_micro_rotation": "half_vorticity",
+   "first_maximum_change": -0.19901084902287858,
+   "first_maximum_time": 0.3737422450191054,
+   "wall_vorticity_change": -0.31679492235753937,
+   "exchange_interior": -0.021273616943678332,
+   "exchange_wall": -0.036111450419741675,
+   "initial_spin_over_kinetic": 0.03999999997122193
+  },
+  {
    "run": "mp_l50_k1_n500",
    "micro_inertia_over_critical": 0.9999999999999999,
    "coupling_ratio": 1.0,

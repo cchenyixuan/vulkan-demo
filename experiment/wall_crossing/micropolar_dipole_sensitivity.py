@@ -4,6 +4,8 @@ the dipole runs of micropolar_dipole.py:
 
     sensitivity   part A: the collision against the micro-inertia Theta / Theta*, the initial micro-rotation, kappa / mu
                   and l (W / dx = 500, Re = 625)            -> claude/micropolar_crossing/dipole_sensitivity.json
+    sensitivity-add <label> ...: add rows to that table (the same measures), the rows already there unchanged
+                  (2026-12-20: mp_l50_k10_n500)
     role2         part B: coefficients outside the admissible range (c > 2 nu), the "vorticity store" of Bender et al.
                   (IEEE TVCG 25 (2019) 2284), at W / dx = 250 against the Newtonian run at W / dx = 1000 and
                   the benchmark of Clercx & Bruneau         -> claude/micropolar_crossing/dipole_role2.json;
@@ -476,37 +478,74 @@ def finished(label: str) -> bool:
 
 
 # ------------------------------------------------------------------------------------------------ part A
+def sensitivity_row(label: str) -> dict:
+    """One row of dipole_sensitivity.json without the changes against the control."""
+    row = describe(label)
+    samples = dipole.load_run(label)["samples"]
+    row["spin_end"] = float(samples["spin_energy"][-1])
+    # the stream function: the recirculation cells (extrema of psi) and the primary vortex's psi at the end
+    stream = stream_series(label)
+    later = [index for index, moment in enumerate(stream["time"]) if moment >= 0.2 - 1e-9]
+    row["stream"] = {"cells_largest": [int(max(column)) for column in zip(*[stream["count"][index]
+                                                                          for index in later])],
+                     "cells_end": stream["count"][-1], "largest_end": stream["largest"][-1],
+                     "energy_check": float(np.max(np.abs(np.asarray(stream["energy"])
+                                                         / np.asarray(stream["kinetic_energy"]) - 1.0)))}
+    p = row["parameters"]
+    if row["kind"] == "micropolar":
+        critical = p["viscosity_rotation"] / p["far_viscosity"]             # Theta* = xi / nu_eff
+        row["critical_micro_inertia"] = critical
+        row["micro_inertia_over_critical"] = p["micro_inertia"] / critical
+        row["relaxation_time"] = p["micro_inertia"] / (2.0 * p["coupling"])
+        row["initial_spin_over_kinetic"] = row["initial"]["spin_energy"] / row["initial"]["kinetic_energy"]
+    return row
+
+
+def sensitivity_against(row: dict, control: dict) -> dict:
+    entry = against(row, control)
+    entry["stream_largest_end_change"] = row["stream"]["largest_end"] / control["stream"]["largest_end"] - 1.0
+    return entry
+
+
+def command_sensitivity_add(arguments) -> int:
+    """Add rows to dipole_sensitivity.json, the rows already there left as they are (their control: the table's
+    control_n500 row)."""
+    path = TABLES / "dipole_sensitivity.json"
+    table = json.loads(path.read_text(encoding="utf-8"))
+    control = table["runs"][table["control"]]
+    for label in arguments.labels:
+        if label in table["runs"]:
+            raise SystemExit(f"{label} is in {path.name} already: rows there are not changed")
+        if not finished(label):
+            raise SystemExit(f"{label}: not finished")
+        row = sensitivity_row(label)
+        # the parameter keys of the rows already there (describe has gained keys of other rounds since, all None here)
+        row["parameters"] = {key: row["parameters"].get(key) for key in control["parameters"]}
+        if row["kind"] == "micropolar":
+            row["against_control"] = sensitivity_against(row, control)
+        table["runs"][label] = row
+        entry = row.get("against_control", {})
+        account = row.get("account", {}).get("to_first_peak")
+        print(f"{label}: j / j* {row.get('micro_inertia_over_critical', float('nan')):.3g}, first peak "
+              f"{row['enstrophy_peaks'][0]}, change {100 * entry['enstrophy_peak_1']['value_change']:+.1f} %, wall "
+              f"{100 * entry['wall_vorticity_change']:+.1f} %, int X to t1 interior {account['exchange_interior']:+.4f} "
+              f"wall {account['exchange_wall']:+.4f}")
+    path.write_text(json.dumps(table, indent=1), encoding="utf-8", newline="\n")
+    print(f"[micropolar_dipole_sensitivity] {path.relative_to(REPOSITORY_ROOT)}")
+    return 0
+
+
 def command_sensitivity(arguments) -> int:
     rows = {}
     for label in SENSITIVITY_LABELS:
         if not finished(label):
             print(f"[micropolar_dipole_sensitivity] {label}: not finished, left out")
             continue
-        row = describe(label)
-        samples = dipole.load_run(label)["samples"]
-        row["spin_end"] = float(samples["spin_energy"][-1])
-        # the stream function: the recirculation cells (extrema of psi) and the primary vortex's psi at the end
-        stream = stream_series(label)
-        later = [index for index, moment in enumerate(stream["time"]) if moment >= 0.2 - 1e-9]
-        row["stream"] = {"cells_largest": [int(max(column)) for column in zip(*[stream["count"][index]
-                                                                              for index in later])],
-                         "cells_end": stream["count"][-1], "largest_end": stream["largest"][-1],
-                         "energy_check": float(np.max(np.abs(np.asarray(stream["energy"])
-                                                             / np.asarray(stream["kinetic_energy"]) - 1.0)))}
-        p = row["parameters"]
-        if row["kind"] == "micropolar":
-            critical = p["viscosity_rotation"] / p["far_viscosity"]             # Theta* = xi / nu_eff
-            row["critical_micro_inertia"] = critical
-            row["micro_inertia_over_critical"] = p["micro_inertia"] / critical
-            row["relaxation_time"] = p["micro_inertia"] / (2.0 * p["coupling"])
-            row["initial_spin_over_kinetic"] = row["initial"]["spin_energy"] / row["initial"]["kinetic_energy"]
-        rows[label] = row
+        rows[label] = sensitivity_row(label)
     control = rows["control_n500"]
     for label, row in rows.items():
         if row["kind"] == "micropolar":
-            row["against_control"] = against(row, control)
-            row["against_control"]["stream_largest_end_change"] = (row["stream"]["largest_end"]
-                                                                   / control["stream"]["largest_end"] - 1.0)
+            row["against_control"] = sensitivity_against(row, control)
     TABLES.mkdir(parents=True, exist_ok=True)
     path = TABLES / "dipole_sensitivity.json"
     path.write_text(json.dumps({"control": "control_n500", "vortex_thresholds": list(VORTEX_THRESHOLDS),
@@ -944,6 +983,8 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("sensitivity")
+    add = commands.add_parser("sensitivity-add", help="add rows to dipole_sensitivity.json, the others unchanged")
+    add.add_argument("labels", nargs="+")
     role_two = commands.add_parser("role2")
     role_two.add_argument("--wall", choices=("body", "free"), default="body",
                           help="body: the runs of 2026-12-12 (w_b = 0 in c curl w) -> dipole_role2.json; free: their "
@@ -954,7 +995,8 @@ def main() -> int:
     counts.add_argument("--refresh", action="store_true")
     commands.add_parser("linear-check")
     arguments = parser.parse_args()
-    return {"sensitivity": command_sensitivity, "role2": command_role2, "share": command_share,
+    return {"sensitivity": command_sensitivity, "sensitivity-add": command_sensitivity_add,
+            "role2": command_role2, "share": command_share,
             "counts": command_counts, "linear-check": command_linear_check}[arguments.command](arguments)
 
 

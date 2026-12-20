@@ -3051,6 +3051,261 @@
     "kinetic_end_change": -0.0487942704248463,
     "stream_largest_end_change": -0.033361915994065905
    }
+  },
+  "mp_l50_k10_n500": {
+   "name": "mp_l50_k10_n500",
+   "kind": "micropolar",
+   "resolution": 500,
+   "length": 0.02,
+   "particles": 1000000,
+   "steps_per_second": 367.33640357490947,
+   "devices": [
+    1
+   ],
+   "initial": {
+    "energy": 2.080000001350703,
+    "kinetic_energy": 2.0000000013540955,
+    "spin_energy": 0.07999999999660769,
+    "enstrophy": 799.1550303856225,
+    "palinstrophy": 440938.28722952097,
+    "largest_speed": 11.016829711027665
+   },
+   "enstrophy_peaks": [
+    [
+     0.3737422450191054,
+     731.9629406417747
+    ],
+    null
+   ],
+   "global": {
+    "0.25": {
+     "energy": 1.5268913197122653,
+     "enstrophy": 459.29060334748175,
+     "palinstrophy": 372811.62274094555
+    },
+    "0.5": {
+     "energy": 0.9912571998071636,
+     "enstrophy": 341.67346213914647,
+     "palinstrophy": 413265.3634151849
+    },
+    "0.75": {
+     "energy": 0.7449049599342821,
+     "enstrophy": 202.24408296547358,
+     "palinstrophy": 159746.35940293118
+    },
+    "1.0": {
+     "energy": 0.6001476884345966,
+     "enstrophy": 140.3086227275372,
+     "palinstrophy": 85683.96026569723
+    }
+   },
+   "primary": {
+    "0.6": {
+     "vorticity": 157.5628599404607,
+     "x": 0.8236690041870055,
+     "y": 0.17910306313703062
+    },
+    "0.625": {
+     "vorticity": 151.66698690010008,
+     "x": 0.8377739960896897,
+     "y": 0.17354061817909983
+    },
+    "1.0": {
+     "vorticity": 98.46578505894448,
+     "x": 0.8065516606109252,
+     "y": 0.2511274214714034
+    }
+   },
+   "wall_vorticity_largest": 937.420166015625,
+   "wall_vorticity_largest_time": 0.36750000000000005,
+   "energy_end": 0.6001476884345966,
+   "end_time": 1.0,
+   "micro_inertia_over_length_square": 1.0,
+   "energy_terms": {
+    "first_valid_time": 0.01,
+    "kinetic_initial": 2.0000000013540955,
+    "spin_initial": 0.07999999999660769,
+    "kinetic_end": 0.588512152311537,
+    "spin_end": 0.011635536123059722,
+    "spin_largest": 0.07999999999660769,
+    "closure": {
+     "residual_rms_over_dissipation_rms": 0.01339492084056291,
+     "residual_mean_over_dissipation_mean": -0.011604158791424835,
+     "residual_largest_over_dissipation_largest": 0.01603700544135916,
+     "energy_drop": 1.4516503771975509,
+     "dissipation_integral": 1.4354960152331222,
+     "energy_drop_over_dissipation_integral": 1.0112535052643843
+    },
+    "first_peak_time": 0.3737422450191054,
+    "to_end": {
+     "exchange": -0.14891538394382436,
+     "exchange_interior": -0.04554051564511536,
+     "exchange_wall": -0.10337486829870901,
+     "dissipation_newtonian": 1.2207458064954888,
+     "dissipation_rotation": 0.09561376727933169,
+     "dissipation_rotation_interior": 0.006470897130804869,
+     "dissipation_rotation_wall": 0.08914287014852681,
+     "dissipation_gradient": 0.11913644145830163,
+     "dissipation_gradient_interior": 0.10662041613118986,
+     "dissipation_gradient_wall": 0.012516025327111779,
+     "spin_change": -0.06584065720921913,
+     "kinetic_change": -1.3858097199883317
+    },
+    "to_first_peak": {
+     "exchange": -0.0573329480226543,
+     "exchange_interior": -0.021221797144979515,
+     "exchange_wall": -0.03611115087767478,
+     "dissipation_newtonian": 0.6702478618174394,
+     "dissipation_rotation": 0.034030696100684106,
+     "dissipation_rotation_interior": 0.0013492349097635344,
+     "dissipation_rotation_wall": 0.03268146119092057,
+     "dissipation_gradient": 0.06700999911021081,
+     "dissipation_gradient_interior": 0.06455646536848117,
+     "dissipation_gradient_wall": 0.002453533741729641,
+     "spin_change": -0.043709398631156124,
+     "kinetic_change": -0.7380011188454041
+    },
+    "exchange_interior_largest": -0.1090946535277683,
+    "exchange_interior_largest_time": 0.42250000000000004,
+    "exchange_interior_positive_time_fraction": 0.0,
+    "exchange_wall_largest": -0.8638223870215197,
+    "exchange_wall_largest_time": 0.37250000000000005,
+    "exchange_wall_positive_time_fraction": 0.0
+   },
+   "parameters": {
+    "viscosity": 0.002933333333333334,
+    "coupling": 0.002666666666666667,
+    "viscosity_rotation": 1.163636363636364e-06,
+    "micro_inertia": 0.0004,
+    "length": 0.02,
+    "initial_micro_rotation": "half_vorticity",
+    "coupling_ratio": 10.0,
+    "far_viscosity": 0.0016,
+    "relaxation_time": null,
+    "group": "sensitivity"
+   },
+   "diverged": null,
+   "largest_speed_seen": 12.163548248812608,
+   "all_enstrophy_peaks": [
+    [
+     0.3737422450191054,
+     731.9629406417747
+    ]
+   ],
+   "enstrophy_largest": [
+    0.0,
+    799.1550303856225
+   ],
+   "palinstrophy_over_enstrophy_largest": [
+    0.36250000000000004,
+    6853.480523795329
+   ],
+   "palinstrophy_over_enstrophy_initial": 551.7556299642531,
+   "palinstrophy_largest": 4976238.011456459,
+   "wall_vorticity_largest_whole": 937.420166015625,
+   "vortex_count_largest_own": [
+    524,
+    336
+   ],
+   "vortex_count_mean_own": [
+    409.1515151515151,
+    217.75757575757575
+   ],
+   "vortex_count_end_own": [
+    443,
+    46
+   ],
+   "vortex_count_largest_smooth": [
+    16,
+    14
+   ],
+   "vortex_count_mean_smooth": [
+    10.606060606060606,
+    7.545454545454546
+   ],
+   "vortex_count_end_smooth": [
+    13,
+    6
+   ],
+   "primary_tracked": {
+    "0.6": {
+     "x": 0.8236690041870055,
+     "y": 0.17910306313703062,
+     "vorticity": 157.5628599404607
+    },
+    "1.0": {
+     "x": 0.8065516606109252,
+     "y": 0.2511274214714034,
+     "vorticity": 98.46578505894448
+    }
+   },
+   "account": {
+    "to_end": {
+     "until": 1.0,
+     "energy_initial": 2.080000001350703,
+     "energy_drop": 1.4798523129161065,
+     "kinetic_drop": 1.4114878490425586,
+     "spin_change": -0.06836446387354797,
+     "dissipation_newtonian": 1.2460485998887012,
+     "dissipation_rotation": 0.095617904315965,
+     "dissipation_gradient": 0.12169514805027597,
+     "exchange": -0.14896750328459007,
+     "exchange_wall": -0.10337516784077591,
+     "exchange_interior": -0.04559233544381418,
+     "viscous_loss": 2.284422433129285,
+     "micropolar_input": 0.8210607808743429,
+     "numerical_dissipation": 0.016490660661164336,
+     "kinetic_residual": 0.016471745869267362,
+     "spin_residual": -1.891479189708445e-05
+    },
+    "to_first_peak": {
+     "until": 0.37250000000000005,
+     "energy_initial": 2.080000001350703,
+     "energy_drop": 0.8099124531951161,
+     "kinetic_drop": 0.763679247899631,
+     "spin_change": -0.04623320529548497,
+     "dissipation_newtonian": 0.6955506552106518,
+     "dissipation_rotation": 0.03403483313731742,
+     "dissipation_gradient": 0.06956870570218514,
+     "exchange": -0.05738506736342001,
+     "exchange_wall": -0.036111450419741675,
+     "exchange_interior": -0.021273616943678332,
+     "viscous_loss": 1.2751762012195282,
+     "micropolar_input": 0.4760220071693738,
+     "numerical_dissipation": 0.010758259144961646,
+     "kinetic_residual": 0.010743525325559188,
+     "spin_residual": -1.473381940240992e-05
+    }
+   },
+   "spin_end": 0.011635536123059722,
+   "stream": {
+    "cells_largest": [
+     8,
+     8
+    ],
+    "cells_end": [
+     6,
+     6
+    ],
+    "largest_end": 0.3311369517051749,
+    "energy_check": 0.0011214639423762218
+   },
+   "critical_micro_inertia": 0.0007272727272727274,
+   "micro_inertia_over_critical": 0.5499999999999999,
+   "relaxation_time": 0.075,
+   "initial_spin_over_kinetic": 0.03999999997122193,
+   "against_control": {
+    "control": "control_n500",
+    "enstrophy_peak_1": {
+     "time_difference": -0.0005145806420258081,
+     "value_change": -0.19901084902287858
+    },
+    "enstrophy_peak_2": null,
+    "wall_vorticity_change": -0.31679492235753937,
+    "energy_end_change": -0.022021127401111618,
+    "kinetic_end_change": -0.040981974404279975,
+    "stream_largest_end_change": -0.042556344483546726
+   }
   }
  }
 }

@@ -8,7 +8,8 @@ micro-rotation (the sensitivity round, part A): W / dx = 500, Re = 625, changes 
 
 Abscissa: j / j*, j* = gamma / (mu + kappa / 2) the micro-inertia at which w = omega / 2 solves the equations
 (j* = 1.5 l^2 at kappa / mu = 3). Filled circles joined by a line: l = W / 50, kappa / mu = 3, w(0) = omega / 2;
-open circles: the same with w(0) = 0; squares: kappa / mu = 1 and 0.5 (j = l^2); triangle: l = W / 25 (j = l^2).
+open circles: the same with w(0) = 0; squares: kappa / mu = 10, 1 and 0.5 (j = l^2; kappa / mu = 10, mp_l50_k10_n500,
+added 2026-12-20); triangle: l = W / 25 (j = l^2).
 Every point is a run; there is no reference for this case.
 
 Table: claude/micropolar_crossing/dipole_sensitivity.json (experiment/wall_crossing/micropolar_dipole_sensitivity.py
@@ -29,7 +30,7 @@ TABLE = "claude/micropolar_crossing/dipole_sensitivity.json"
 GROUPS = {
     "half": ["mp_l50_j01_n500", "mp_l50_n500", "mp_l50_j10_n500", "mp_l50_j100_n500", "mp_l50_j1000_n500"],
     "zero": ["mp_l50_zero_n500", "mp_l50_j100_zero_n500", "mp_l50_j1000_zero_n500"],
-    "ratio": ["mp_l50_k1_n500", "mp_l50_k05_n500"],
+    "ratio": ["mp_l50_k10_n500", "mp_l50_k1_n500", "mp_l50_k05_n500"],
     "length": ["mp_l25_n500"],
 }
 COLOUR = {"half": style.SERIES[0][0], "zero": style.SERIES[1][0], "ratio": style.SERIES[2][0],
@@ -45,7 +46,7 @@ LOOKS = {
     "length": {"marker": "^", "linestyle": "none", "markersize": style.MARKER_SIZE + 1.0, "color": COLOUR["length"],
                "markerfacecolor": COLOUR["length"], "markeredgecolor": COLOUR["length"]},
 }
-LABELS = {"half": r"$w(0) = \omega/2$", "zero": r"$w(0) = 0$", "ratio": r"$\kappa/\mu = 1,\ 0.5$",
+LABELS = {"half": r"$w(0) = \omega/2$", "zero": r"$w(0) = 0$", "ratio": r"$\kappa/\mu = 10,\ 1,\ 0.5$",
           "length": r"$\ell = W/25$"}
 
 
