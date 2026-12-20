@@ -32,6 +32,15 @@ whose output goes to logs/micropolar_sensitivity/dipole/<label>/:
             ROLE_TWO_FREE_RUNS (2026-12-17) repeats them on the free wall of the micro-rotation
             (physics.micropolar.wall_micro_rotation: free; nothing else differs): <run>_free_n<N>.
 
+The round of visible differences (2026-12-20 evening, claude/micropolar_mechanism_report.md section 15; tables and
+quick-look figures by micropolar_dipole_visible.py) takes l towards the primary vortex's radius r0 = W / 10 with
+Theta growing as l^2. VISIBLE_RUNS, output in logs/micropolar_visible/dipole/<label>/: micropolar runs as mp_l50
+(w(0) = omega / 2, walls without spin, Re = 625 on mu + kappa / 2) with l = W / 20, W / 10, W / 5, Theta = 0.1, 1,
+10 l^2 and kappa / mu = 3 or 10, and newt_mk_n<N>: the control's build with the viscosity mu + kappa of the
+micropolar fluid (Re = 390.625 at kappa / mu = 3). Their energy terms are kept for the wall layer of 3 l as before
+and also for the fixed layer of VISIBLE_FIXED_LAYER (that of the runs with l = W / 50): <term>_wall_fixed,
+<term>_interior_fixed.
+
 The coupling-share round (claude/micropolar_mechanism_report.md, the section on the scan of kappa; table by
 micropolar_dipole_sensitivity.py share) keeps nu = (mu + kappa) / rho = U W / 625, the coefficient in front of lap v,
 and raises the share s = c / nu = kappa / (mu + kappa) inside the admissible range (c <= nu, mu >= 0). SHARE_RUNS,
@@ -137,6 +146,24 @@ SENSITIVITY_RUNS = {
     "mp_l50_k10_n1000": (1000, 1.0 / 50.0, 1.0, 10.0, "half_vorticity"),
 }
 
+# ---- visible differences (2026-12-20 evening): run -> (N, l / W or None, Theta / l^2, kappa / mu); None: the
+# Newtonian fluid of viscosity mu + kappa of the micropolar fluid with that kappa / mu (newt_mk)
+VISIBLE_ROOT = REPOSITORY_ROOT / "logs" / "micropolar_visible" / "dipole"
+VISIBLE_FIXED_LAYER = 3.0 * CONTROL_LENGTH * HALF_WIDTH     # 0.06 W: the wall layer of the runs with l = W / 50
+VISIBLE_RUNS = {
+    "mp_l20_n500": (500, 1.0 / 20.0, 1.0, COUPLING_RATIO),
+    "mp_l10_n500": (500, 1.0 / 10.0, 1.0, COUPLING_RATIO),
+    "mp_l5_n500": (500, 1.0 / 5.0, 1.0, COUPLING_RATIO),
+    "mp_l10_j01_n500": (500, 1.0 / 10.0, 0.1, COUPLING_RATIO),
+    "mp_l5_j01_n500": (500, 1.0 / 5.0, 0.1, COUPLING_RATIO),
+    "mp_l10_j10_n500": (500, 1.0 / 10.0, 10.0, COUPLING_RATIO),
+    "mp_l10_k10_n500": (500, 1.0 / 10.0, 1.0, 10.0),
+    "newt_mk_n500": (500, None, None, COUPLING_RATIO),
+    # part 2: the run chosen from the quick looks of part 1 at W / dx = 1000, and its Newtonian fluid mu + kappa
+    "mp_l10_j01_n1000": (1000, 1.0 / 10.0, 0.1, COUPLING_RATIO),
+    "newt_mk_n1000": (1000, None, None, COUPLING_RATIO),
+}
+
 
 def _role_two_runs() -> dict:
     """Part B: run -> (N, nu, c, Theta); xi = 0 and w(0) = 0 in every one. B1 keeps the control's viscosity
@@ -189,7 +216,7 @@ def _share_runs() -> dict:
 
 SHARE_RUNS = _share_runs()
 ALL_RUNS = (tuple(RUNS) + tuple(SENSITIVITY_RUNS) + tuple(ROLE_TWO_RUNS) + tuple(SHARE_RUNS)
-            + tuple(ROLE_TWO_FREE_RUNS))
+            + tuple(ROLE_TWO_FREE_RUNS) + tuple(VISIBLE_RUNS))
 DIVERGENCE_SPEED = 20.0 * RMS_VELOCITY      # the largest initial speed is 11 U
 DIVERGENCE_CHECK_INTERVAL = 0.001           # W / U between two checks of a run of ROLE_TWO_RUNS
 
@@ -302,6 +329,8 @@ def parameters(name: str) -> dict:
         return role_two_parameters(name)
     if name in SHARE_RUNS:
         return share_parameters(name)
+    if name in VISIBLE_RUNS:
+        return visible_parameters(name)
     if name in SENSITIVITY_RUNS:
         resolution, length, inertia_factor, coupling_ratio, initial_micro_rotation = SENSITIVITY_RUNS[name]
     else:
@@ -327,6 +356,36 @@ def parameters(name: str) -> dict:
     else:
         p.update(viscosity=solver.viscosity, viscosity_transfer=solver.viscosity_transfer,
                  coupling=solver.coupling_coefficient)
+    return p
+
+
+def visible_parameters(name: str) -> dict:
+    """A run of VISIBLE_RUNS. Micropolar: as mp_l50 (Re = 625 on nu_inf = (mu + kappa / 2) / rho, gamma from l,
+    w(0) = omega / 2) with its own l, Theta / l^2 and kappa / mu. newt_mk: the control's build (c = 0, the passive w
+    of the run with l = W / 50) with nu = (mu + kappa) / rho of the micropolar fluid of that kappa / mu."""
+    resolution, length, inertia_factor, coupling_ratio = VISIBLE_RUNS[name]
+    spacing = HALF_WIDTH / resolution
+    support = SUPPORT_SPACINGS * spacing
+    solver = reference.solver_parameters_from_design(FAR_VISCOSITY, coupling_ratio,
+                                                     (length or CONTROL_LENGTH) * HALF_WIDTH)
+    p = {"name": name, "resolution": resolution, "spacing": spacing, "support": support,
+         "kind": "newtonian" if length is None else "micropolar",
+         "length": None if length is None else length * HALF_WIDTH,
+         "timestep": CFL * support / SOUND_SPEED, "cfl": CFL, "sound": SOUND_SPEED,
+         "epsilon_squared_factor": chapter.EPSILON_SQUARED_FACTOR, "coupling_ratio": coupling_ratio,
+         "group": "visible", "fixed_wall_layer": VISIBLE_FIXED_LAYER}
+    if length is None:
+        passive = reference.solver_parameters_from_design(FAR_VISCOSITY, COUPLING_RATIO, CONTROL_LENGTH * HALF_WIDTH)
+        p.update(far_viscosity=solver.viscosity, viscosity=solver.viscosity, viscosity_transfer=-solver.viscosity,
+                 coupling=0.0, micro_inertia=passive.micro_inertia, viscosity_rotation=passive.viscosity_rotation,
+                 initial_micro_rotation="zero",
+                 viscosity_note=(f"the Newtonian fluid of viscosity mu + kappa of the micropolar fluid with kappa / mu "
+                                 f"= {coupling_ratio:g}: Re = U W / nu = {1.0 / solver.viscosity:.6g}"))
+    else:
+        p.update(far_viscosity=FAR_VISCOSITY, viscosity=solver.viscosity, viscosity_transfer=solver.viscosity_transfer,
+                 coupling=solver.coupling_coefficient, micro_inertia=solver.micro_inertia * inertia_factor,
+                 viscosity_rotation=solver.viscosity_rotation, initial_micro_rotation="half_vorticity",
+                 viscosity_note=f"Re = U W / nu_inf = 625 (nu_inf = {FAR_VISCOSITY!r})")
     return p
 
 
@@ -401,12 +460,14 @@ def output_root(name: str) -> pathlib.Path:
     logs/micropolar_sensitivity."""
     if name in SHARE_RUNS:
         return SHARE_ROOT
+    if name in VISIBLE_RUNS:
+        return VISIBLE_ROOT
     return OUT_ROOT if name in RUNS else SENSITIVITY_ROOT
 
 
 def run_directory(label: str) -> pathlib.Path:
     """The directory of a finished or running label, in any root."""
-    for root in (SHARE_ROOT, SENSITIVITY_ROOT, OUT_ROOT):
+    for root in (SHARE_ROOT, SENSITIVITY_ROOT, OUT_ROOT, VISIBLE_ROOT):
         if (root / label).exists():
             return root / label
     return (SHARE_ROOT if label.startswith("share_") else SENSITIVITY_ROOT) / label
@@ -420,6 +481,12 @@ def command_cases(arguments) -> int:
         reach = HALF_WIDTH + 7.0 * p["spacing"]
         if p["group"] == "share":
             title = f"dipole-wall collision, run {name} of the coupling-share round"
+        elif p["group"] == "visible":
+            title = (f"dipole-wall collision, run {name} of the round of visible differences: "
+                     + (f"the Newtonian fluid of viscosity mu + kappa (kappa / mu = {p['coupling_ratio']:g})"
+                        if p["kind"] == "newtonian" else
+                        f"micropolar, l = {p['length']:g}, Theta = {p['micro_inertia'] / p['length'] ** 2:g} l^2, "
+                        f"kappa / mu = {p['coupling_ratio']:g}, w(0) = omega / 2"))
         elif p["kind"] == "newtonian":
             title = f"dipole-wall collision, the Newtonian control {name}"
         elif p["group"] == "role_two":
@@ -601,22 +668,38 @@ WALL_LAYER_LENGTHS = 3.0                 # the wall layer of the energy terms: w
 # vorticity_square = sum V |omega|^2 of the solver's curl: Phi_N = (nu - c / 2) x it, which is 0 when c = 2 nu
 ENERGY_NAMES = tuple(f"{key}{region}" for key in chapter.ENERGY_KEYS + ("vorticity_square",)
                      for region in ("", "_wall", "_interior"))
+# the runs with p["fixed_wall_layer"] (VISIBLE_RUNS): the same terms for a wall layer of that fixed width
+FIXED_LAYER_NAMES = tuple(f"{key}{region}" for key in chapter.ENERGY_KEYS + ("vorticity_square",)
+                          for region in ("_wall_fixed", "_interior_fixed"))
+
+
+def energy_names_of(p: dict) -> tuple:
+    return ENERGY_NAMES + (FIXED_LAYER_NAMES if p.get("fixed_wall_layer") else ())
 
 
 def energy_record(state: dict, p: dict) -> dict:
     """The energy terms of a state of micropolar_chapter.read_diagnostics (per unit density and depth), of the whole
     box, of the wall layer (within WALL_LAYER_LENGTHS l of any wall; the control: l of the run with l = W / 50) and
-    of the interior. energy = K + S."""
+    of the interior; with p["fixed_wall_layer"] also of the layer of that width and its interior (_wall_fixed,
+    _interior_fixed). energy = K + S."""
     position = state["positions"]
     reach = p.get("wall_layer") or WALL_LAYER_LENGTHS * (p["length"] or CONTROL_LENGTH * HALF_WIDTH)
     layer = (np.abs(position[:, 0]) > HALF_WIDTH - reach) | (np.abs(position[:, 1]) > HALF_WIDTH - reach)
+    regions = {"wall": layer, "interior": ~layer}
+    fixed = p.get("fixed_wall_layer")
+    if fixed:
+        fixed_layer = (np.abs(position[:, 0]) > HALF_WIDTH - fixed) | (np.abs(position[:, 1]) > HALF_WIDTH - fixed)
+        regions.update(wall_fixed=fixed_layer, interior_fixed=~fixed_layer)
     volume = (2.0 * HALF_WIDTH) ** 2 / position.shape[0]
     terms = chapter.energy_terms(state, volume, p["micro_inertia"], p["viscosity"], p["coupling"],
-                                 p["viscosity_rotation"], {"wall": layer, "interior": ~layer})
+                                 p["viscosity_rotation"], regions)
     terms["energy"] = terms["kinetic"] + terms["spin"]
     square = (state["curl_velocity"] ** 2).sum(axis=1)
     terms.update(vorticity_square=float(volume * square.sum()), vorticity_square_wall=float(volume * square[layer].sum()),
                  vorticity_square_interior=float(volume * square[~layer].sum()))
+    if fixed:
+        terms.update(vorticity_square_wall_fixed=float(volume * square[fixed_layer].sum()),
+                     vorticity_square_interior_fixed=float(volume * square[~fixed_layer].sum()))
     return terms
 
 
@@ -762,7 +845,8 @@ def command_run(arguments) -> int:
         if key in initial:
             series[key] = [initial[key]]
     # the energy terms from the solver's own curl v and lap w: not known before the first force pass
-    for name in ENERGY_NAMES:
+    energy_names = energy_names_of(p)
+    for name in energy_names:
         series[name] = [float("nan")]
     began = time.perf_counter()
     host_seconds = [0.0]
@@ -793,7 +877,7 @@ def command_run(arguments) -> int:
                              state["spin"][:, 2] if p["kind"] == "micropolar" else None,
                              (2.0 * HALF_WIDTH) ** 2 / state["positions"].shape[0], keep)
         result.update(energy=terms["energy"], spin_energy=terms["spin"],
-                      **{name: terms[name] for name in ENERGY_NAMES})
+                      **{name: terms[name] for name in energy_names})
         series["step"].append(step)
         series["time"].append(step * timestep)
         for key in series:
@@ -820,7 +904,7 @@ def command_run(arguments) -> int:
     # the divergence check (this round's runs; --divergence-check-steps): the last record is kept in watch.json
     check_steps = arguments.divergence_check_steps
     if check_steps is None:
-        check_steps = {"chapter": 0, "sensitivity": cadence, "share": cadence,
+        check_steps = {"chapter": 0, "sensitivity": cadence, "share": cadence, "visible": cadence,
                        "role_two": max(1, int(round(DIVERGENCE_CHECK_INTERVAL / timestep)))}[p["group"]]
     watch = {"largest_speed_seen": float(initial["largest_speed"]), "last": None}
 
