@@ -71,6 +71,8 @@ Clercx & Bruneau (2006) 的正撞算例：方盒 [−W, W]²，Re = UW/((μ+κ/2
 
 **左侧补导出（2026-12-20）：** 同样的运行、时刻、量和格式，窗口 x ∈ [−1, −0.3)、y ∈ [0, 0.7]（350 × 350）：`data/dipole_evolution_left_control_n1000_part1.npz`、`_part2.npz`，`data/dipole_evolution_left_mp_l50_n1000_part1.npz` … `_part4.npz`。左块最后一列 x = −0.301 与上面窗口的第一列 x = −0.299 相邻，不重叠。`fig_04_dipole_fields.load_evolution_full(run)` 把两块拼成整个盒宽 x ∈ [−1, 1]（1000 × 350 个点，`vorticity` 形状 [41, 1000, 350]）。生成：`python claude/thesis_data/ch6_micropolar/fig_04_dipole_fields.py evolution-left`（检查写在 `data/dipole_evolution_left_checks.json`）。检查结果见报告第 13 节。
 
+**更强的耦合 κ/μ = 10（2026-12-20，只有数据）：** 新运行 `mp_l50_k10_n1000`（κ/μ = 10，其余同 `mp_l50_n1000`：ℓ = W/50，j = ℓ²，壁面 w = 0，w(0) = ω/2；两张卡算的），同样 41 个时刻、整个盒宽、同样格式：`data/dipole_evolution_mp_l50_k10_n1000_part1.npz` … `_part9.npz`（x ∈ [−0.3, 1]）和 `data/dipole_evolution_left_mp_l50_k10_n1000_part1.npz` … `_part4.npz`（x ∈ [−1, −0.3)），`load_evolution_full("mp_l50_k10_n1000")` 拼起来；检查 `data/dipole_evolution_mp_l50_k10_n1000_checks.json`。生成：`python claude/thesis_data/ch6_micropolar/fig_04_dipole_fields.py evolution-run mp_l50_k10_n1000 mp_l50_k10_n1000_k2`。第一个拟涡能峰比对照低 20.4 %（κ/μ = 3 是 15.8 %），壁面最大涡量低 31.1 %（25.0 %）。见报告第 14 节。
+
 ### 图 06 偏心轴承
 
 外筒静止，轴颈偏心率 0.6、以 Ω 转动，Re = 1，g/Δx = 100；参考解是双极坐标下的谱解（`experiment/validation/micropolar_bearing_reference.py`）。(a) m_ℓ = 5 的压力（去掉平均值，单位 (μ+κ/2)UR₁/g²），黑线是谱解的等值线，黄虚线是运行自己的；(b) 同一运行的 w − ½∇×v，最窄间隙放大；(c) 绕轴颈、位于最窄间隙一半处的圆上的压力：牛顿对照、m_ℓ = 5、m_ℓ = 2，线是谱解，符号是运行；(d) 载荷（实线、圆点）和力矩（虚线、方块）相对牛顿流体的变化随 m_ℓ；细线和空心符号是轴颈 w_b = Ω；灰色点划线是薄膜近似的载荷变化。载荷对谱解 −0.57 % 到 −0.70 %，力矩 ±0.25 % 以内；载荷变化 +39.3 % / +21.4 % / +11.8 %（谱解 +39.4 % / +21.4 % / +11.8 %）。

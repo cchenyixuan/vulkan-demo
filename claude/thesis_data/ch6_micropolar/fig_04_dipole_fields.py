@@ -35,9 +35,16 @@ x = -0.301 and the first column of the window above x = -0.299 are neighbours (n
 load_evolution_full(run) joins the two along x: x from -0.999 to 0.999 W (1000 nodes), y from 0.001 to 0.699 W
 (350), vorticity (and departure) [41, 1000, 350]. Checks in data/dipole_evolution_left_checks.json.
 
+Another run, both windows at once (export_evolution_run, 2026-12-20): `evolution-run <run> <label>` writes
+data/dipole_evolution_<run>[_part<k>].npz and data/dipole_evolution_left_<run>[_part<k>].npz in the same format and
+data/dipole_evolution_<run>_checks.json; used for mp_l50_k10_n1000 (kappa / mu = 10, l = W / 50, j = l^2, w = 0 on the
+walls, w(0) = omega / 2; label mp_l50_k10_n1000_k2: run on two cards). load_evolution_full(run) joins its windows.
+
 Run from the repository root:  python claude/thesis_data/ch6_micropolar/fig_04_dipole_fields.py
                                python claude/thesis_data/ch6_micropolar/fig_04_dipole_fields.py evolution
                                python claude/thesis_data/ch6_micropolar/fig_04_dipole_fields.py evolution-left
+                               python claude/thesis_data/ch6_micropolar/fig_04_dipole_fields.py evolution-run \
+                                   mp_l50_k10_n1000 mp_l50_k10_n1000_k2
 """
 import sys
 
@@ -285,6 +292,64 @@ def export_evolution_left() -> dict:
     return checks
 
 
+def export_evolution_run(name: str, label: str) -> dict:
+    """Both windows of another run (name: its run of micropolar_dipole.py, label: its log directory, e.g.
+    mp_l50_k10_n1000 / mp_l50_k10_n1000_k2) at EVOLUTION_TIMES, the same quantities, nodes and format:
+    data/dipole_evolution_<name>[_part<k>].npz (x -0.3 .. 1) and data/dipole_evolution_left_<name>[_part<k>].npz
+    (x -1 .. -0.3); load_evolution_full(name) joins them. Checks: the share of the upper half's enstrophy above
+    y = 0.7, the antisymmetry error max |omega(x, y) + omega(x, -y)| / max |omega|, the seam (as
+    export_evolution_left). Returns the checks."""
+    p = dipole.parameters(name)
+    resolution = p["resolution"]
+    grid = dipole.Grid(resolution)
+    cell = grid.spacing ** 2
+    micropolar = p["kind"] == "micropolar"
+    windows = {"dipole_evolution": EVOLUTION_WINDOW, LEFT_STEM: LEFT_WINDOW}
+    stacks = {stem: {"vorticity": [], "departure": []} for stem in windows}
+    rows = []
+    for moment in EVOLUTION_TIMES:
+        if moment == 0.0:
+            x, y = np.meshgrid(grid.axis, grid.axis, indexing="ij")
+            field = dipole.analytic_fields(x, y)["vorticity"]
+            spin = np.zeros_like(field) if micropolar else None
+            stored_time = 0.0
+        else:
+            step = int(round(moment / p["timestep"]))
+            with np.load(dipole.run_directory(label) / "fields" / f"field_{step:08d}.npz") as stored:
+                field = stored["vorticity"].astype(np.float64)
+                spin = stored["spin_departure"].astype(np.float64) if micropolar else None
+                stored_time = float(stored["time"])
+        upper = 0.5 * cell * float((field[:, resolution:] ** 2).sum())
+        above = 0.5 * cell * float((field[:, int(round((0.7 + 1.0) * resolution)):] ** 2).sum())
+        largest = float(np.abs(field).max())
+        rows.append({"time": moment, "stored_time": stored_time, "above_share_upper_half": above / upper,
+                     "antisymmetry_error": float(np.abs(field + field[:, ::-1]).max()) / largest,
+                     "largest_vorticity": largest})
+        for stem, window in windows.items():
+            stacks[stem]["vorticity"].append(coarsened(window_nodes(field, resolution, window)).astype(np.float16))
+            if spin is not None:
+                stacks[stem]["departure"].append(coarsened(window_nodes(spin, resolution, window)).astype(np.float16))
+    size = COARSEN * grid.spacing
+    written = {}
+    for stem, window in windows.items():
+        first = stacks[stem]["vorticity"][0]
+        arrays = {"time": np.asarray(EVOLUTION_TIMES, dtype=np.float64),
+                  "x": window[0] + size * (np.arange(first.shape[0]) + 0.5),
+                  "y": window[2] + size * (np.arange(first.shape[1]) + 0.5),
+                  "vorticity": np.asarray(stacks[stem]["vorticity"])}
+        if stacks[stem]["departure"]:
+            arrays["departure"] = np.asarray(stacks[stem]["departure"])
+        written[stem] = write_evolution(name, arrays, stem)
+    full = load_evolution_full(name)
+    seam = int(np.nonzero(np.isclose(full["x"], LEFT_WINDOW[1] - 0.5 * size))[0][0])
+    for index, row in enumerate(rows):
+        values = full["vorticity"][index].astype(np.float32)
+        row["seam_difference_over_largest"] = (float(np.abs(values[seam + 1] - values[seam]).max())
+                                               / float(np.abs(values).max()))
+    return {"run": name, "label": label, "files": written, "nodes_x": int(full["x"].size),
+            "seam_largest_over_times": max(row["seam_difference_over_largest"] for row in rows), "times": rows}
+
+
 def main() -> None:
     if sys.argv[1:] == ["evolution-left"]:
         import json
@@ -299,8 +364,20 @@ def main() -> None:
                       f"{row['seam_difference_over_largest']:.3e} (left pair {row['left_neighbour_difference_over_largest']:.3e}, "
                       f"right pair {row['right_neighbour_difference_over_largest']:.3e}), max |omega| {row['largest_vorticity_joined']:.1f}")
         return
+    if len(sys.argv) == 4 and sys.argv[1] == "evolution-run":
+        import json
+        checks = export_evolution_run(sys.argv[2], sys.argv[3])
+        out = style.HERE / "data" / f"dipole_evolution_{sys.argv[2]}_checks.json"
+        out.write_text(json.dumps(checks, indent=1), encoding="utf-8", newline="\n")
+        print(json.dumps({key: value for key, value in checks.items() if key != "times"}, indent=1))
+        for row in checks["times"]:
+            print(f"  t {row['time']:.3f} (stored {row['stored_time']:.4f}): above y = 0.7 {row['above_share_upper_half']:.2e}, "
+                  f"antisymmetry {row['antisymmetry_error']:.2e}, max |omega| {row['largest_vorticity']:.1f}, seam "
+                  f"{row['seam_difference_over_largest']:.2e}")
+        return
     if sys.argv[1:] not in ([], ["evolution"]):
-        raise SystemExit(f"arguments {sys.argv[1:]}: none (the figure), evolution or evolution-left")
+        raise SystemExit(f"arguments {sys.argv[1:]}: none (the figure), evolution, evolution-left or "
+                         "evolution-run <run> <label>")
     if sys.argv[1:] == ["evolution"]:
         import json
         checks = export_evolution()

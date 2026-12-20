@@ -23,6 +23,7 @@ whose output goes to logs/micropolar_sensitivity/dipole/<label>/:
 
     part A  SENSITIVITY_RUNS: larger micro-inertia (Theta = 100 l^2, 1000 l^2), w(0) = 0 instead of omega / 2
             (INITIAL_MICRO_ROTATION: half_vorticity, the default | zero), kappa / mu = 1 and 0.5, l = W / 25;
+            kappa / mu = 10 at W / dx = 500 and 1000 (2026-12-20, a stronger coupling for the field export);
     part B  ROLE_TWO_RUNS: coefficients outside the admissible range (c > 2 nu, so nu - c / 2 <= 0), xi = 0,
             w(0) = 0, after Bender et al. (IEEE TVCG 25 (2019) 2284). Such a run may diverge, and nothing is done to
             keep it stable: every DIVERGENCE_CHECK_INTERVAL (W / U) the fluid's largest speed, largest |w| and
@@ -131,6 +132,9 @@ SENSITIVITY_RUNS = {
     "mp_l50_k1_n500": (500, 1.0 / 50.0, 1.0, 1.0, "half_vorticity"),
     "mp_l50_k05_n500": (500, 1.0 / 50.0, 1.0, 0.5, "half_vorticity"),
     "mp_l25_n500": (500, 1.0 / 25.0, 1.0, COUPLING_RATIO, "half_vorticity"),
+    # a stronger coupling for the whole collision (2026-12-20): kappa / mu = 10, the rest as mp_l50_n500 / _n1000
+    "mp_l50_k10_n500": (500, 1.0 / 50.0, 1.0, 10.0, "half_vorticity"),
+    "mp_l50_k10_n1000": (1000, 1.0 / 50.0, 1.0, 10.0, "half_vorticity"),
 }
 
 
