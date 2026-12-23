@@ -73,7 +73,8 @@ LABELS = {
     "vmerid_max_of_fit": "the same of the stream-function fit",
     "psi_outer": "outer vortex, extreme psi / (Omega_1 R2^3), mean of the hemispheres",
     "psi_inner": "inner vortex, extreme psi / (Omega_1 R2^3), mean of the hemispheres",
-    "vphi_difference": "rms of v_phi - Stokes over the rms of Stokes",
+    "vphi_difference": "rms of v_phi - Stokes over the rms of Stokes, (rho, z) bins' averages weighted by particles",
+    "vphi_difference_of_fit": "the same of the fit of v_phi - Stokes (volume rms)",
 }
 
 
@@ -239,14 +240,10 @@ class StreamFunction:
                 out[f"psi_{label}_{kind}"] = float(part[i, j])
                 out[f"psi_{label}_{kind}_r"] = float(radius[i])
                 out[f"psi_{label}_{kind}_theta_degrees"] = float(np.degrees(theta[rows][j]))
-        # the volume's rms of the fitted meridional speed (Gauss-Legendre in r and mu)
-        r_nodes, r_weights = np.polynomial.legendre.leggauss(80)
-        mu_nodes, mu_weights = np.polynomial.legendre.leggauss(80)
-        r_nodes = 0.5 * (sc.OUTER - sc.INNER) * r_nodes + 0.5 * (sc.OUTER + sc.INNER)
-        volume = (r_weights * r_nodes ** 2)[:, None] * mu_weights[None, :]
-        gauss_r, gauss_mu = np.meshgrid(r_nodes, mu_nodes, indexing="ij")
-        _, v_r, v_theta = self(gauss_r, gauss_mu)
-        out["speed_rms"] = math.sqrt(float((volume.ravel() * (v_r ** 2 + v_theta ** 2)).sum() / volume.sum()))
+        # the volume's rms of the fitted meridional speed
+        volume_r, volume_mu, volume = shell_volume()
+        _, v_r, v_theta = self(volume_r, volume_mu)
+        out["speed_rms"] = math.sqrt(float((volume * (v_r ** 2 + v_theta ** 2)).sum() / volume.sum()))
         i, j = np.unravel_index(int(np.argmax(speed)), speed.shape)
         out.update(speed_max=float(speed[i, j]), speed_max_r=float(radius[i]),
                    speed_max_theta_degrees=float(np.degrees(theta[j])))
@@ -274,8 +271,18 @@ def local_fits(points: np.ndarray, places: np.ndarray, count: np.ndarray, column
     return out
 
 
-def torque_flux(bins: dict, p: dict, radial: int, angular: int, nodes: int = 96) -> list:
-    """Per sphere of TORQUE_RADII: the convective, viscous and total flux, by the shell fit and by local fits."""
+def shell_volume(nodes: int = 80) -> tuple:
+    """Gauss-Legendre over the fluid's volume: radii, mu = cos(theta) and weights r^2 dr dmu (flat arrays)."""
+    x, w = np.polynomial.legendre.leggauss(nodes)
+    half = 0.5 * (sc.OUTER - sc.INNER)
+    radius = half * x + 0.5 * (sc.OUTER + sc.INNER)
+    grid_r, grid_mu = np.meshgrid(radius, x, indexing="ij")
+    return grid_r.ravel(), grid_mu.ravel(), ((half * w * radius ** 2)[:, None] * w[None, :]).ravel()
+
+
+def torque_flux(bins: dict, p: dict, radial: int, angular: int, nodes: int = 96) -> tuple:
+    """(per sphere of TORQUE_RADII the convective, viscous and total flux, by the shell fit and by local fits; the volume
+    rms of the fitted v_phi - Stokes over the volume rms of Stokes)."""
     mu_nodes, weights = np.polynomial.legendre.leggauss(nodes)
     sine = np.sqrt(1.0 - mu_nodes ** 2)
     radius_b = np.hypot(bins["rho"], bins["z"])
@@ -305,7 +312,10 @@ def torque_flux(bins: dict, p: dict, radial: int, angular: int, nodes: int = 96)
         row["total"] = row["convective"] + row["viscous"]
         row["total_local"] = row["convective_local"] + row["viscous_local"]
         rows.append(row)
-    return rows
+    volume_r, volume_mu, volume = shell_volume()
+    stokes = sc.exact_vphi(volume_r, np.sqrt(1.0 - volume_mu ** 2), p["omega"], p["omega_outer"])
+    fitted = shell_difference(volume_r, volume_mu)[0]
+    return rows, math.sqrt(float((volume * fitted ** 2).sum() / (volume * stokes ** 2).sum()))
 
 
 def spread(values) -> dict:
@@ -417,7 +427,7 @@ def flow_measures(bins: dict, p: dict) -> dict:
     radial, angular = fit_orders(p)
     stream = StreamFunction(bins["rho"], bins["z"], bins["vrho"], bins["vz"], bins["count"], radial, angular, p["spacing"])
     extremes = stream.extremes()
-    flux = torque_flux(bins, p, radial, angular)
+    flux, vphi_difference_of_fit = torque_flux(bins, p, radial, angular)
     totals, local = spread([row["total"] for row in flux]), spread([row["total_local"] for row in flux])
     speed = np.hypot(bins["vrho"], bins["vz"])
     # the largest bin mean over the bins that hold at least a tenth of the median count (a thin bin is particle noise)
@@ -431,6 +441,7 @@ def flow_measures(bins: dict, p: dict) -> dict:
         "psi_inner": 0.5 * (extremes["psi_north_min"] - extremes["psi_south_max"]) / psi_scale,
         "vphi_difference": math.sqrt(float((bins["count"] * (bins["vphi"] - bins["exact"]) ** 2).sum()
                                            / (bins["count"] * bins["exact2"]).sum())),
+        "vphi_difference_of_fit": vphi_difference_of_fit,
         "torque": totals, "torque_local": local, "torque_rows": flux, "torque_stokes": p["torque_exact"],
         "vmerid_max_place": [float(bins["rho"][top]), float(bins["z"][top])],
         "vmerid_max_of_fit": extremes["speed_max"] / scale, "vmerid_rms_of_fit": extremes["speed_rms"] / scale,
@@ -680,7 +691,9 @@ def command_selftest(arguments) -> int:
         print(f"[counter]   {key}: true {value:.6g}, measured {measured[key]:.6g} ({100 * (measured[key] / value - 1):+.3f} %)")
     print(f"[counter]   of the fit: largest speed {measured['vmerid_max_of_fit']:.6g} "
           f"({100 * (measured['vmerid_max_of_fit'] / truth['vmerid_max'] - 1):+.3f} %), rms {measured['vmerid_rms_of_fit']:.6g} "
-          f"({100 * (measured['vmerid_rms_of_fit'] / truth['vmerid_rms'] - 1):+.3f} %)", flush=True)
+          f"({100 * (measured['vmerid_rms_of_fit'] / truth['vmerid_rms'] - 1):+.3f} %), v_phi - Stokes "
+          f"{measured['vphi_difference_of_fit']:.6g} "
+          f"({100 * (measured['vphi_difference_of_fit'] / truth['vphi_difference'] - 1):+.3f} %)", flush=True)
     return 0
 
 

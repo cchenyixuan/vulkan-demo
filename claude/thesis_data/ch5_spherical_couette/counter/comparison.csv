@@ -14,5 +14,7 @@ psi_outer,cr_f10,10,0.00258002,0.002575,0.195,"outer vortex, extreme psi / (Omeg
 psi_outer,cr_f5,5,0.00261515,0.002575,1.559,"outer vortex, extreme psi / (Omega_1 R2^3), mean of the hemispheres"
 psi_inner,cr_f10,10,-0.000763786,-0.000747,2.247,"inner vortex, extreme psi / (Omega_1 R2^3), mean of the hemispheres"
 psi_inner,cr_f5,5,-0.000799778,-0.000747,7.065,"inner vortex, extreme psi / (Omega_1 R2^3), mean of the hemispheres"
-vphi_difference,cr_f10,10,0.192536,0.187,2.961,rms of v_phi - Stokes over the rms of Stokes
-vphi_difference,cr_f5,5,0.194814,0.187,4.178,rms of v_phi - Stokes over the rms of Stokes
+vphi_difference,cr_f10,10,0.192536,0.187,2.961,"rms of v_phi - Stokes over the rms of Stokes, (rho, z) bins' averages weighted by particles"
+vphi_difference,cr_f5,5,0.194814,0.187,4.178,"rms of v_phi - Stokes over the rms of Stokes, (rho, z) bins' averages weighted by particles"
+vphi_difference_of_fit,cr_f10,10,0.1926,0.187,2.995,the same of the fit of v_phi - Stokes (volume rms)
+vphi_difference_of_fit,cr_f5,5,0.194998,0.187,4.277,the same of the fit of v_phi - Stokes (volume rms)

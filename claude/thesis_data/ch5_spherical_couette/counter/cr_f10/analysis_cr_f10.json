@@ -160,6 +160,7 @@
   "psi_outer": 0.002580018696159626,
   "psi_inner": -0.0007637861826258377,
   "vphi_difference": 0.19253615655713416,
+  "vphi_difference_of_fit": 0.19260047071741665,
   "torque": {
    "mean": 49.77231747550378,
    "standard_deviation": 0.38779505403960574,
@@ -305,6 +306,7 @@
   "vmerid_max_of_fit": 0.01122249321460389,
   "psi_outer": 0.0019490082173303502,
   "psi_inner": 0.022471462685190957,
-  "vphi_difference": 0.029605115278792393
+  "vphi_difference": 0.029605115278792393,
+  "vphi_difference_of_fit": 0.029949041269607735
  }
 }
