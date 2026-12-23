@@ -329,8 +329,8 @@ def rms(count, *components) -> float:
 
 
 def fit_orders(p: dict) -> tuple:
-    """(radial, angular) orders of the fits: the coarsest level has 20 bins across the gap."""
-    return (12, 16) if p["ratio"] <= 5 else (16, 24)
+    """(radial, angular) orders of the fits (chosen with the self test; the coarsest level has 20 bins across the gap)."""
+    return (18, 16) if p["ratio"] <= 5 else (24, 24)
 
 
 def load_run(name: str) -> tuple:
@@ -584,6 +584,9 @@ def command_table(arguments) -> int:
 
 # ------------------------------------------------------------------------------------------------------------ self test
 
+EVEN_PART = 0.02          # of the made-up stream function's angular shape: small enough that psi's extremes stay off the equator
+
+
 def made_up_flow(radius: np.ndarray, mu: np.ndarray, p: dict) -> tuple:
     """A smooth flow of the reference's size with wall layers of 0.045-0.06 m: (v_phi, v_r, v_theta, psi)."""
     sine = np.sqrt(np.maximum(1.0 - mu * mu, 0.0))
@@ -598,10 +601,10 @@ def made_up_flow(radius: np.ndarray, mu: np.ndarray, p: dict) -> tuple:
     q = 0.010 * (s + 0.35) + 0.012 * np.exp(-((s - 0.55) / 0.25) ** 2)
     d_q = (0.010 - 0.012 * 2.0 * (s - 0.55) / 0.25 ** 2 * np.exp(-((s - 0.55) / 0.25) ** 2)) * scale
     function, d_function = base * q, d_base * q + base * d_q
-    g = (1.0 - mu * mu) * (mu + 0.05)
-    d_g = -2.0 * mu * (mu + 0.05) + (1.0 - mu * mu)
-    # v_r = psi_theta / (r^2 sin) = -F G'(mu) / r^2; v_theta = -F' G / (r sin) = -F' sin (mu + 0.05) / r
-    return v_phi, -function * d_g / radius ** 2, -d_function * sine * (mu + 0.05) / radius, function * g
+    g = (1.0 - mu * mu) * (mu + EVEN_PART)
+    d_g = -2.0 * mu * (mu + EVEN_PART) + (1.0 - mu * mu)
+    # v_r = psi_theta / (r^2 sin) = -F G'(mu) / r^2; v_theta = -F' G / (r sin) = -F' sin (mu + EVEN_PART) / r
+    return v_phi, -function * d_g / radius ** 2, -d_function * sine * (mu + EVEN_PART) / radius, function * g
 
 
 def command_selftest(arguments) -> int:
@@ -610,15 +613,17 @@ def command_selftest(arguments) -> int:
     flow's own (fine quadrature)."""
     p = sc.parameters(arguments.run)
     case, _ = sc.load_case_cached(arguments.run, sc.case_directory(arguments.run) / "case.yaml", arguments.case_cache)
-    places = case.initial.positions.astype(np.float64)
+    places = case.initial.positions                   # float32; one piece in float64 at a time
     del case
     generator = np.random.default_rng(20261223)
     rho_bins = int(math.ceil(sc.OUTER / p["spacing"]))
     z_bins = 2 * rho_bins
     size = rho_bins * z_bins
     window = sc.Accumulator(size, 4, True)
-    for _ in range(arguments.samples):
-        moved = places + generator.normal(0.0, 0.2 * p["spacing"], places.shape)
+    for piece in range(arguments.samples * (1 + (places.shape[0] - 1) // sc.SAMPLE_ROWS)):
+        start = piece // arguments.samples * sc.SAMPLE_ROWS
+        moved = places[start:start + sc.SAMPLE_ROWS].astype(np.float64)
+        moved = moved + generator.normal(0.0, 0.2 * p["spacing"], moved.shape)
         radius = np.linalg.norm(moved, axis=1)
         moved = moved[(radius > sc.INNER + 0.2 * p["spacing"]) & (radius < sc.OUTER - 0.2 * p["spacing"])]
         rho, z = np.hypot(moved[:, 0], moved[:, 1]), moved[:, 2]
