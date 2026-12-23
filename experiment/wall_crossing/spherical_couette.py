@@ -60,8 +60,10 @@ import json
 import math
 import os
 import pathlib
+import shutil
 import sys
 import time
+import zipfile
 
 import numpy as np
 
@@ -412,6 +414,80 @@ def centred_state_pieces(simulators: list, slab_cases: list, timestep: float, pi
                    "densities": density[fluid, 0].astype(np.float64) + density_offset,
                    "pressures": density[fluid, 1].astype(np.float64)}
         del raw, all_positions, all_velocities, all_densities, all_accelerations, all_materials
+
+
+def write_restart_state(path: pathlib.Path, simulators: list, expected_rows: int, entries: dict) -> None:
+    """The restart state of every slab to the .npz at path: the same entries, byte for byte, as
+    np.savez(path, **entries, slab<k>_<field>=...) with cavity_runner.read_restart_state (the alive own rows of the restart
+    fields, the density as stored), but one field read back at a time and written in pieces of SAMPLE_ROWS rows, so that at
+    most one field's device buffer is in host memory (R1/h = 20: 0.6 GiB instead of 4.5)."""
+    def own_rows(simulator, name: str) -> np.ndarray:
+        components, element_type = simulator.RESTART_FIELD_LAYOUT[name]
+        raw = simulator.readback_buffers_batch([name], density="stored")[name]
+        capacities = simulator.case.capacities
+        pool, first = capacities.total_pool_capacity(), simulator.own_first_pid()
+        values = np.frombuffer(raw, dtype=element_type)[:pool * components]
+        if components > 1:
+            values = values.reshape(pool, components)
+        return values[first:first + capacities.own_pool_size]
+
+    alive = [(own_rows(simulator, "velocity_mass")[:, 3] > 0) & (own_rows(simulator, "position_voxel_id")[:, 3] > 0.5)
+             for simulator in simulators]
+    rows = sum(int(mask.sum()) for mask in alive)
+    if rows != expected_rows:
+        raise RuntimeError(f"checkpoint: {rows} rows of {expected_rows}")
+    with zipfile.ZipFile(path, mode="w", compression=zipfile.ZIP_STORED, allowZip64=True) as archive:
+        for key, value in entries.items():
+            with archive.open(f"{key}.npy", "w", force_zip64=True) as handle:
+                np.lib.format.write_array(handle, np.asanyarray(value))
+        for number, (simulator, mask) in enumerate(zip(simulators, alive)):
+            count = int(mask.sum())
+            for name, (components, element_type) in simulator.RESTART_FIELD_LAYOUT.items():
+                values = own_rows(simulator, name)
+                with archive.open(f"slab{number}_{name}.npy", "w", force_zip64=True) as handle:
+                    np.lib.format.write_array_header_1_0(handle, {
+                        "descr": np.lib.format.dtype_to_descr(np.dtype(element_type)), "fortran_order": False,
+                        "shape": (count, components) if components > 1 else (count,)})
+                    for start in range(0, values.shape[0], SAMPLE_ROWS):
+                        piece = slice(start, start + SAMPLE_ROWS)
+                        handle.write(values[piece][mask[piece]].tobytes())
+                del values
+
+
+class RestartField:
+    """One field of a saved restart state, the slabs' parts one after the other, in a file at path instead of in host memory
+    (R1/h = 20: the merged state and the slabs' rows of it are 2 GiB each while they are uploaded). An array of rows as the
+    index gives those rows, again as a file mapped read-only; any other index reads into memory."""
+
+    def __init__(self, path: pathlib.Path, parts, rows: int):
+        self.path, self.selections = path, 0
+        path.parent.mkdir(parents=True, exist_ok=True)
+        written = 0
+        with open(path, "wb") as handle:
+            for number, part in enumerate(parts):
+                if number == 0:
+                    self.shape, self.dtype = (rows,) + part.shape[1:], part.dtype
+                    self._header(handle, self.shape)
+                handle.write(np.ascontiguousarray(part).tobytes())
+                written += part.shape[0]
+        if written != rows:
+            raise SystemExit(f"the checkpoint's {path.stem} has {written} rows, not {rows}")
+
+    def _header(self, handle, shape: tuple) -> None:
+        np.lib.format.write_array_header_1_0(handle, {"descr": np.lib.format.dtype_to_descr(self.dtype),
+                                                      "fortran_order": False, "shape": shape})
+
+    def __getitem__(self, index):
+        values = np.load(self.path, mmap_mode="r")
+        if not (isinstance(index, np.ndarray) and index.ndim == 1 and index.dtype.kind in "iu"):
+            return np.array(values[index])
+        path = self.path.with_name(f"{self.path.stem}_rows{self.selections}.npy")
+        self.selections += 1
+        with open(path, "wb") as handle:
+            self._header(handle, (index.size,) + self.shape[1:])
+            for start in range(0, index.size, SAMPLE_ROWS):
+                handle.write(np.array(values[index[start:start + SAMPLE_ROWS]]).tobytes())
+        return np.load(path, mmap_mode="r")
 
 
 class ReleasedArray:
@@ -880,6 +956,7 @@ def run(arguments) -> int:
     # everything the run has summed so far (checkpoint/state_<step>.npz, progress_<step>.pkl, latest.json); --resume
     # continues from the latest one
     checkpoint_directory = out / "checkpoint"
+    restart_directory = out / "restart_state"      # only while a resumed run uploads its state (RestartField)
     restart = None
     resumed_from = []
     if arguments.resume or arguments.resume_from:
@@ -893,7 +970,9 @@ def run(arguments) -> int:
             # the slabs' parts (slab<k>_<field>) merged in slab order
             fields = sorted({key.split("_", 1)[1] for key in archive.files if key.startswith("slab")})
             parts = sorted({int(key.split("_", 1)[0][4:]) for key in archive.files if key.startswith("slab")})
-            state = {field: np.concatenate([archive[f"slab{part}_{field}"] for part in parts]) for field in fields}
+            state = {field: RestartField(restart_directory / f"{field}.npy",
+                                         (archive[f"slab{part}_{field}"] for part in parts), fluid_count)
+                     for field in fields}
             stored_offset = float(archive["_stored_density_offset"])
             volume_constraint = {key: float(archive[key]) for key in archive.files
                                  if key.startswith("_volume_constraint_")} or None
@@ -930,25 +1009,15 @@ def run(arguments) -> int:
               f"{len(intervals)} intervals, {len(history)} samples so far", flush=True)
 
     def save_checkpoint(step: int, simulators: list) -> None:
-        from experiment.validation.cavity_runner import read_restart_state
         began = time.perf_counter()
-        # every slab's part as it is (no merged copy: half the host memory); the previous checkpoint is removed
-        # first (half the disk); a failure while writing leaves no checkpoint, the run itself goes on
-        parts = {}
-        for number, simulator in enumerate(simulators):
-            for key, value in read_restart_state(simulator).items():
-                parts[f"slab{number}_{key}"] = value
-        rows = sum(value.shape[0] for key, value in parts.items() if key.endswith("_position_voxel_id"))
-        if rows != fluid_count:
-            raise RuntimeError(f"checkpoint at step {step}: {rows} rows of {fluid_count}")
+        # every slab's part as it is (no merged copy), field by field (write_restart_state); the previous checkpoint is
+        # removed only when latest.json names the new one, so a run stopped while writing still has it
         checkpoint_directory.mkdir(exist_ok=True)
-        (checkpoint_directory / "latest.json").unlink(missing_ok=True)
-        for old in checkpoint_directory.glob("*_*.*"):
-            old.unlink()
+        earlier = list(checkpoint_directory.glob("*_*.*"))
         temporary = checkpoint_directory / f"state_{step:09d}.partial.npz"
-        np.savez(temporary, _stored_density_offset=np.float64(simulators[0].stored_density_offset()),
-                 _step=np.int64(step), **simulators[0].volume_constraint_checkpoint_entries(), **parts)
-        del parts
+        write_restart_state(temporary, simulators, fluid_count,
+                            {"_stored_density_offset": np.float64(simulators[0].stored_density_offset()),
+                             "_step": np.int64(step), **simulators[0].volume_constraint_checkpoint_entries()})
         os.replace(temporary, checkpoint_directory / f"state_{step:09d}.npz")
         saved_clock = {key: clock[key] for key in ("stepping", "stepped_steps", "sampling", "checkpoint_seconds")}
         saved_clock["elapsed_before"] = clock["elapsed_before"] + (time.perf_counter() - clock["segment_start"])
@@ -962,6 +1031,10 @@ def run(arguments) -> int:
         (checkpoint_directory / "latest.json.partial").write_text(json.dumps({"step": step, "time": step * timestep}),
                                                                    encoding="utf-8", newline="\n")
         os.replace(checkpoint_directory / "latest.json.partial", checkpoint_directory / "latest.json")
+        current = {f"state_{step:09d}.npz", f"progress_{step:09d}.pkl"}
+        for old in earlier:
+            if old.name not in current:
+                old.unlink(missing_ok=True)
         clock["checkpoint_seconds"] += time.perf_counter() - began
         print(f"[spherical_couette] checkpoint at step {step} (t = {step * timestep:g} s) in "
               f"{time.perf_counter() - began:.1f} s", flush=True)
@@ -1200,8 +1273,14 @@ def run(arguments) -> int:
         clock["last_end"] = time.perf_counter()
 
     def on_ready(simulators: list, slab_cases: list) -> None:
-        release_initial_arrays(case, slab_cases)
-        print(f"[spherical_couette] bootstrapped, the initial host arrays released: {host_memory_text()}", flush=True)
+        if restart is not None:
+            restart["state"].clear()           # uploaded; nothing reads the saved state again
+            shutil.rmtree(restart_directory, ignore_errors=True)
+            if restart_directory.exists():
+                print(f"[spherical_couette] could not remove {restart_directory}", flush=True)
+        if counter:
+            release_initial_arrays(case, slab_cases)
+            print(f"[spherical_couette] bootstrapped, the initial host arrays released: {host_memory_text()}", flush=True)
 
     end_reason = "time limit"
     started = time.perf_counter()
@@ -1213,7 +1292,7 @@ def run(arguments) -> int:
             run_chain(case, devices, total_steps, sample_steps, on_sample, expected_uuids=arguments.uuid or None,
                       application_name="spherical_couette", check_cadence=1 if tracer is not None else 0,
                       on_check=tracer.on_check if tracer is not None else None, restart=restart,
-                      on_ready=on_ready if counter else None)
+                      on_ready=on_ready if counter or restart is not None else None)
         except Finished as finished:
             end_reason = str(finished) if end_time is not None else f"steady: {finished}"
         log.extra["end_reason"] = end_reason
