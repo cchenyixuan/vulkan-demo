@@ -1,0 +1,310 @@
+{
+ "name": "cr_f5",
+ "parameters": {
+  "run": "cr_f5",
+  "ratio": 5,
+  "omega": 2.0,
+  "nu": 0.004,
+  "mu": 4.0,
+  "support": 0.1,
+  "spacing": 0.025,
+  "c0": 10.0,
+  "cfl": 0.15,
+  "timestep": 0.0015,
+  "viscous_time": 62.5,
+  "reynolds": 125.0,
+  "mach": 0.1,
+  "viscous_number": 0.0096,
+  "torque_exact": 43.08469924923145,
+  "omega_outer": -1.0,
+  "stokes_a": -1.4285714285714284,
+  "stokes_b": 0.42857142857142855,
+  "reynolds_munson_joseph": 500.0,
+  "mach_outer": 0.1
+ },
+ "window": [
+  45.0,
+  55.5
+ ],
+ "samples": 28,
+ "steady": {
+  "halves": [
+   {
+    "time_first": 45.0,
+    "time_last": 49.875,
+    "samples": 14,
+    "kinetic_energy": 603.8040613973862,
+    "vmerid_rms": 0.04004336522452216,
+    "vphi_difference": 0.19473998993175462
+   },
+   {
+    "time_first": 50.25,
+    "time_last": 55.125,
+    "samples": 14,
+    "kinetic_energy": 603.9244776074662,
+    "vmerid_rms": 0.04002161908264103,
+    "vphi_difference": 0.19488818648838874
+   }
+  ],
+  "kinetic_energy_change": 0.0001994292814149201,
+  "vmerid_rms_change": -0.0005430647938604594,
+  "vphi_difference_change": 0.0007609970437301161,
+  "passed": true
+ },
+ "sectors": {
+  "samples_per_half": [
+   14,
+   14
+  ],
+  "sectors": [
+   {
+    "sector": 0,
+    "phi_from_degrees": -180.0,
+    "phi_to_degrees": -135.0,
+    "particle_samples": 820011,
+    "vmerid_rms": 0.0401334377057879,
+    "vmerid_rms_first_half": 0.04014689299020755,
+    "vmerid_rms_second_half": 0.04012239172178261,
+    "vphi_difference_rms": 0.001587638174320889,
+    "vphi_difference_rms_places_removed": 0.0011357677758256246
+   },
+   {
+    "sector": 1,
+    "phi_from_degrees": -135.0,
+    "phi_to_degrees": -90.0,
+    "particle_samples": 819976,
+    "vmerid_rms": 0.04008574719461387,
+    "vmerid_rms_first_half": 0.04014731567668254,
+    "vmerid_rms_second_half": 0.04002707217636506,
+    "vphi_difference_rms": 0.0015626179086463848,
+    "vphi_difference_rms_places_removed": 0.0009763048210080462
+   },
+   {
+    "sector": 2,
+    "phi_from_degrees": -90.0,
+    "phi_to_degrees": -45.0,
+    "particle_samples": 820749,
+    "vmerid_rms": 0.040158490205628165,
+    "vmerid_rms_first_half": 0.040114079246905354,
+    "vmerid_rms_second_half": 0.04020584012042019,
+    "vphi_difference_rms": 0.002580240352705907,
+    "vphi_difference_rms_places_removed": 0.002193741053701995
+   },
+   {
+    "sector": 3,
+    "phi_from_degrees": -45.0,
+    "phi_to_degrees": 0.0,
+    "particle_samples": 820411,
+    "vmerid_rms": 0.03969157426039157,
+    "vmerid_rms_first_half": 0.03975299856243178,
+    "vmerid_rms_second_half": 0.039633122486510027,
+    "vphi_difference_rms": 0.001558761565748398,
+    "vphi_difference_rms_places_removed": 0.0009469248140717501
+   },
+   {
+    "sector": 4,
+    "phi_from_degrees": 0.0,
+    "phi_to_degrees": 45.0,
+    "particle_samples": 820522,
+    "vmerid_rms": 0.039814860972026835,
+    "vmerid_rms_first_half": 0.03979465261175593,
+    "vmerid_rms_second_half": 0.03983812687021597,
+    "vphi_difference_rms": 0.0026010107084431704,
+    "vphi_difference_rms_places_removed": 0.0021145671057079506
+   },
+   {
+    "sector": 5,
+    "phi_from_degrees": 45.0,
+    "phi_to_degrees": 90.0,
+    "particle_samples": 820255,
+    "vmerid_rms": 0.04061984396029323,
+    "vmerid_rms_first_half": 0.04060852584552303,
+    "vmerid_rms_second_half": 0.04063516074702143,
+    "vphi_difference_rms": 0.0022475082102158253,
+    "vphi_difference_rms_places_removed": 0.001040580765657695
+   },
+   {
+    "sector": 6,
+    "phi_from_degrees": 90.0,
+    "phi_to_degrees": 135.0,
+    "particle_samples": 820423,
+    "vmerid_rms": 0.03997607485762285,
+    "vmerid_rms_first_half": 0.0399930350383043,
+    "vmerid_rms_second_half": 0.03996264638929522,
+    "vphi_difference_rms": 0.00161307733679891,
+    "vphi_difference_rms_places_removed": 0.000914733662830388
+   },
+   {
+    "sector": 7,
+    "phi_from_degrees": 135.0,
+    "phi_to_degrees": 180.0,
+    "particle_samples": 820069,
+    "vmerid_rms": 0.03990181053904469,
+    "vmerid_rms_first_half": 0.0399126178530517,
+    "vmerid_rms_second_half": 0.039894133424532234,
+    "vphi_difference_rms": 0.0018959954490593536,
+    "vphi_difference_rms_places_removed": 0.0012223200167640759
+   }
+  ],
+  "vmerid_rms_spread": 0.023179084077528916,
+  "vmerid_rms_first_half_spread": 0.021356806404241445,
+  "vmerid_rms_second_half_spread": 0.025026048248370267,
+  "vphi_difference_rms_largest": 0.0026010107084431704,
+  "vphi_difference_rms_places_removed_largest": 0.002193741053701995,
+  "passed": true
+ },
+ "flow": {
+  "torque_over_stokes": 1.1562634906103666,
+  "vmerid_rms": 0.04003235899438138,
+  "vmerid_max": 0.09289971929388315,
+  "psi_outer": 0.0026151480307056406,
+  "psi_inner": -0.0007997784409210739,
+  "vphi_difference": 0.19481372964219848,
+  "torque": {
+   "mean": 49.81726474581419,
+   "standard_deviation": 1.0553454061675787,
+   "smallest": 47.78829065565775,
+   "largest": 50.8424656309544,
+   "range_over_mean": 0.06130756055917894
+  },
+  "torque_local": {
+   "mean": 50.320707661062876,
+   "standard_deviation": 1.0123642205575543,
+   "smallest": 48.84887058081861,
+   "largest": 51.5607060946016,
+   "range_over_mean": 0.05389104485669523
+  },
+  "torque_rows": [
+   {
+    "r_over_R1": 1.1,
+    "convective": 2.4117622290786906,
+    "viscous": 45.37652842657906,
+    "convective_local": 2.2822052183453794,
+    "viscous_local": 46.56666536247323,
+    "total": 47.78829065565775,
+    "total_local": 48.84887058081861
+   },
+   {
+    "r_over_R1": 1.2000000000000002,
+    "convective": 1.1917949089980737,
+    "viscous": 48.058252876458,
+    "convective_local": 1.296802914893891,
+    "viscous_local": 47.82572523842379,
+    "total": 49.250047785456076,
+    "total_local": 49.12252815331768
+   },
+   {
+    "r_over_R1": 1.3000000000000003,
+    "convective": 0.5717121141076127,
+    "viscous": 49.71724558151702,
+    "convective_local": 0.717013483840798,
+    "viscous_local": 48.71761874903149,
+    "total": 50.28895769562463,
+    "total_local": 49.43463223287228
+   },
+   {
+    "r_over_R1": 1.4000000000000004,
+    "convective": 7.595639392479747,
+    "viscous": 42.97558899428923,
+    "convective_local": 7.54109178164571,
+    "viscous_local": 42.744644301687146,
+    "total": 50.57122838676898,
+    "total_local": 50.28573608333286
+   },
+   {
+    "r_over_R1": 1.5000000000000004,
+    "convective": 18.74695376413772,
+    "viscous": 31.69425378760949,
+    "convective_local": 18.725980050861132,
+    "viscous_local": 32.303572317816304,
+    "total": 50.44120755174721,
+    "total_local": 51.029552368677436
+   },
+   {
+    "r_over_R1": 1.6000000000000005,
+    "convective": 27.892590583684104,
+    "viscous": 22.621778764235493,
+    "convective_local": 27.812802754035218,
+    "viscous_local": 23.566716320367064,
+    "total": 50.5143693479196,
+    "total_local": 51.37951907440228
+   },
+   {
+    "r_over_R1": 1.7000000000000006,
+    "convective": 30.94219445837753,
+    "viscous": 19.900271172576872,
+    "convective_local": 30.654906772064123,
+    "viscous_local": 20.824776715446305,
+    "total": 50.8424656309544,
+    "total_local": 51.47968348751043
+   },
+   {
+    "r_over_R1": 1.8000000000000007,
+    "convective": 25.141875230734897,
+    "viscous": 25.281162777819127,
+    "convective_local": 25.581762205113996,
+    "viscous_local": 25.978943889487603,
+    "total": 50.42303800855402,
+    "total_local": 51.5607060946016
+   },
+   {
+    "r_over_R1": 1.9000000000000008,
+    "convective": 9.886193905211538,
+    "viscous": 38.34958374443351,
+    "convective_local": 11.517146252313182,
+    "viscous_local": 38.22799462171959,
+    "total": 48.235777649645044,
+    "total_local": 49.74514087403277
+   }
+  ],
+  "torque_stokes": 43.08469924923145,
+  "vmerid_max_place": [
+   0.4872346792193344,
+   -0.4624782121791681
+  ],
+  "vmerid_max_of_fit": 0.09396862212659982,
+  "vmerid_rms_of_fit": 0.040225660548355475,
+  "stream_extremes": {
+   "psi_north_max": 0.005226735181441776,
+   "psi_north_max_r": 0.81,
+   "psi_north_max_theta_degrees": 49.5,
+   "psi_north_min": -0.0015961404591473339,
+   "psi_north_min_r": 0.57875,
+   "psi_north_min_theta_degrees": 51.0,
+   "psi_south_max": 0.0016029733045369616,
+   "psi_south_max_r": 0.57875,
+   "psi_south_max_theta_degrees": 129.25,
+   "psi_south_min": -0.005233856941380787,
+   "psi_south_min_r": 0.81,
+   "psi_south_min_theta_degrees": 130.5,
+   "speed_rms": 0.040225660548355475,
+   "speed_max": 0.09396862212659982,
+   "speed_max_r": 0.6725,
+   "speed_max_theta_degrees": 134.25
+  },
+  "stream_residual_over_scale": 0.0006796023756659809,
+  "fit_orders": {
+   "radial": 18,
+   "angular": 16
+  },
+  "vmerid_rms_stored_velocity": 0.040075118487803936
+ },
+ "reference": {
+  "torque_over_stokes": 1.1475,
+  "vmerid_rms": 0.0391,
+  "vmerid_max": 0.091,
+  "psi_outer": 0.002575,
+  "psi_inner": -0.000747,
+  "vphi_difference": 0.187
+ },
+ "against_reference": {
+  "torque_over_stokes": 0.007637028854349914,
+  "vmerid_rms": 0.023845498577528712,
+  "vmerid_rms_of_fit": 0.028789272336457117,
+  "vmerid_max": 0.020876036196518122,
+  "vmerid_max_of_fit": 0.03262222117142666,
+  "psi_outer": 0.015591468235200301,
+  "psi_inner": 0.07065387004159818,
+  "vphi_difference": 0.04178465049303992
+ }
+}

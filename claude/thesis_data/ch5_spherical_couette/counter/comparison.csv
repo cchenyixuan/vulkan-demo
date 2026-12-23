@@ -1,0 +1,18 @@
+# counter-rotating spheres: every level against the reference solution (axisymmetric spectral method); difference = value / reference - 1
+quantity,run,R1_over_h,value,reference,difference_percent,meaning
+torque_over_stokes,cr_f10,10,1.15522,1.1475,0.673,"torque / Stokes torque (flux through 9 spheres, mean)"
+torque_over_stokes,cr_f5,5,1.15626,1.1475,0.764,"torque / Stokes torque (flux through 9 spheres, mean)"
+vmerid_rms,cr_f10,10,0.0393525,0.0391,0.646,"meridional speed, rms of the (rho, z) bins' averages / (Omega_1 R1)"
+vmerid_rms,cr_f5,5,0.0400324,0.0391,2.385,"meridional speed, rms of the (rho, z) bins' averages / (Omega_1 R1)"
+vmerid_rms_of_fit,cr_f10,10,0.0394159,0.0391,0.808,the same of the stream-function fit (volume rms)
+vmerid_rms_of_fit,cr_f5,5,0.0402257,0.0391,2.879,the same of the stream-function fit (volume rms)
+vmerid_max,cr_f10,10,0.0916942,0.091,0.763,"meridional speed, largest bin average / (Omega_1 R1)"
+vmerid_max,cr_f5,5,0.0928997,0.091,2.088,"meridional speed, largest bin average / (Omega_1 R1)"
+vmerid_max_of_fit,cr_f10,10,0.0920212,0.091,1.122,the same of the stream-function fit
+vmerid_max_of_fit,cr_f5,5,0.0939686,0.091,3.262,the same of the stream-function fit
+psi_outer,cr_f10,10,0.00258002,0.002575,0.195,"outer vortex, extreme psi / (Omega_1 R2^3), mean of the hemispheres"
+psi_outer,cr_f5,5,0.00261515,0.002575,1.559,"outer vortex, extreme psi / (Omega_1 R2^3), mean of the hemispheres"
+psi_inner,cr_f10,10,-0.000763786,-0.000747,2.247,"inner vortex, extreme psi / (Omega_1 R2^3), mean of the hemispheres"
+psi_inner,cr_f5,5,-0.000799778,-0.000747,7.065,"inner vortex, extreme psi / (Omega_1 R2^3), mean of the hemispheres"
+vphi_difference,cr_f10,10,0.192536,0.187,2.961,rms of v_phi - Stokes over the rms of Stokes
+vphi_difference,cr_f5,5,0.194814,0.187,4.178,rms of v_phi - Stokes over the rms of Stokes
