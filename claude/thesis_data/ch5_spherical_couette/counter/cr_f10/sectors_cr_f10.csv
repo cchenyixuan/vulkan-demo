@@ -1,0 +1,10 @@
+# counter-rotating spheres cr_f10: 8 azimuthal sectors, each with its own (rho, z) averages over t = 45-55.5 s (28 samples); vmerid_rms = the rms of the binned meridional velocity over Omega_1 R1 (window, first half, second half); vphi_difference_rms = the rms over the sector's particles of <v_phi>_sector - <v_phi>_full circle per bin, over Omega_1 R1; _places_removed = the same after subtracting the difference of the Stokes values at the particles' places (the sector's and the circle's particles sit at slightly different places in a bin); (largest - smallest) / mean of vmerid_rms = 0.00764
+sector,phi_from_degrees,phi_to_degrees,particle_samples,vmerid_rms,vmerid_rms_first_half,vmerid_rms_second_half,vphi_difference_rms,vphi_difference_rms_places_removed
+0,-180,-135,6565377,0.039469,0.0394758,0.0394624,0.000591886,0.000432857
+1,-135,-90,6565448,0.0393189,0.039322,0.0393161,0.000608145,0.000475612
+2,-90,-45,6564769,0.0394528,0.0394576,0.0394482,0.000619201,0.000487979
+3,-45,0,6565423,0.0393684,0.039374,0.0393631,0.000532442,0.00037643
+4,0,45,6565111,0.0392577,0.0392582,0.0392575,0.000542696,0.000418647
+5,45,90,6565866,0.0393732,0.0393721,0.0393747,0.000598277,0.00047226
+6,90,135,6566135,0.0394274,0.0394315,0.0394235,0.000768407,0.000662313
+7,135,180,6566511,0.0391683,0.0391712,0.0391657,0.000651546,0.000528942

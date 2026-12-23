@@ -252,6 +252,50 @@
 - **`runs.csv` 的最小离壁距离**是全程的（含原运行的 0–60 s）。
 - 文件与其余三个子目录相同。**画子午面流动的图用这里的 `field/meridional_f20d.npz` 和 `bins_f20d.npz`，不要用 `final/f20/` 的。**
 
+### `counter/`：两个球反向转动（论文 5.6.2，2026-12-23）
+
+报告在 `claude/spherical_couette_counter_report.md`。工况取自 Munson 和 Joseph 1971（J. Fluid Mech. 49，289–303）图 7。
+
+**算例**：几何、网格、壁面粒子和流体填充与 `final/` 的三级逐个相同（R₁ = 0.5 m，R₂ = 1 m），不同的只有下面几项。
+
+- **转动**：内球 Ω₁ = 2 rad/s，外球 Ω₂ = −1 rad/s，都绕 z 轴，都从 t = 0 起转；流体从静止开始。外球的转动是物体表第 0 行的 `angular_velocity`，壁面粒子存的是最近的表面点上的 Ω₂ × x。
+- **黏度**：ν = 0.004 m²/s。Re = Ω₁R₁(R₂ − R₁)/ν = 125，按 Munson 和 Joseph 的定义 Ω₁R₂²/ν = 500。c₀ = 10 m/s，马赫数 0.1。
+- **时间步**：C_CFL = 0.15。
+- **开关**：`V7_DELTA_DENSITY=1`（密度存成 ρ − ρ₀）和 `V7_WALL_CROSSING_SPLIT_DISPATCH=0`。不开体积约束。
+
+| 运行 | R₁/h | Δx (m) | Δt (s) | νΔt/Δx² | 整理间隔（步） | 步数 | 卡 |
+|---|---|---|---|---|---|---|---|
+| `cr_f5` | 5 | 0.025 | 1.5e-3 | 0.0096 | 250 | 37 000 | 本机一张 |
+| `cr_f10` | 10 | 0.0125 | 7.5e-4 | 0.0192 | 500 | 74 000 | 本机一张 |
+| `cr_f20` | 20 | 0.00625 | 3.75e-4 | 0.0384 | 1000 | 148 000 | 本机两张 |
+
+（`cr_f20` 正在跑，数据跑完后补上。）
+
+- **样本**：每 0.375 s 一个（样本只能取在整理边界上，所以整理间隔随 Δt 改）。跑到 55.5 s，窗口 45–55.5 s，28 个样本：45.0、45.375、……、55.125 s。55.5 s 的样本只用来结束运行，不进窗口。
+- **速度是整步的。** 跳蛙格式存的是半步速度 v_(n−1/2)。这里每个样本都加上 a_nΔt/2，换到与位置同一时刻的 v_n。`final/` 用的是存储值；`bins_*.npz` 里的 `v_rho_half_kick` 可以换回去。
+- **Stokes 解**：v_φ = r sinθ (A + B/r³)，B = (Ω₁ − Ω₂)R₁³R₂³/(R₂³ − R₁³)，A = Ω₁ − B/R₁³。力矩 8πμB = 43.0847 N·m。
+- **注意**：`runs.csv` 和 `history_*.csv` 里的 `torque_wall`、`torque_fit` 假定 ω = A + B/r³，在这里不成立，不要用；力矩用 `torque_flux_*.csv`。`vphi_error` 在这里是流动本身与 Stokes 解的差，不是误差。
+
+**每个子目录**（`counter/cr_f5/`、`counter/cr_f10/`、`counter/cr_f20/`）：`runs.csv`、`history_<run>.csv`、`profiles/`、`field/meridional_<run>.npz`、`samples_<run>.csv` 与 `final/` 的一套相同（速度阈值按 Ω₁R₁ = 1 m/s 放大：|v| 超过 2 m/s，子午面速度超过 0.5 和 2 m/s）。其余文件：
+
+| 文件 | 内容 |
+|---|---|
+| `bins_<run>.npz` | `final/` 的各列，另加 `v_rho_v_phi`、`v_z_v_phi`（⟨v_ρ v_φ⟩、⟨v_z v_φ⟩）、`rho_mean`、`z_mean`（箱内粒子的平均位置）、`v_rho_half_kick`（a_ρΔt/2 的平均）。`v_phi_exact` 是上面的 Stokes 解 |
+| `torque_flux_<run>.csv` | 穿过球面 r/R₁ = 1.1、1.2、……、1.9 的角动量通量 T(r) = ∮ r sinθ [ρ₀⟨v_r v_φ⟩ − μ r ∂(⟨v_φ⟩/r)/∂r] dA：对流、黏性两部分与总和，用全间隙拟合和局部拟合各算一遍 |
+| `comparison_<run>.csv` | 与谱方法参照解的对照：力矩、子午面速度的均方根和最大值、两个涡的 ψ 极值、v_φ 与 Stokes 解之差的均方根 |
+| `sectors_<run>.csv` | 方位角 8 个扇区各自的 (ρ, z) 平均：子午面速度均方根（窗口、前半、后半），v_φ 与全周平均之差的均方根除以 Ω₁R₁ |
+| `sectors_<run>.npz` | 各扇区在有粒子的箱上的 v_φ、v_ρ、v_z 和粒子样本数 |
+| `analysis_<run>.json` | 上面几个表的全部数字，加平稳的证据、ψ 极值的位置和拟合的设置 |
+
+`counter/comparison.csv` 把各级放在一起。
+
+**力矩和 ψ 的算法**（`experiment/wall_crossing/spherical_couette_counter.py`）：
+- v_φ 减去 Stokes 解之后的差和乘积 ⟨v_r v_φ⟩，用 sinθ Σ c_jk T_k(s) P_j(cosθ) 对全部箱做加权最小二乘拟合（s 是间隙里的径向坐标，T 是 Chebyshev 多项式，P 是 Legendre 多项式），再在球面上做 Gauss–Legendre 积分。Stokes 部分的力矩解析给出。
+- 流函数 ψ = Σ c_nk (1 − s²) T_k(s) (1 − μ²) P_n′(μ)，μ = cosθ，对各箱的 (v_ρ, v_z) 拟合：v_r = (∂ψ/∂θ)/(r² sinθ)，v_θ = −(∂ψ/∂r)/(r sinθ)。ψ 在两个球面和转轴上是零。
+- 箱均值不是一点的值，所以拟合时基函数也在箱内取平均。
+- 阶数（径向 × 角向）：`cr_f5` 是 18 × 16，其余 24 × 24，用自检选定。
+- **自检**（`selftest`）：已知流场放在各级自己的粒子位置上，28 个样本，加 5 mm/s 噪声。
+
 ### `strain/`：F20 子午面速度里违反质量守恒的系统偏差（2026-12-09）
 
 报告在 `claude/spherical_couette_strain_report.md`。工具是 `experiment/wall_crossing/spherical_couette_strain.py`。
@@ -367,6 +411,22 @@ V7_DELTA_DENSITY=1 V7_WALL_CROSSING_SPLIT_DISPATCH=0 .venv/Scripts/python.exe -m
 .venv/Scripts/python.exe -m experiment.wall_crossing.spherical_couette finish --data final/f20d --runs f20d
 $STRAIN intervals --runs f5,f10,f20,f20d=f20; $STRAIN slabs --runs f20d=f20
 $STRAIN figures
+# 2026-12-23 两个球反向转动（counter/）：先自检和核对，再运行；cr_f20 用两张卡
+COUNTER=".venv/Scripts/python.exe -m experiment.wall_crossing.spherical_couette_counter"
+OPTIONS="--interval 0.75 --end-time 55.5 --window-start 45 --slab-every 1 --slab-files --slab-start 45 --fast-speed 0.5 --checkpoint --checkpoint-every 20"
+for run in cr_f5 cr_f10 cr_f20; do
+    V7_FLUID_RELAX_DEVICE=1 .venv/Scripts/python.exe -m experiment.wall_crossing.spherical_couette check --run $run --case-cache logs/spherical_couette/${run}_case.pkl
+    $COUNTER selftest --run $run --case-cache logs/spherical_couette/${run}_case.pkl
+done
+for run in cr_f10 cr_f5 cr_f20; do
+    device=1; [ $run = cr_f20 ] && device=0,1
+    V7_DELTA_DENSITY=1 V7_WALL_CROSSING_SPLIT_DISPATCH=0 .venv/Scripts/python.exe -m experiment.wall_crossing.spherical_couette run --run $run         --device $device $OPTIONS --case-cache logs/spherical_couette/${run}_case.pkl
+    $COUNTER gate --name $run
+    .venv/Scripts/python.exe -m experiment.wall_crossing.spherical_couette export --run $run --data counter/$run --field-samples 1000
+    .venv/Scripts/python.exe -m experiment.wall_crossing.spherical_couette finish --data counter/$run --runs $run
+    $COUNTER export --name $run
+done
+$COUNTER table
 ```
 
 运行目录在本机的 `logs/spherical_couette/<run>/`，不入库：`summary.json`、每个区间的累积量 `intervals/`、窗口的累积量 `window.npz`、子午面样本 `slabs.npz`、逐样本的 `samples.csv`。
