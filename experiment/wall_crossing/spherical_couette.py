@@ -379,35 +379,79 @@ class Finished(Exception):
     """The steady test passed (or the time limit): the run ends at this sample."""
 
 
-def read_centred_state(simulators: list, slab_cases: list, timestep: float) -> dict:
-    """hydrostatic.read_fluid_state_of_chain with the velocities at the step boundary the positions belong to,
-    v_n = v_(n-1/2) + a_n dt / 2 (the leapfrog stores v_(n-1/2)), and "half_kick" = a_n dt / 2 (the counter runs)."""
+def centred_state_pieces(simulators: list, slab_cases: list, timestep: float, piece_rows: int):
+    """hydrostatic.read_fluid_state_of_chain for the counter runs, in pieces of piece_rows pool rows, slab after slab
+    (host memory: one slab's float32 read-back and one piece in float64 at a time), with the velocities at the step
+    boundary the positions belong to, v_n = v_(n-1/2) + a_n dt / 2 (the leapfrog stores v_(n-1/2)), and "half_kick" =
+    a_n dt / 2."""
     from experiment.v7.utils.case_v7 import KIND_FLUID
-    parts = []
     for simulator, case in zip(simulators, slab_cases):
         raw = simulator.readback_buffers_batch(["position_voxel_id", "velocity_mass", "density_pressure", "material",
                                                 "acceleration"], density="stored")
         capacity = case.capacities.total_pool_capacity()
         first = simulator.own_first_pid()
         rows = slice(first, first + case.capacities.own_pool_size)
-        position = np.frombuffer(raw["position_voxel_id"], dtype=np.float32)[:capacity * 4].reshape(capacity, 4)[rows]
-        velocity = np.frombuffer(raw["velocity_mass"], dtype=np.float32)[:capacity * 4].reshape(capacity, 4)[rows]
-        density = np.frombuffer(raw["density_pressure"], dtype=np.float32)[:capacity * 2].reshape(capacity, 2)[rows]
-        acceleration = np.frombuffer(raw["acceleration"], dtype=np.float32)[:capacity * 4].reshape(capacity, 4)[rows]
-        material = np.frombuffer(raw["material"], dtype=np.uint32)[:capacity][rows]
+        all_positions = np.frombuffer(raw["position_voxel_id"], dtype=np.float32)[:capacity * 4].reshape(capacity, 4)[rows]
+        all_velocities = np.frombuffer(raw["velocity_mass"], dtype=np.float32)[:capacity * 4].reshape(capacity, 4)[rows]
+        all_densities = np.frombuffer(raw["density_pressure"], dtype=np.float32)[:capacity * 2].reshape(capacity, 2)[rows]
+        all_accelerations = np.frombuffer(raw["acceleration"], dtype=np.float32)[:capacity * 4].reshape(capacity, 4)[rows]
+        all_materials = np.frombuffer(raw["material"], dtype=np.uint32)[:capacity][rows]
         kinds = np.asarray([entry.kind for entry in case.materials])
-        alive = (velocity[:, 3] > 0.0) & (position[:, 3] > 0.5)
-        fluid = alive & (kinds[np.minimum(material, kinds.size - 1)] == KIND_FLUID)
-        half_kick = 0.5 * timestep * acceleration[fluid, 0:3].astype(np.float64)
-        parts.append({"alive": int(alive.sum()), "positions": position[fluid, 0:3].astype(np.float64),
-                      "velocities": velocity[fluid, 0:3].astype(np.float64) + half_kick, "half_kick": half_kick,
-                      "masses": velocity[fluid, 3].astype(np.float64),
-                      "densities": density[fluid, 0].astype(np.float64) + float(simulator.stored_density_offset()),
-                      "pressures": density[fluid, 1].astype(np.float64)})
-    merged = {"alive": sum(part["alive"] for part in parts)}
-    for key in ("positions", "velocities", "half_kick", "masses", "densities", "pressures"):
-        merged[key] = parts[0][key] if len(parts) == 1 else np.concatenate([part.pop(key) for part in parts])
-    return merged
+        density_offset = float(simulator.stored_density_offset())
+        for start in range(0, all_positions.shape[0], piece_rows):
+            piece = slice(start, start + piece_rows)
+            position, velocity, density = all_positions[piece], all_velocities[piece], all_densities[piece]
+            alive = (velocity[:, 3] > 0.0) & (position[:, 3] > 0.5)
+            if not alive.any():
+                continue
+            fluid = alive & (kinds[np.minimum(all_materials[piece], kinds.size - 1)] == KIND_FLUID)
+            half_kick = 0.5 * timestep * all_accelerations[piece][fluid, 0:3].astype(np.float64)
+            yield {"alive": int(alive.sum()), "positions": position[fluid, 0:3].astype(np.float64),
+                   "velocities": velocity[fluid, 0:3].astype(np.float64) + half_kick, "half_kick": half_kick,
+                   "masses": velocity[fluid, 3].astype(np.float64),
+                   "densities": density[fluid, 0].astype(np.float64) + density_offset,
+                   "pressures": density[fluid, 1].astype(np.float64)}
+        del raw, all_positions, all_velocities, all_densities, all_accelerations, all_materials
+
+
+class ReleasedArray:
+    """Stands for a host array the bootstrap has uploaded: its shape. Reading the values raises."""
+
+    def __init__(self, shape: tuple):
+        self.shape = tuple(shape)
+
+    def __array__(self, *_, **__):
+        raise RuntimeError("this host array was released after the bootstrap")
+
+    def __getitem__(self, _):
+        raise RuntimeError("this host array was released after the bootstrap")
+
+
+def release_initial_arrays(case, slab_cases: list) -> None:
+    """The initial particles' host arrays (the case's and the slabs' copies) released, their shapes kept."""
+    for holder in {id(item): item for item in [case.initial] + [slab.initial for slab in slab_cases]}.values():
+        for field in ("positions", "velocities", "material_group"):
+            setattr(holder, field, ReleasedArray(getattr(holder, field).shape))
+
+
+def host_memory_record() -> dict:
+    """This process' private bytes (now, and the peak so far) and the system's available commit and physical memory in
+    GiB; empty where experiment/wall_crossing/host_memory.py cannot measure."""
+    try:
+        from experiment.wall_crossing import host_memory
+        own, system = host_memory.process_memory(-1), host_memory.system_memory()
+        return {"private_gib": own["private_gib"], "private_peak_gib": own["private_peak_gib"],
+                "commit_available_gib": system["commit_available_gib"],
+                "physical_available_gib": system["physical_available_gib"]}
+    except Exception:
+        return {}
+
+
+def host_memory_text() -> str:
+    record = host_memory_record()
+    return "" if not record else (f"private {record['private_gib']:.2f} GiB (peak {record['private_peak_gib']:.2f}), commit "
+                                  f"available {record['commit_available_gib']:.2f}, physical "
+                                  f"{record['physical_available_gib']:.2f}")
 
 
 class Accumulator:
@@ -546,6 +590,7 @@ def dump_pole_walls(case, p: dict, cap_degrees: float, path: pathlib.Path) -> No
 
 
 FAST_HIGH = 0.2                 # m/s: the second count of --fast-speed
+SAMPLE_ROWS = 1 << 20           # counter runs: the pool rows of one piece of a sample (centred_state_pieces)
 FAST_HIGH_COUNTER = 2.0         # the same for the counter-rotating runs: 2 Omega_1 R1 again
 SECTORS = 8                     # counter-rotating runs: azimuthal sectors of the window's sums
 FAST_KEEP = 20000               # --fast-speed: at most this many fast particles kept per sample (the fastest)
@@ -791,6 +836,11 @@ def run(arguments) -> int:
     if counter and (arguments.window_start is None or end_time is None):
         raise SystemExit("a counter-rotating run needs --end-time, --window-start and --interval (the steady test "
                          "counts in viscous times)")
+    if counter and (arguments.pole_cap or arguments.trace_steps):
+        raise SystemExit("a counter-rotating run takes its samples in pieces: no --pole-cap, no --trace-steps")
+    if counter and case.wall_source.sdf is not None:
+        # the loader's curvature arrays (six float64 grids, made again on demand); the solver takes the values only
+        case.wall_source.sdf.__dict__.pop("_hessian", None)
     fluid_count = int(case.initial.positions.shape[0])
     wall_count = int(case.wall_source.count)
     rho_bins = int(math.ceil(OUTER / spacing))
@@ -940,69 +990,135 @@ def run(arguments) -> int:
         # an interval ends at the first sample at or after its end: close the finished intervals first
         while len(intervals) <= index:
             intervals.append(Accumulator(rho_bins * z_bins, profile_bins, counter))
-        state = read_centred_state(simulators, slab_cases, timestep) if counter \
-            else read_fluid_state_of_chain(simulators, slab_cases)
         statuses = [simulator.readback_global_status() for simulator in simulators]
-        positions = state["positions"].astype(np.float64)
-        velocities = state["velocities"].astype(np.float64)
-        masses = state["masses"]
-        rho = np.hypot(positions[:, 0], positions[:, 1])
-        radius = np.linalg.norm(positions, axis=1)
-        safe_rho = np.maximum(rho, 1e-300)
-        e_phi = np.column_stack([-positions[:, 1] / safe_rho, positions[:, 0] / safe_rho])
-        v_phi = e_phi[:, 0] * velocities[:, 0] + e_phi[:, 1] * velocities[:, 1]
-        v_rho = (positions[:, 0] * velocities[:, 0] + positions[:, 1] * velocities[:, 1]) / safe_rho
-        v_z = velocities[:, 2]
-        sin_theta = rho / radius
-        exact = exact_vphi(radius, sin_theta, omega, omega_outer)
         accumulator = intervals[index]
         a, s = accumulator.arrays, accumulator.scalars
-        rho_index = np.clip((rho / spacing).astype(np.int64), 0, rho_bins - 1)
-        z_index = np.clip(((positions[:, 2] + OUTER) / spacing).astype(np.int64), 0, z_bins - 1)
-        flat = rho_index * z_bins + z_index
         size = rho_bins * z_bins
-        a["bin_count"] += np.bincount(flat, minlength=size)
-        a["bin_v"] += np.bincount(flat, weights=v_phi, minlength=size)
-        a["bin_exact"] += np.bincount(flat, weights=exact, minlength=size)
-        a["bin_exact2"] += np.bincount(flat, weights=exact ** 2, minlength=size)
-        a["bin_vrho"] += np.bincount(flat, weights=v_rho, minlength=size)
-        a["bin_vz"] += np.bincount(flat, weights=v_z, minlength=size)
-        if counter:
-            a["bin_vrho_vphi"] += np.bincount(flat, weights=v_rho * v_phi, minlength=size)
-            a["bin_vz_vphi"] += np.bincount(flat, weights=v_z * v_phi, minlength=size)
-            a["bin_rho"] += np.bincount(flat, weights=rho, minlength=size)
-            a["bin_z"] += np.bincount(flat, weights=positions[:, 2], minlength=size)
-            a["bin_halfkick"] += np.bincount(flat, weights=(positions[:, 0] * state["half_kick"][:, 0]
-                                                            + positions[:, 1] * state["half_kick"][:, 1]) / safe_rho,
-                                             minlength=size)
-            if arguments.window_start - 1e-6 <= now < end_time - 1e-6:
-                half = 0 if now < 0.5 * (arguments.window_start + end_time) - 1e-6 else 1
+        # the meridional slab |y| < h of every other sample (--slab-every) from the second interval on (the field)
+        # (--slab-start T, default off: only the samples from T on)
+        keep_slab = index >= 1 and (step // sample_steps) % arguments.slab_every == 0 \
+            and (arguments.slab_start is None or now >= arguments.slab_start - 1e-6)
+        in_window = counter and arguments.window_start - 1e-6 <= now < end_time - 1e-6
+        half = 1 if in_window and now >= 0.5 * (arguments.window_start + end_time) - 1e-6 else 0
+        alive, particles, energy, meridional2, speed_maximum, finite = 0, 0, 0.0, 0.0, 0.0, True
+        inner_distance = outer_distance = math.inf
+        fast_counts, fast_squares, slow_count, largest = np.zeros(4, dtype=np.int64), np.zeros(2), 0, {}
+        fast_parts, slab_parts = [], []
+        # the whole state at once; the counter runs take it in pieces of SAMPLE_ROWS rows
+        for state in (centred_state_pieces(simulators, slab_cases, timestep, SAMPLE_ROWS) if counter
+                      else iter([read_fluid_state_of_chain(simulators, slab_cases)])):
+            positions = state["positions"].astype(np.float64)
+            velocities = state["velocities"].astype(np.float64)
+            masses = state["masses"]
+            rho = np.hypot(positions[:, 0], positions[:, 1])
+            radius = np.linalg.norm(positions, axis=1)
+            safe_rho = np.maximum(rho, 1e-300)
+            e_phi = np.column_stack([-positions[:, 1] / safe_rho, positions[:, 0] / safe_rho])
+            v_phi = e_phi[:, 0] * velocities[:, 0] + e_phi[:, 1] * velocities[:, 1]
+            v_rho = (positions[:, 0] * velocities[:, 0] + positions[:, 1] * velocities[:, 1]) / safe_rho
+            v_z = velocities[:, 2]
+            sin_theta = rho / radius
+            exact = exact_vphi(radius, sin_theta, omega, omega_outer)
+            rho_index = np.clip((rho / spacing).astype(np.int64), 0, rho_bins - 1)
+            z_index = np.clip(((positions[:, 2] + OUTER) / spacing).astype(np.int64), 0, z_bins - 1)
+            flat = rho_index * z_bins + z_index
+            a["bin_count"] += np.bincount(flat, minlength=size)
+            a["bin_v"] += np.bincount(flat, weights=v_phi, minlength=size)
+            a["bin_exact"] += np.bincount(flat, weights=exact, minlength=size)
+            a["bin_exact2"] += np.bincount(flat, weights=exact ** 2, minlength=size)
+            a["bin_vrho"] += np.bincount(flat, weights=v_rho, minlength=size)
+            a["bin_vz"] += np.bincount(flat, weights=v_z, minlength=size)
+            if counter:
+                a["bin_vrho_vphi"] += np.bincount(flat, weights=v_rho * v_phi, minlength=size)
+                a["bin_vz_vphi"] += np.bincount(flat, weights=v_z * v_phi, minlength=size)
+                a["bin_rho"] += np.bincount(flat, weights=rho, minlength=size)
+                a["bin_z"] += np.bincount(flat, weights=positions[:, 2], minlength=size)
+                a["bin_halfkick"] += np.bincount(flat, weights=(positions[:, 0] * state["half_kick"][:, 0]
+                                                                + positions[:, 1] * state["half_kick"][:, 1]) / safe_rho,
+                                                 minlength=size)
+            if in_window:
                 sector = np.floor((np.arctan2(positions[:, 1], positions[:, 0]) + math.pi)
                                   / (2.0 * math.pi / SECTORS)).astype(np.int64) % SECTORS
                 sector_flat = sector * size + flat
                 for column, weights in enumerate((None, v_phi, exact, v_rho, v_z)):
                     sector_sums[half, column] += np.bincount(sector_flat, weights=weights,
                                                              minlength=SECTORS * size).reshape(SECTORS, size)
-                sector_samples[half] += 1
-        radial = np.clip(((radius - INNER) / profile_width).astype(np.int64), 0, profile_bins - 1)
-        for label, chosen in (("equator", np.abs(positions[:, 2]) < support),
-                              ("theta45", (positions[:, 2] > 0.0) & (np.abs(positions[:, 2] - rho) / math.sqrt(2.0)
-                                                                     < support))):
-            a[f"{label}_count"] += np.bincount(radial[chosen], minlength=profile_bins)
-            a[f"{label}_v"] += np.bincount(radial[chosen], weights=v_phi[chosen], minlength=profile_bins)
-            a[f"{label}_exact"] += np.bincount(radial[chosen], weights=exact[chosen], minlength=profile_bins)
+            radial = np.clip(((radius - INNER) / profile_width).astype(np.int64), 0, profile_bins - 1)
+            for label, chosen in (("equator", np.abs(positions[:, 2]) < support),
+                                  ("theta45", (positions[:, 2] > 0.0) & (np.abs(positions[:, 2] - rho) / math.sqrt(2.0)
+                                                                         < support))):
+                a[f"{label}_count"] += np.bincount(radial[chosen], minlength=profile_bins)
+                a[f"{label}_v"] += np.bincount(radial[chosen], weights=v_phi[chosen], minlength=profile_bins)
+                a[f"{label}_exact"] += np.bincount(radial[chosen], weights=exact[chosen], minlength=profile_bins)
+            particles += int(positions.shape[0])
+            s["sse"] += float(((v_phi - exact) ** 2).sum())
+            s["exact2"] += float((exact ** 2).sum())
+            meridional2 += float((v_rho ** 2 + v_z ** 2).sum())
+            energy += float(0.5 * (masses * (velocities ** 2).sum(axis=1)).sum())
+            inner_distance = min(inner_distance, float((radius - INNER).min()))
+            outer_distance = min(outer_distance, float((OUTER - radius).min()))
+            alive += int(state["alive"])
+            shell = (radius > INNER) & (radius < INNER + 2.0 * support)
+            regressors = np.column_stack([rho[shell], rho[shell] / radius[shell] ** 3])
+            accumulator.shell_normal += regressors.T @ regressors
+            accumulator.shell_moment += regressors.T @ v_phi[shell]
+            s["shell_particles"] += int(shell.sum())
+            off_axis = rho >= 2.0 * support
+            regressors = np.column_stack([np.ones(int(off_axis.sum())), 1.0 / radius[off_axis] ** 3])
+            accumulator.fit_normal += regressors.T @ regressors
+            accumulator.fit_moment += regressors.T @ (v_phi[off_axis] / rho[off_axis])
+            s["fit_particles"] += int(off_axis.sum())
+            speed = np.sqrt((velocities ** 2).sum(axis=1))
+            speed_maximum = max(speed_maximum, float(speed.max()))
+            finite = finite and bool(np.isfinite(velocities).all())
+            if arguments.pole_cap:             # not with a counter run: the state is one piece here
+                chosen = pole_cap_rows(positions, p, arguments.pole_cap)
+                pole_samples.append({"time": now, "step": step, "positions": positions[chosen].astype(np.float32),
+                                     "velocities": velocities[chosen].astype(np.float32),
+                                     "densities": state["densities"][chosen].astype(np.float32),
+                                     "pressures": state["pressures"][chosen].astype(np.float32),
+                                     "masses": masses[chosen].astype(np.float32)})
+            if arguments.fast_speed or tracer is not None:
+                meridional = np.hypot(v_rho, v_z)
+            if arguments.fast_speed:
+                fast = meridional > arguments.fast_speed
+                fast_counts += (int((speed > arguments.fast_speed).sum()), int((speed > fast_high).sum()),
+                                int(fast.sum()), int((meridional > fast_high).sum()))
+                fast_squares += (float((meridional ** 2).sum()), float((meridional[~fast] ** 2).sum()))
+                slow_count += int((~fast).sum())
+                for label, values in (("speed", speed), ("meridional", meridional)):
+                    chosen_row = int(np.argmax(values))
+                    if label not in largest or values[chosen_row] > largest[label][f"{label}_maximum"]:
+                        entry = {f"{label}_maximum": float(values[chosen_row])}
+                        for axis, axis_name in enumerate("xyz"):
+                            entry[f"{label}_{axis_name}"] = float(positions[chosen_row, axis])
+                        for axis, axis_name in enumerate("xyz"):
+                            entry[f"{label}_v{axis_name}"] = float(velocities[chosen_row, axis])
+                        entry[f"{label}_density"] = float(state["densities"][chosen_row])
+                        entry[f"{label}_pressure"] = float(state["pressures"][chosen_row])
+                        largest[label] = entry
+                keep = np.flatnonzero(fast)
+                fast_parts.append({"meridional": meridional[keep], "positions": positions[keep].astype(np.float32),
+                                   "velocities": velocities[keep].astype(np.float32),
+                                   "densities": state["densities"][keep].astype(np.float32),
+                                   "pressures": state["pressures"][keep].astype(np.float32)})
+            if tracer is not None:             # not with a counter run either
+                tracer.consider(step, positions, velocities, meridional)
+            if keep_slab:
+                in_slab = np.abs(positions[:, 1]) < support
+                slab_parts.append({"positions": positions[in_slab].astype(np.float32),
+                                   "volumes": (masses[in_slab] / state["densities"][in_slab]).astype(np.float32),
+                                   "velocities": velocities[in_slab].astype(np.float32),
+                                   "densities": state["densities"][in_slab].astype(np.float32),
+                                   "pressures": state["pressures"][in_slab].astype(np.float32)})
+        if in_window:
+            sector_samples[half] += 1
         s["samples"] += 1
-        s["particles"] += int(positions.shape[0])
-        s["sse"] += float(((v_phi - exact) ** 2).sum())
-        s["exact2"] += float((exact ** 2).sum())
-        s["meridional2"] += float((v_rho ** 2 + v_z ** 2).sum())
-        energy = float(0.5 * (masses * (velocities ** 2).sum(axis=1)).sum())
+        s["particles"] += particles
+        s["meridional2"] += meridional2
         s["energy"] += energy
-        inner_distance = float((radius - INNER).min())
-        outer_distance = float((OUTER - radius).min())
         s["wall_distance_inner_min"] = min(s["wall_distance_inner_min"], inner_distance)
         s["wall_distance_outer_min"] = min(s["wall_distance_outer_min"], outer_distance)
-        alive = int(state["alive"])
         s["alive_min"] = alive if s["alive_min"] is None else min(s["alive_min"], alive)
         gradient = int(sum(status.get("wall_crossing_gradient_fallback_count", 0) for status in statuses))
         correction = int(sum(status.get("correction_fallback_count", 0) for status in statuses))
@@ -1012,76 +1128,35 @@ def run(arguments) -> int:
         s["overflow"] = max(s["overflow"], overflow)
         s["first_time"] = now if s["first_time"] is None else s["first_time"]
         s["last_time"] = now
-        shell = (radius > INNER) & (radius < INNER + 2.0 * support)
-        regressors = np.column_stack([rho[shell], rho[shell] / radius[shell] ** 3])
-        accumulator.shell_normal += regressors.T @ regressors
-        accumulator.shell_moment += regressors.T @ v_phi[shell]
-        s["shell_particles"] += int(shell.sum())
-        off_axis = rho >= 2.0 * support
-        regressors = np.column_stack([np.ones(int(off_axis.sum())), 1.0 / radius[off_axis] ** 3])
-        accumulator.fit_normal += regressors.T @ regressors
-        accumulator.fit_moment += regressors.T @ (v_phi[off_axis] / rho[off_axis])
-        s["fit_particles"] += int(off_axis.sum())
         history.append({"step": step, "time": now, "alive": alive, "kinetic_energy": energy,
-                        "speed_maximum": float(np.sqrt((velocities ** 2).sum(axis=1)).max()),
+                        "speed_maximum": speed_maximum,
                         "wall_distance_inner_over_dx": inner_distance / spacing,
                         "wall_distance_outer_over_dx": outer_distance / spacing,
                         "gradient_fallbacks": gradient, "correction_fallbacks": correction, "overflow": overflow,
-                        **({"meridional_rms_particles": float(np.sqrt(np.mean(v_rho ** 2 + v_z ** 2)))}
-                           if counter else {})})
-        if arguments.pole_cap:
-            chosen = pole_cap_rows(positions, p, arguments.pole_cap)
-            pole_samples.append({"time": now, "step": step, "positions": positions[chosen].astype(np.float32),
-                                 "velocities": velocities[chosen].astype(np.float32),
-                                 "densities": state["densities"][chosen].astype(np.float32),
-                                 "pressures": state["pressures"][chosen].astype(np.float32),
-                                 "masses": masses[chosen].astype(np.float32)})
-        if arguments.fast_speed or tracer is not None:
-            meridional = np.hypot(v_rho, v_z)
+                        **({"meridional_rms_particles": math.sqrt(meridional2 / particles)} if counter else {})})
         if arguments.fast_speed:
-            speed = np.sqrt((velocities ** 2).sum(axis=1))
-            fast = meridional > arguments.fast_speed
-            row = {"step": step, "time": now, "particles": int(positions.shape[0]),
-                   "count_speed_above_fast": int((speed > arguments.fast_speed).sum()),
-                   "count_speed_above_high": int((speed > fast_high).sum()),
-                   "count_meridional_above_fast": int(fast.sum()),
-                   "count_meridional_above_high": int((meridional > fast_high).sum()),
-                   "meridional_rms": float(np.sqrt(np.mean(meridional ** 2))),
-                   "meridional_rms_without_fast": float(np.sqrt(np.mean(meridional[~fast] ** 2)))}
-            for label, chosen_row in (("speed", int(np.argmax(speed))), ("meridional", int(np.argmax(meridional)))):
-                row[f"{label}_maximum"] = float((speed if label == "speed" else meridional)[chosen_row])
-                for axis, axis_name in enumerate("xyz"):
-                    row[f"{label}_{axis_name}"] = float(positions[chosen_row, axis])
-                for axis, axis_name in enumerate("xyz"):
-                    row[f"{label}_v{axis_name}"] = float(velocities[chosen_row, axis])
-                row[f"{label}_density"] = float(state["densities"][chosen_row])
-                row[f"{label}_pressure"] = float(state["pressures"][chosen_row])
-            fast_rows.append(row)
-            keep = np.flatnonzero(fast)
-            if keep.size > FAST_KEEP:
-                keep = keep[np.argsort(meridional[keep])[-FAST_KEEP:]]
-            fast_samples.append({"time": now, "step": step, "positions": positions[keep].astype(np.float32),
-                                 "velocities": velocities[keep].astype(np.float32),
-                                 "densities": state["densities"][keep].astype(np.float32),
-                                 "pressures": state["pressures"][keep].astype(np.float32)})
-        if tracer is not None:
-            tracer.consider(step, positions, velocities, meridional)
-        if alive != fluid_count or not np.isfinite(velocities).all():
-            raise RuntimeError(f"step {step}: alive {alive} of {fluid_count}, finite {bool(np.isfinite(velocities).all())}")
-        # the meridional slab |y| < h of every other sample (--slab-every) from the second interval on (the field)
-        # (--slab-start T, default off: only the samples from T on)
-        if index >= 1 and (step // sample_steps) % arguments.slab_every == 0 \
-                and (arguments.slab_start is None or now >= arguments.slab_start - 1e-6):
-            in_slab = np.abs(positions[:, 1]) < support
-            slab = {"time": now, "interval": index,
-                    "positions": positions[in_slab].astype(np.float32),
-                    "volumes": (masses[in_slab] / state["densities"][in_slab]).astype(np.float32),
-                    "velocities": velocities[in_slab].astype(np.float32)}
+            fast_rows.append({"step": step, "time": now, "particles": particles,
+                              "count_speed_above_fast": int(fast_counts[0]), "count_speed_above_high": int(fast_counts[1]),
+                              "count_meridional_above_fast": int(fast_counts[2]),
+                              "count_meridional_above_high": int(fast_counts[3]),
+                              "meridional_rms": float(np.sqrt(fast_squares[0] / particles)),
+                              "meridional_rms_without_fast": float(np.sqrt(fast_squares[1] / max(slow_count, 1))),
+                              **largest["speed"], **largest["meridional"]})
+            kept = {key: np.concatenate([part[key] for part in fast_parts]) for key in fast_parts[0]}
+            strongest = kept.pop("meridional")
+            if strongest.size > FAST_KEEP:
+                order = np.argsort(strongest)[-FAST_KEEP:]
+                kept = {key: values[order] for key, values in kept.items()}
+            fast_samples.append({"time": now, "step": step, **kept})
+        if alive != fluid_count or not finite:
+            raise RuntimeError(f"step {step}: alive {alive} of {fluid_count}, finite {finite}")
+        if keep_slab:
+            whole = {key: np.concatenate([part[key] for part in slab_parts]) for key in slab_parts[0]}
+            slab = {"time": now, "interval": index, **{key: whole[key] for key in ("positions", "volumes", "velocities")}}
             if arguments.slab_files:
                 file_name = f"slab_{step:09d}.npz"
                 np.savez_compressed(slab_directory / file_name, time=np.array(now), step=np.array(step),
-                                    interval=np.array(index), densities=state["densities"][in_slab].astype(np.float32),
-                                    pressures=state["pressures"][in_slab].astype(np.float32),
+                                    interval=np.array(index), densities=whole["densities"], pressures=whole["pressures"],
                                     **{key: slab[key] for key in ("positions", "volumes", "velocities")})
                 slab = {"time": now, "interval": index, "file": file_name}
             slabs.append(slab)
@@ -1115,7 +1190,7 @@ def run(arguments) -> int:
             if counter:
                 print(f"[spherical_couette] t = {now:.3f}: e {errors[-1]:.4e}, kinetic energy {energy:.6f} J, meridional "
                       f"rms {intervals[complete - 1].measures(p)['vmerid_rms']:.5f}, largest |v| "
-                      f"{history[-1]['speed_maximum']:.4f} m/s", flush=True)
+                      f"{history[-1]['speed_maximum']:.4f} m/s; {host_memory_text()}", flush=True)
             else:
                 print(f"[spherical_couette] t = {now:.2f}: e per interval {['%.4e' % value for value in errors]}, "
                       f"steady start {start}", flush=True)
@@ -1123,6 +1198,10 @@ def run(arguments) -> int:
         if arguments.checkpoint and index >= 1 and s["samples"] == 1 and index % arguments.checkpoint_every == 0:
             save_checkpoint(step, simulators)
         clock["last_end"] = time.perf_counter()
+
+    def on_ready(simulators: list, slab_cases: list) -> None:
+        release_initial_arrays(case, slab_cases)
+        print(f"[spherical_couette] bootstrapped, the initial host arrays released: {host_memory_text()}", flush=True)
 
     end_reason = "time limit"
     started = time.perf_counter()
@@ -1133,7 +1212,8 @@ def run(arguments) -> int:
         try:
             run_chain(case, devices, total_steps, sample_steps, on_sample, expected_uuids=arguments.uuid or None,
                       application_name="spherical_couette", check_cadence=1 if tracer is not None else 0,
-                      on_check=tracer.on_check if tracer is not None else None, restart=restart)
+                      on_check=tracer.on_check if tracer is not None else None, restart=restart,
+                      on_ready=on_ready if counter else None)
         except Finished as finished:
             end_reason = str(finished) if end_time is not None else f"steady: {finished}"
         log.extra["end_reason"] = end_reason
@@ -1211,6 +1291,7 @@ def run(arguments) -> int:
                "window_intervals": arguments.window_intervals or None, "case_source": case_source,
                "resumed_from": resumed_from, "elapsed_seconds_all_segments": elapsed_total,
                "checkpoint_seconds": clock["checkpoint_seconds"], "mesh_triangles": mesh_triangles(p["ratio"]),
+               **({"host_memory_at_end": host_memory_record(), "sample_rows": SAMPLE_ROWS} if counter else {}),
                "trace": None if tracer is None else {"steps": arguments.trace_steps, "trigger": arguments.trace_speed,
                                                      "events": tracer.summaries, "check_cadence": 1}}
     (out / "summary.json").write_text(json.dumps(summary, indent=1), encoding="utf-8", newline="\n")
