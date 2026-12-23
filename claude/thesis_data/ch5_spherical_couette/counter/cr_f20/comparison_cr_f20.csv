@@ -1,0 +1,11 @@
+# counter-rotating spheres cr_f20, t = 45-55.5 s (28 samples), against the reference solution (axisymmetric spectral method, the brief's section 4, Re = 125); difference = value / reference - 1
+quantity,value,reference,difference_percent,meaning
+torque_over_stokes,1.14898,1.1475,0.129,"torque / Stokes torque (flux through 9 spheres, mean)"
+vmerid_rms,0.0391954,0.0391,0.244,"meridional speed, rms of the (rho, z) bins' averages / (Omega_1 R1)"
+vmerid_rms_of_fit,0.0392119,0.0391,0.286,the same of the stream-function fit (volume rms)
+vmerid_max,0.0913658,0.091,0.402,"meridional speed, largest bin average / (Omega_1 R1)"
+vmerid_max_of_fit,0.0914325,0.091,0.475,the same of the stream-function fit
+psi_outer,0.00257219,0.002575,-0.109,"outer vortex, extreme psi / (Omega_1 R2^3), mean of the hemispheres"
+psi_inner,-0.000749625,-0.000747,0.351,"inner vortex, extreme psi / (Omega_1 R2^3), mean of the hemispheres"
+vphi_difference,0.191546,0.187,2.431,"rms of v_phi - Stokes over the rms of Stokes, (rho, z) bins' averages weighted by particles"
+vphi_difference_of_fit,0.19156,0.187,2.438,the same of the fit of v_phi - Stokes (volume rms)

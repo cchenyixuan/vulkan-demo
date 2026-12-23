@@ -269,9 +269,8 @@
 | `cr_f10` | 10 | 0.0125 | 7.5e-4 | 0.0192 | 500 | 74 000 | 本机一张 |
 | `cr_f20` | 20 | 0.00625 | 3.75e-4 | 0.0384 | 1000 | 148 000 | 本机两张 |
 
-（`cr_f20` 正在跑，数据跑完后补上。）
-
 - **样本**：每 0.375 s 一个（样本只能取在整理边界上，所以整理间隔随 Δt 改）。跑到 55.5 s，窗口 45–55.5 s，28 个样本：45.0、45.375、……、55.125 s。55.5 s 的样本只用来结束运行，不进窗口。
+- **`cr_f20` 分两段跑完**：第一段在 t = 37.5 s 被停掉，第二段从 t = 30 s 的检查点接着跑。各文件里 30 s 之后的数据都来自第二段。
 - **速度是整步的。** 跳蛙格式存的是半步速度 v_(n−1/2)。这里每个样本都加上 a_nΔt/2，换到与位置同一时刻的 v_n。`final/` 用的是存储值；`bins_*.npz` 里的 `v_rho_half_kick` 可以换回去。
 - **Stokes 解**：v_φ = r sinθ (A + B/r³)，B = (Ω₁ − Ω₂)R₁³R₂³/(R₂³ − R₁³)，A = Ω₁ − B/R₁³。力矩 8πμB = 43.0847 N·m。
 - **注意**：`runs.csv` 和 `history_*.csv` 里的 `torque_wall`、`torque_fit` 假定 ω = A + B/r³，在这里不成立，不要用；力矩用 `torque_flux_*.csv`。`vphi_error` 在这里是流动本身与 Stokes 解的差，不是误差。
@@ -411,7 +410,7 @@ V7_DELTA_DENSITY=1 V7_WALL_CROSSING_SPLIT_DISPATCH=0 .venv/Scripts/python.exe -m
 .venv/Scripts/python.exe -m experiment.wall_crossing.spherical_couette finish --data final/f20d --runs f20d
 $STRAIN intervals --runs f5,f10,f20,f20d=f20; $STRAIN slabs --runs f20d=f20
 $STRAIN figures
-# 2026-12-23 两个球反向转动（counter/）：先自检和核对，再运行；cr_f20 用两张卡
+# 2026-12-23 两个球反向转动（counter/）：先自检和核对，再运行；cr_f20 用两张卡（实际用 --checkpoint-every 10，中途用 --resume 续跑过一次）
 COUNTER=".venv/Scripts/python.exe -m experiment.wall_crossing.spherical_couette_counter"
 OPTIONS="--interval 0.75 --end-time 55.5 --window-start 45 --slab-every 1 --slab-files --slab-start 45 --fast-speed 0.5 --checkpoint --checkpoint-every 20"
 for run in cr_f5 cr_f10 cr_f20; do
@@ -420,7 +419,7 @@ for run in cr_f5 cr_f10 cr_f20; do
 done
 for run in cr_f10 cr_f5 cr_f20; do
     device=1; [ $run = cr_f20 ] && device=0,1
-    V7_DELTA_DENSITY=1 V7_WALL_CROSSING_SPLIT_DISPATCH=0 .venv/Scripts/python.exe -m experiment.wall_crossing.spherical_couette run --run $run         --device $device $OPTIONS --case-cache logs/spherical_couette/${run}_case.pkl
+    V7_DELTA_DENSITY=1 V7_WALL_CROSSING_SPLIT_DISPATCH=0 .venv/Scripts/python.exe -m experiment.wall_crossing.spherical_couette run --run $run --device $device $OPTIONS --case-cache logs/spherical_couette/${run}_case.pkl
     $COUNTER gate --name $run
     .venv/Scripts/python.exe -m experiment.wall_crossing.spherical_couette export --run $run --data counter/$run --field-samples 1000
     .venv/Scripts/python.exe -m experiment.wall_crossing.spherical_couette finish --data counter/$run --runs $run
