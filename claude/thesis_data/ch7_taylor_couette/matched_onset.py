@@ -19,7 +19,10 @@ main()).
                               two groups whose inner cylinder turns with the micro-structure (micro_rotation: follow,
                               2026-12-24), and ratio_to_newtonian = zero / matched Newtonian zero, the measured
                               Re_c / Re_c,N. data/matched_onset.json keeps the 16 runs of case B3 (of the follow runs
-                              only Re 85 and 109, d / l = 2).
+                              only Re 85 and 109, d / l = 2). fits_twelve_cells: the same three sets taken only from
+                              the runs whose 12 cells fill the height (Re 100 and 104 of d / l = 2 pass the torque
+                              criterion with 10 cells); "fits" stays the rule of section 4.1. A set whose matched
+                              Newtonian iteration does not settle has "matched": what it did, and no corrected onset.
 
 Run from the repository root after quicklook.py:  python claude/thesis_data/ch7_taylor_couette/matched_onset.py [follow]
 """
@@ -40,6 +43,7 @@ THEORY = {(2, "zero"): 102.1, (4, "zero"): 91.8, (2, "follow"): 94.9, (4, "follo
 FOLLOW_THEORY = {(2, "follow"): 94.85, (4, "follow"): 84.15}
 FOLLOW_OUTPUT = HERE / "data" / "matched_onset_follow.json"
 B3_FOLLOW_RUNS = ("re085_n20_m2_follow", "re109_n20_m2_follow")      # the follow runs of case B3 (2026-12-15)
+FULL_HEIGHT_CELLS = 12         # end plates at z = +-6 d: twelve cells fill the height
 
 
 def group_key(row: dict) -> tuple:
@@ -53,15 +57,60 @@ def line_zero(reynolds_numbers, squared_amplitudes) -> float:
 
 
 def matched_newtonian_zero(ratios, newtonian_reynolds, newtonian_squared_amplitudes, first_guess: float) -> tuple:
-    newtonian_zero = first_guess
+    """(zero, points, failure). failure is None when the iteration settled; otherwise it says what the iteration did
+    and the zero means nothing: the matched points left the Newtonian runs with vortices (outside them the
+    interpolation is flat), or the iteration kept alternating (the Newtonian A^2 has a kink at Re 73)."""
+    newtonian_zero, history = first_guess, []
     for iteration_index in range(200):
         points = ratios * newtonian_zero
+        if points.min() < newtonian_reynolds[0] or points.max() > newtonian_reynolds[-1]:
+            return newtonian_zero, points, ("the matched points leave the Newtonian runs with vortices (Re "
+                                            f"{newtonian_reynolds[0]:g} to {newtonian_reynolds[-1]:g}): points "
+                                            + ", ".join(f"{value:.2f}" for value in points) + " after zeros "
+                                            + ", ".join(f"{value:.2f}" for value in [first_guess] + history))
         values = np.interp(points, newtonian_reynolds, newtonian_squared_amplitudes)
         updated = line_zero(points, values)
         if abs(updated - newtonian_zero) < 1e-9:
-            break
+            return newtonian_zero, points, None
+        history.append(updated)
         newtonian_zero = updated
-    return newtonian_zero, points
+    return newtonian_zero, points, ("not converged in 200 iterations: the zero alternates between "
+                                    f"{min(history[-2:]):.2f} and {max(history[-2:]):.2f}")
+
+
+def fit_sets(above: list, follow: bool, theory: float, theory_newtonian: float, newtonian_reynolds,
+             newtonian_squared_amplitudes, title: str) -> dict:
+    """The three fitting sets of the runs `above` (sorted by Re): first two, first three, second and third."""
+    # (runs taken, number of runs the set needs)
+    fitting_sets = {"first_two": (above[:2], 2), "first_three": (above[:3], 3), "second_and_third": (above[1:3], 2)}
+    entries = {}
+    for label, (fitted, needed) in fitting_sets.items():
+        if len(fitted) < needed:
+            continue
+        reynolds_numbers = np.array([row["parameters"]["reynolds"] for row in fitted], float)
+        micropolar_zero = line_zero(reynolds_numbers, [row["amplitude"] ** 2 for row in fitted])
+        ratios = reynolds_numbers / micropolar_zero
+        newtonian_zero, newtonian_points, failure = matched_newtonian_zero(
+            ratios, newtonian_reynolds, newtonian_squared_amplitudes, theory_newtonian)
+        if failure is not None:
+            entries[label] = {"runs": [row["name"] for row in fitted], "zero": micropolar_zero,
+                              "ratios": ratios.tolist(), "matched": failure}
+            print(f"{title} {label:16s} Re {reynolds_numbers.astype(int).tolist()}: zero {micropolar_zero:7.2f}; "
+                  f"no matched Newtonian zero - {failure}")
+            continue
+        corrected = micropolar_zero * theory_newtonian / newtonian_zero
+        entries[label] = {"runs": [row["name"] for row in fitted], "zero": micropolar_zero,
+                          "ratios": ratios.tolist(), "newtonian_points": newtonian_points.tolist(),
+                          "newtonian_zero": newtonian_zero,
+                          "newtonian_bias": newtonian_zero / theory_newtonian - 1.0,
+                          "corrected": corrected, "deviation_from_theory": corrected / theory - 1.0}
+        if follow:
+            entries[label]["ratio_to_newtonian"] = micropolar_zero / newtonian_zero
+        print(f"{title} {label:16s} Re {reynolds_numbers.astype(int).tolist()}: "
+              f"zero {micropolar_zero:7.2f}; Newtonian at {np.round(newtonian_points, 1).tolist()} -> "
+              f"{newtonian_zero:6.2f} ({100 * (newtonian_zero / theory_newtonian - 1):+.2f} %); corrected "
+              f"{corrected:7.2f}, theory {theory}, {100 * (corrected / theory - 1):+.2f} %")
+    return entries
 
 
 def main(follow: bool = False) -> None:
@@ -84,30 +133,15 @@ def main(follow: bool = False) -> None:
         theory = theories[(gap_over_length, inner_rotation)]
         above = sorted((row for row in rows if row["torque_middle_over_laminar"] > VORTEX_THRESHOLD),
                        key=lambda row: row["parameters"]["reynolds"])
-        # (runs taken, number of runs the set needs)
-        fitting_sets = {"first_two": (above[:2], 2), "first_three": (above[:3], 3), "second_and_third": (above[1:3], 2)}
-        entries = {}
-        for label, (fitted, needed) in fitting_sets.items():
-            if len(fitted) < needed:
-                continue
-            reynolds_numbers = np.array([row["parameters"]["reynolds"] for row in fitted], float)
-            micropolar_zero = line_zero(reynolds_numbers, [row["amplitude"] ** 2 for row in fitted])
-            ratios = reynolds_numbers / micropolar_zero
-            newtonian_zero, newtonian_points = matched_newtonian_zero(
-                ratios, newtonian_reynolds, newtonian_squared_amplitudes, theory_newtonian)
-            corrected = micropolar_zero * theory_newtonian / newtonian_zero
-            entries[label] = {"runs": [row["name"] for row in fitted], "zero": micropolar_zero,
-                              "ratios": ratios.tolist(), "newtonian_points": newtonian_points.tolist(),
-                              "newtonian_zero": newtonian_zero,
-                              "newtonian_bias": newtonian_zero / theory_newtonian - 1.0,
-                              "corrected": corrected, "deviation_from_theory": corrected / theory - 1.0}
-            if follow:
-                entries[label]["ratio_to_newtonian"] = micropolar_zero / newtonian_zero
-            print(f"m{gap_over_length} {inner_rotation:6s} {label:16s} Re {reynolds_numbers.astype(int).tolist()}: "
-                  f"zero {micropolar_zero:7.2f}; Newtonian at {np.round(newtonian_points, 1).tolist()} -> "
-                  f"{newtonian_zero:6.2f} ({100 * (newtonian_zero / theory_newtonian - 1):+.2f} %); corrected "
-                  f"{corrected:7.2f}, theory {theory}, {100 * (corrected / theory - 1):+.2f} %")
-        result["groups"][f"m{gap_over_length}_{inner_rotation}"] = {"theory": theory, "fits": entries,
+        selections = [("fits", above, "")]
+        if follow:
+            selections.append(("fits_twelve_cells", [row for row in above if row["cells"] >= FULL_HEIGHT_CELLS],
+                               " (12 cells)"))
+        fits = {}
+        for fits_key, taken, note in selections:
+            fits[fits_key] = fit_sets(taken, follow, theory, theory_newtonian, newtonian_reynolds,
+                                      newtonian_squared_amplitudes, f"m{gap_over_length} {inner_rotation:6s}{note}")
+        result["groups"][f"m{gap_over_length}_{inner_rotation}"] = {"theory": theory, **fits,
                                                                      "above": [row["name"] for row in above]}
         above_by_group[f"m{gap_over_length}_{inner_rotation}"] = above
     # a group with a single run above the onset has no line; its onset is estimated by the amplitude alone: the
@@ -121,7 +155,7 @@ def main(follow: bool = False) -> None:
         estimates = {}
         for reference_key, reference_above in above_by_group.items():
             reference_fit = result["groups"][reference_key]["fits"].get("first_three")
-            if reference_fit is None:
+            if reference_fit is None or "corrected" not in reference_fit:
                 continue
             reference_reynolds = [row["parameters"]["reynolds"] for row in reference_above]
             reference_squared_amplitudes = [row["amplitude"] ** 2 for row in reference_above]

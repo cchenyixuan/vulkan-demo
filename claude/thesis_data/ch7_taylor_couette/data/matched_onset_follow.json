@@ -16,6 +16,32 @@
    "fits": {
     "first_two": {
      "runs": [
+      "re100_n20_m2_follow",
+      "re104_n20_m2_follow"
+     ],
+     "zero": 94.57763912957806,
+     "ratios": [
+      1.0573323770853797,
+      1.099625672168795
+     ],
+     "matched": "the matched points leave the Newtonian runs with vortices (Re 72 to 150): points 71.96, 74.84 after zeros 68.20, 69.85, 68.06"
+    },
+    "first_three": {
+     "runs": [
+      "re100_n20_m2_follow",
+      "re104_n20_m2_follow",
+      "re109_n20_m2_follow"
+     ],
+     "zero": 96.55383491413907,
+     "ratios": [
+      1.035691643826736,
+      1.0771193095798055,
+      1.1289038917711423
+     ],
+     "matched": "the matched points leave the Newtonian runs with vortices (Re 72 to 150): points 70.63, 73.46, 76.99 after zeros 68.20"
+    },
+    "second_and_third": {
+     "runs": [
       "re104_n20_m2_follow",
       "re109_n20_m2_follow"
      ],
@@ -24,40 +50,11 @@
       1.0560659744153789,
       1.106838377031503
      ],
-     "newtonian_points": [
-      73.5972648846924,
-      77.13559492722568
-     ],
-     "newtonian_zero": 68.0608587543647,
-     "newtonian_bias": -0.0020401942175264365,
-     "corrected": 98.68002236329058,
-     "deviation_from_theory": 0.04037978242794504,
-     "ratio_to_newtonian": 1.4469211490218559
-    },
-    "first_three": {
-     "runs": [
-      "re104_n20_m2_follow",
-      "re109_n20_m2_follow",
-      "re119_n20_m2_follow"
-     ],
-     "zero": 96.35312725901314,
-     "ratios": [
-      1.0793629948349346,
-      1.1312554465096911,
-      1.2350403498592042
-     ],
-     "newtonian_points": [
-      73.17418784542042,
-      76.69217764568103,
-      83.72815724620223
-     ],
-     "newtonian_zero": 67.79386378408391,
-     "newtonian_bias": -0.005955076479708055,
-     "corrected": 96.93035493586144,
-     "deviation_from_theory": 0.021933104226267375,
-     "ratio_to_newtonian": 1.421266201405593
-    },
-    "second_and_third": {
+     "matched": "the matched points leave the Newtonian runs with vortices (Re 72 to 150): points 71.87, 75.33 after zeros 68.20, 69.84, 68.06"
+    }
+   },
+   "fits_twelve_cells": {
+    "first_two": {
      "runs": [
       "re109_n20_m2_follow",
       "re119_n20_m2_follow"
@@ -76,17 +73,127 @@
      "corrected": 95.12758427774959,
      "deviation_from_theory": 0.002926560651023591,
      "ratio_to_newtonian": 1.394832614043249
+    },
+    "first_three": {
+     "runs": [
+      "re109_n20_m2_follow",
+      "re119_n20_m2_follow",
+      "re133_n20_m2_follow"
+     ],
+     "zero": 92.33927316591998,
+     "ratios": [
+      1.1804294777601636,
+      1.2887257601234814,
+      1.4403405554321262
+     ],
+     "newtonian_points": [
+      78.29404103429381,
+      85.47698057872444,
+      95.53309594092731
+     ],
+     "newtonian_zero": 66.32674167274682,
+     "newtonian_bias": -0.027467130898140457,
+     "corrected": 94.94720034624218,
+     "deviation_from_theory": 0.001024779612463833,
+     "ratio_to_newtonian": 1.3921876883613222
+    },
+    "second_and_third": {
+     "runs": [
+      "re119_n20_m2_follow",
+      "re133_n20_m2_follow"
+     ],
+     "zero": 90.46028598088937,
+     "ratios": [
+      1.3154944040873353,
+      1.4702584516270218
+     ],
+     "newtonian_points": [
+      85.67896798732139,
+      95.75884657406507
+     ],
+     "newtonian_zero": 65.13062140067696,
+     "newtonian_bias": -0.04500555130972206,
+     "corrected": 94.72336316190177,
+     "deviation_from_theory": -0.0013351274443671457,
+     "ratio_to_newtonian": 1.3889056182097033
     }
    },
    "above": [
+    "re100_n20_m2_follow",
     "re104_n20_m2_follow",
     "re109_n20_m2_follow",
-    "re119_n20_m2_follow"
+    "re119_n20_m2_follow",
+    "re133_n20_m2_follow"
    ]
   },
   "m4_follow": {
    "theory": 84.15,
    "fits": {
+    "first_two": {
+     "runs": [
+      "re093_n20_m4_follow",
+      "re097_n20_m4_follow"
+     ],
+     "zero": 83.83317425196651,
+     "ratios": [
+      1.109346041466615,
+      1.1570598497017381
+     ],
+     "newtonian_points": [
+      75.44074129592752,
+      78.68550436241902
+     ],
+     "newtonian_zero": 68.00469688988191,
+     "newtonian_bias": -0.002863681966540854,
+     "corrected": 84.07393526423884,
+     "deviation_from_theory": -0.0009039184285343227,
+     "ratio_to_newtonian": 1.23275564903576
+    },
+    "first_three": {
+     "runs": [
+      "re093_n20_m4_follow",
+      "re097_n20_m4_follow",
+      "re105_n20_m4_follow"
+     ],
+     "zero": 83.18015099480591,
+     "ratios": [
+      1.118055195713786,
+      1.1661435912283575,
+      1.2623203822575004
+     ],
+     "newtonian_points": [
+      75.4699098741296,
+      78.71592750312442,
+      85.20796276111406
+     ],
+     "newtonian_zero": 67.50105912789778,
+     "newtonian_bias": -0.010248399884196902,
+     "corrected": 84.0414412920107,
+     "deviation_from_theory": -0.0012900618893559868,
+     "ratio_to_newtonian": 1.232279197830069
+    },
+    "second_and_third": {
+     "runs": [
+      "re097_n20_m4_follow",
+      "re105_n20_m4_follow"
+     ],
+     "zero": 82.68735469212909,
+     "ratios": [
+      1.1730935202989787,
+      1.2698435013545648
+     ],
+     "newtonian_points": [
+      78.73507778457872,
+      85.2286924472244
+     ],
+     "newtonian_zero": 67.11747735552407,
+     "newtonian_bias": -0.015872766048034115,
+     "corrected": 84.0210003741904,
+     "deviation_from_theory": -0.0015329723803875206,
+     "ratio_to_newtonian": 1.2319794776274253
+    }
+   },
+   "fits_twelve_cells": {
     "first_two": {
      "runs": [
       "re093_n20_m4_follow",
