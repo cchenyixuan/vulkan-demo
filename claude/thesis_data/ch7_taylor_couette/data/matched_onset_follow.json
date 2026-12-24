@@ -1,0 +1,103 @@
+{
+ "newtonian_runs": [
+  "re072_n20",
+  "re073_n20",
+  "re075_n20",
+  "re080_n20",
+  "re090_n20",
+  "re100_n20",
+  "re120_n20",
+  "re150_n20"
+ ],
+ "theory_newtonian": 68.2,
+ "groups": {
+  "m2_follow": {
+   "theory": 94.85,
+   "fits": {},
+   "above": [
+    "re109_n20_m2_follow"
+   ],
+   "single_run_estimates": {
+    "m4_follow": {
+     "matched_reynolds": 95.96875363814009,
+     "ratio": 1.141921796708444,
+     "estimate": 95.45312149587589,
+     "deviation_from_theory": 0.006358687357679527
+    }
+   }
+  },
+  "m4_follow": {
+   "theory": 84.15,
+   "fits": {
+    "first_two": {
+     "runs": [
+      "re093_n20_m4_follow",
+      "re097_n20_m4_follow"
+     ],
+     "zero": 83.83317425196651,
+     "ratios": [
+      1.109346041466615,
+      1.1570598497017381
+     ],
+     "newtonian_points": [
+      75.44074129592752,
+      78.68550436241902
+     ],
+     "newtonian_zero": 68.00469688988191,
+     "newtonian_bias": -0.002863681966540854,
+     "corrected": 84.07393526423884,
+     "deviation_from_theory": -0.0009039184285343227,
+     "ratio_to_newtonian": 1.23275564903576
+    },
+    "first_three": {
+     "runs": [
+      "re093_n20_m4_follow",
+      "re097_n20_m4_follow",
+      "re105_n20_m4_follow"
+     ],
+     "zero": 83.18015099480591,
+     "ratios": [
+      1.118055195713786,
+      1.1661435912283575,
+      1.2623203822575004
+     ],
+     "newtonian_points": [
+      75.4699098741296,
+      78.71592750312442,
+      85.20796276111406
+     ],
+     "newtonian_zero": 67.50105912789778,
+     "newtonian_bias": -0.010248399884196902,
+     "corrected": 84.0414412920107,
+     "deviation_from_theory": -0.0012900618893559868,
+     "ratio_to_newtonian": 1.232279197830069
+    },
+    "second_and_third": {
+     "runs": [
+      "re097_n20_m4_follow",
+      "re105_n20_m4_follow"
+     ],
+     "zero": 82.68735469212909,
+     "ratios": [
+      1.1730935202989787,
+      1.2698435013545648
+     ],
+     "newtonian_points": [
+      78.73507778457872,
+      85.2286924472244
+     ],
+     "newtonian_zero": 67.11747735552407,
+     "newtonian_bias": -0.015872766048034115,
+     "corrected": 84.0210003741904,
+     "deviation_from_theory": -0.0015329723803875206,
+     "ratio_to_newtonian": 1.2319794776274253
+    }
+   },
+   "above": [
+    "re093_n20_m4_follow",
+    "re097_n20_m4_follow",
+    "re105_n20_m4_follow"
+   ]
+  }
+ }
+}
