@@ -13,18 +13,76 @@
  "groups": {
   "m2_follow": {
    "theory": 94.85,
-   "fits": {},
-   "above": [
-    "re109_n20_m2_follow"
-   ],
-   "single_run_estimates": {
-    "m4_follow": {
-     "matched_reynolds": 95.96875363814009,
-     "ratio": 1.141921796708444,
-     "estimate": 95.45312149587589,
-     "deviation_from_theory": 0.006358687357679527
+   "fits": {
+    "first_two": {
+     "runs": [
+      "re104_n20_m2_follow",
+      "re109_n20_m2_follow"
+     ],
+     "zero": 98.47869595227961,
+     "ratios": [
+      1.0560659744153789,
+      1.106838377031503
+     ],
+     "newtonian_points": [
+      73.5972648846924,
+      77.13559492722568
+     ],
+     "newtonian_zero": 68.0608587543647,
+     "newtonian_bias": -0.0020401942175264365,
+     "corrected": 98.68002236329058,
+     "deviation_from_theory": 0.04037978242794504,
+     "ratio_to_newtonian": 1.4469211490218559
+    },
+    "first_three": {
+     "runs": [
+      "re104_n20_m2_follow",
+      "re109_n20_m2_follow",
+      "re119_n20_m2_follow"
+     ],
+     "zero": 96.35312725901314,
+     "ratios": [
+      1.0793629948349346,
+      1.1312554465096911,
+      1.2350403498592042
+     ],
+     "newtonian_points": [
+      73.17418784542042,
+      76.69217764568103,
+      83.72815724620223
+     ],
+     "newtonian_zero": 67.79386378408391,
+     "newtonian_bias": -0.005955076479708055,
+     "corrected": 96.93035493586144,
+     "deviation_from_theory": 0.021933104226267375,
+     "ratio_to_newtonian": 1.421266201405593
+    },
+    "second_and_third": {
+     "runs": [
+      "re109_n20_m2_follow",
+      "re119_n20_m2_follow"
+     ],
+     "zero": 93.78541204762504,
+     "ratios": [
+      1.1622276601466426,
+      1.2688540509857842
+     ],
+     "newtonian_points": [
+      78.14557739945438,
+      85.31489642692726
+     ],
+     "newtonian_zero": 67.23775390924224,
+     "newtonian_bias": -0.014109180216389405,
+     "corrected": 95.12758427774959,
+     "deviation_from_theory": 0.002926560651023591,
+     "ratio_to_newtonian": 1.394832614043249
     }
-   }
+   },
+   "above": [
+    "re104_n20_m2_follow",
+    "re109_n20_m2_follow",
+    "re119_n20_m2_follow"
+   ]
   },
   "m4_follow": {
    "theory": 84.15,
