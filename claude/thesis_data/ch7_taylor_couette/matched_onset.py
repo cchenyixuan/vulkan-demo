@@ -15,10 +15,17 @@ main()).
                               onset, deviation from the linear theory; for a single run above the onset, the
                               estimate from each group with a line
 
-Run from the repository root after quicklook.py:  python claude/thesis_data/ch7_taylor_couette/matched_onset.py
+    data/matched_onset_follow.json   (the command follow; claude/app_cases_report.md, section 9) the same fits of the
+                              two groups whose inner cylinder turns with the micro-structure (micro_rotation: follow,
+                              2026-12-24), and ratio_to_newtonian = zero / matched Newtonian zero, the measured
+                              Re_c / Re_c,N. data/matched_onset.json keeps the 16 runs of case B3 (of the follow runs
+                              only Re 85 and 109, d / l = 2).
+
+Run from the repository root after quicklook.py:  python claude/thesis_data/ch7_taylor_couette/matched_onset.py [follow]
 """
 import json
 import pathlib
+import sys
 
 import numpy as np
 
@@ -29,6 +36,10 @@ VORTEX_THRESHOLD = 1.01        # the criterion of the tool: middle torque over t
 # linear theory for infinite cylinders, kappa / mu = 3, j = l^2, Re with mu + kappa / 2, outer cylinder no-spin
 # (supplement of 2026-12-13); the key is (d / l, inner cylinder rotation)
 THEORY = {(2, "zero"): 102.1, (4, "zero"): 91.8, (2, "follow"): 94.9, (4, "follow"): 84.1}
+# the command follow: the values given for this round (2026-12-24), one digit more
+FOLLOW_THEORY = {(2, "follow"): 94.85, (4, "follow"): 84.15}
+FOLLOW_OUTPUT = HERE / "data" / "matched_onset_follow.json"
+B3_FOLLOW_RUNS = ("re085_n20_m2_follow", "re109_n20_m2_follow")      # the follow runs of case B3 (2026-12-15)
 
 
 def group_key(row: dict) -> tuple:
@@ -53,12 +64,14 @@ def matched_newtonian_zero(ratios, newtonian_reynolds, newtonian_squared_amplitu
     return newtonian_zero, points
 
 
-def main() -> None:
+def main(follow: bool = False) -> None:
+    theories, output = (FOLLOW_THEORY, FOLLOW_OUTPUT) if follow else (THEORY, OUTPUT)
     table = json.loads(TABLE.read_text(encoding="utf-8"))
     theory_newtonian = table["critical_reynolds_linear_theory"]
     groups = {}
     for row in table["runs"].values():
-        groups.setdefault(group_key(row), []).append(row)
+        if follow or row["parameters"]["inner_rotation"] != "follow" or row["name"] in B3_FOLLOW_RUNS:
+            groups.setdefault(group_key(row), []).append(row)
     newtonian = sorted((row for row in groups[(20, None, "zero")] if row["torque_middle_over_laminar"] > VORTEX_THRESHOLD),
                        key=lambda row: row["parameters"]["reynolds"])
     newtonian_reynolds = np.array([row["parameters"]["reynolds"] for row in newtonian], float)
@@ -66,9 +79,9 @@ def main() -> None:
     result = {"newtonian_runs": [row["name"] for row in newtonian], "theory_newtonian": theory_newtonian, "groups": {}}
     above_by_group = {}
     for (resolution, gap_over_length, inner_rotation), rows in sorted(groups.items(), key=str):
-        if gap_over_length is None or resolution != 20:
+        if gap_over_length is None or resolution != 20 or (gap_over_length, inner_rotation) not in theories:
             continue
-        theory = THEORY[(gap_over_length, inner_rotation)]
+        theory = theories[(gap_over_length, inner_rotation)]
         above = sorted((row for row in rows if row["torque_middle_over_laminar"] > VORTEX_THRESHOLD),
                        key=lambda row: row["parameters"]["reynolds"])
         # (runs taken, number of runs the set needs)
@@ -88,6 +101,8 @@ def main() -> None:
                               "newtonian_zero": newtonian_zero,
                               "newtonian_bias": newtonian_zero / theory_newtonian - 1.0,
                               "corrected": corrected, "deviation_from_theory": corrected / theory - 1.0}
+            if follow:
+                entries[label]["ratio_to_newtonian"] = micropolar_zero / newtonian_zero
             print(f"m{gap_over_length} {inner_rotation:6s} {label:16s} Re {reynolds_numbers.astype(int).tolist()}: "
                   f"zero {micropolar_zero:7.2f}; Newtonian at {np.round(newtonian_points, 1).tolist()} -> "
                   f"{newtonian_zero:6.2f} ({100 * (newtonian_zero / theory_newtonian - 1):+.2f} %); corrected "
@@ -121,9 +136,9 @@ def main() -> None:
                   f"at Re {matched_reynolds:.2f}, Re / Re_c {ratio:.4f} -> estimate {estimate:.2f}, theory {theory}, "
                   f"{100 * (estimate / theory - 1):+.2f} %")
         result["groups"][key]["single_run_estimates"] = estimates
-    OUTPUT.write_text(json.dumps(result, indent=1), encoding="utf-8", newline="\n")
-    print(f"[ch7_taylor_couette] {OUTPUT.relative_to(HERE.parents[2])}")
+    output.write_text(json.dumps(result, indent=1), encoding="utf-8", newline="\n")
+    print(f"[ch7_taylor_couette] {output.relative_to(HERE.parents[2])}")
 
 
 if __name__ == "__main__":
-    main()
+    main(follow=sys.argv[1:] == ["follow"])

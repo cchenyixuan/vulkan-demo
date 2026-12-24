@@ -35,6 +35,17 @@ from data/.
                                same arrays as above; time in d^2 / nu_far of the run itself, nu_far = nu (1 - s / 2)
                                (the run's time_unit; the upper baseline: d^2 / nu)
 
+  the inner cylinder turning with the micro-structure (micro_rotation: follow, w_b = Omega_i e_z on it; the outer
+  cylinder and the plates w = 0; the names *_follow, 14 runs: d / l = 4 at Re 76, 84, 88, 93, 97, 105, 118 and d / l = 2
+  at Re 85, 95, 100, 104, 109, 119, 133; 2026-12-24, claude/app_cases_report.md section 9):
+    data/<run>_block.npz, _series.json   as of every other run
+    data/<run>_block_spin.npz  of the runs in SPIN_RUNS: the last block's means again, with the micro-rotation:
+                               radial_edges (21), axial_edges (241), stream_function [21, 240] (on the radial edges),
+                               radial_velocity, azimuthal_velocity, axial_velocity, radial_spin, azimuthal_spin,
+                               axial_spin [20, 240]; velocities in Omega_i R_i, spins in Omega_i, lengths in d; the
+                               first six arrays are those of <run>_block.npz
+  The figures above were drawn before these runs (they hold the follow runs at Re 85 and 109 only).
+
   the decay of the cells after the inner cylinder stops (2026-12-20; experiment/app_cases/taylor_couette_cells.py
   decay and decay-table, claude/app_cases_report.md section 8; written by decay-table, not by this script): from the
   converged states of re075_n20, re101_n20_m4, re112_n20_m2 every wall is at rest from t = 0. A run's name is
@@ -65,6 +76,8 @@ from data/.
 
 Run from the repository root:  python claude/thesis_data/ch7_taylor_couette/quicklook.py
                                python claude/thesis_data/ch7_taylor_couette/quicklook.py share   (only the scan's data)
+                               python claude/thesis_data/ch7_taylor_couette/quicklook.py follow  (only the table and
+                                   the data of the follow runs that are not there yet)
 """
 import importlib.util
 import json
@@ -157,6 +170,38 @@ def export_share(refresh: bool = False) -> list:
     return written
 
 
+# the runs whose last block is also written with the three components of the micro-rotation
+SPIN_RUNS = ("re097_n20_m4_follow", "re109_n20_m2_follow")
+SPIN_KEYS = ("radial_spin", "azimuthal_spin", "axial_spin")
+
+
+def export_follow() -> list:
+    """The runs whose inner cylinder turns with the micro-structure (*_follow): the table and its copy
+    data/taylor_couette.json, <run>_block.npz and <run>_series.json as export writes them, and <run>_block_spin.npz of
+    SPIN_RUNS. A data file that is already there is kept."""
+    tool.command_table(None)
+    shutil.copyfile(TABLE, DATA / "taylor_couette.json")
+    written = []
+    for name in json.loads(TABLE.read_text(encoding="utf-8"))["runs"]:
+        if not name.endswith("_follow"):
+            continue
+        directory = common.LOGS / tool.TOOL / name
+        files = {f"{name}_block.npz": BLOCK_KEYS}
+        if name in SPIN_RUNS:
+            files[f"{name}_block_spin.npz"] = BLOCK_KEYS + SPIN_KEYS
+        for file_name, keys in files.items():
+            if not (DATA / file_name).exists():
+                block = common.last_block(directory)
+                np.savez_compressed(DATA / file_name, **{key: block[key].astype(np.float32) for key in keys})
+                written.append(file_name)
+        if not (DATA / f"{name}_series.json").exists():
+            rows = common.read_series(directory)
+            (DATA / f"{name}_series.json").write_text(
+                json.dumps({key: [row[key] for row in rows] for key in SERIES_KEYS}), encoding="utf-8", newline="\n")
+            written.append(f"{name}_series.json")
+    return written
+
+
 def save(figure, stem: str) -> None:
     for suffix in ("pdf", "png"):
         figure.savefig(HERE / f"{stem}.{suffix}", dpi=style.RASTER_DPI)
@@ -195,7 +240,8 @@ def group_of(row: dict) -> str:
 
 LABELS = {"n20": r"Newtonian, $d/\Delta x = 20$", "n40": r"Newtonian, $d/\Delta x = 40$",
           "n20_m2": r"micropolar, $d/\ell = 2$", "n20_m4": r"micropolar, $d/\ell = 4$",
-          "n20_m2_follow": r"micropolar, $d/\ell = 2$, follow"}
+          "n20_m2_follow": r"micropolar, $d/\ell = 2$, follow",
+          "n20_m4_follow": r"micropolar, $d/\ell = 4$, follow"}
 
 
 def main() -> None:
@@ -261,5 +307,9 @@ if __name__ == "__main__":
         # only the data of the scan of kappa (no figure, no other file written again)
         names = export_share(refresh="--refresh" in sys.argv[2:])
         print(f"[ch7_taylor_couette] share: {len(names)} files written" + (": " + ", ".join(names) if names else ""))
+    elif len(sys.argv) > 1 and sys.argv[1] == "follow":
+        # only the table and the data of the follow runs (no figure, no other file written again)
+        names = export_follow()
+        print(f"[ch7_taylor_couette] follow: {len(names)} files written" + (": " + ", ".join(names) if names else ""))
     else:
         main()
