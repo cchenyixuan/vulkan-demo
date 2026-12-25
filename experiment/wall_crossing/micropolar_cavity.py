@@ -60,6 +60,7 @@ REFERENCE = TABLES / "cavity_reference"
 # resolution -> the base case cases/general_geometry/cavity_2d_n<resolution>_box_half_spaces: the four half-spaces at
 # +-wall (the side L = 2 wall), the particle spacing and the pool
 GEOMETRIES = {250: {"wall": 0.502, "spacing": 0.004, "pool": 85760},
+              500: {"wall": 0.501, "spacing": 0.002, "pool": 314624},
               1000: {"wall": 0.5005, "spacing": 0.001, "pool": 1203584}}
 WALL = GEOMETRIES[250]["wall"]             # the four half-spaces of the base case (250^2)
 SIDE = 2.0 * WALL
@@ -68,7 +69,9 @@ LID_SPEED = 1.0
 UUIDS = {0: "fb83f0dafd9e1d38dc05e7ae643e22a8", 1: "ae137c668a40f5acaab90a83f7cda175"}
 # name -> the reference's case
 RUNS = {"mp_n250": "micropolar", "newtonian_n250": "newtonian_far",
-        "mp_n1000": "micropolar", "newtonian_n1000": "newtonian_far"}
+        "mp_n1000": "micropolar", "newtonian_n1000": "newtonian_far",
+        # the level between them (2026-12-25, claude/momentum_balance_report.md): run with steady, as the 1000^2 runs
+        "mp_n500": "micropolar", "newtonian_n500": "newtonian_far"}
 SAMPLE_COORDINATES = np.arange(0.01, 0.99 + 1e-9, 0.002)          # along a centre line, in units of L
 FIT_RADIUS = 4.0 * SPACING
 INITIAL_NEIGHBOURS = 24                    # the fit that maps a 250^2 state onto the 1000^2 particles
@@ -764,7 +767,7 @@ def main() -> int:
     table = commands.add_parser("table")
     table.add_argument("--tag", default="round1")
     steady = commands.add_parser("steady")
-    steady.add_argument("--name", required=True, choices=["mp_n1000", "newtonian_n1000"])
+    steady.add_argument("--name", required=True, choices=["mp_n1000", "newtonian_n1000", "mp_n500", "newtonian_n500"])
     steady.add_argument("--device", default="1", help="one v7 device index, or two separated by a comma")
     steady.add_argument("--initial-state", default="rest", help="a kept state.npz of a 250^2 run, or rest")
     steady.add_argument("--sample", type=float, default=0.05, help="L / U between two samples of the extrema")

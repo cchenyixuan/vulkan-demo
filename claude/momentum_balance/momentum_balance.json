@@ -1,0 +1,925 @@
+{
+ "definitions": "F_int = sum_i m_i a_i^ff = sum m a + sum_b F_b; T_int = sum_i m_i (r_i x a_i^ff)_z = sum m (r x a)_z + sum_b T_b; r from the axis / the centre of the cavity; order = log(|mean coarse| / |mean fine|) / log(dx coarse / dx fine)",
+ "units": "si: N/m, N, kg/m, s; scaled: couette torques / |T_inner|, forces / (|T_inner| / R1); cavity forces / (M U^2 / L), torques / (M U^2)",
+ "statistics": "over the window's samples: mean, std (ddof 1); standard_error_of_mean from 10 consecutive blocks of the window",
+ "runs": [
+  {
+   "name": "couette_n050_newtonian",
+   "kind": "couette",
+   "fluid": "newtonian",
+   "original_run": "n050_newtonian",
+   "source": "from rest, the original time",
+   "particles": 69256,
+   "timestep": 5.999999999999998e-05,
+   "spacing": 0.004,
+   "samples": 100,
+   "sample_steps": 34,
+   "window_steps": [
+    30600,
+    34000
+   ],
+   "window_time": [
+    1.8380399999999995,
+    2.039999999999999
+   ],
+   "steps_per_second": 2178.443579355769,
+   "device": 0,
+   "si": {
+    "mass": {
+     "mean": 1251.3835023641586,
+     "std": 0.0,
+     "standard_error_of_mean": 0.0
+    },
+    "momentum_x": {
+     "mean": 0.0056704825728076625,
+     "std": 0.0041757116999705515,
+     "standard_error_of_mean": 0.0013145344779348334
+    },
+    "momentum_y": {
+     "mean": -0.000846826833606542,
+     "std": 0.007831064095348861,
+     "standard_error_of_mean": 0.002472894662886941
+    },
+    "angular_momentum": {
+     "mean": 499.7676690303693,
+     "std": 0.0035154545299386874,
+     "standard_error_of_mean": 0.0011088873514074578
+    },
+    "sum_ma_x": {
+     "mean": -0.033583064488007366,
+     "std": 0.42006976514241134,
+     "standard_error_of_mean": 0.06573255245437537
+    },
+    "sum_ma_y": {
+     "mean": -0.0757786381421516,
+     "std": 0.5502497715184811,
+     "standard_error_of_mean": 0.12881910543351147
+    },
+    "sum_m_r_cross_a": {
+     "mean": 0.004923255590851227,
+     "std": 0.3121545096679012,
+     "standard_error_of_mean": 0.05875876719531953
+    },
+    "internal_force_x": {
+     "mean": -0.18596613115016372,
+     "std": 0.47702600558311126,
+     "standard_error_of_mean": 0.12788139456241077
+    },
+    "internal_force_y": {
+     "mean": -0.3903241197835526,
+     "std": 0.6462108612985652,
+     "standard_error_of_mean": 0.17561956426662514
+    },
+    "internal_torque": {
+     "mean": -0.7357112250653128,
+     "std": 0.05187579706417259,
+     "standard_error_of_mean": 0.013671781068389316
+    },
+    "force_outer_x": {
+     "mean": -0.19451435808036543,
+     "std": 0.10844999979076117,
+     "standard_error_of_mean": 0.03404772462643974
+    },
+    "force_outer_y": {
+     "mean": -0.10879213546581408,
+     "std": 0.07279770012745646,
+     "standard_error_of_mean": 0.02237980068748547
+    },
+    "torque_outer": {
+     "mean": 611.8290128400279,
+     "std": 0.09619965310117644,
+     "standard_error_of_mean": 0.02986400991706016
+    },
+    "torque_readout_outer": {
+     "mean": 611.8290128722216,
+     "std": 0.09619966394227654,
+     "standard_error_of_mean": 0.029864013857934524
+    },
+    "force_inner_x": {
+     "mean": 0.042131291418299695,
+     "std": 0.3963509461640422,
+     "standard_error_of_mean": 0.04482377859460922
+    },
+    "force_inner_y": {
+     "mean": -0.2057533461755756,
+     "std": 0.33185190662179803,
+     "standard_error_of_mean": 0.04057659625507271
+    },
+    "torque_inner": {
+     "mean": -612.569647320684,
+     "std": 0.28681707867986517,
+     "standard_error_of_mean": 0.04335442820485314
+    },
+    "torque_readout_inner": {
+     "mean": -612.5696472754705,
+     "std": 0.2868170641878615,
+     "standard_error_of_mean": 0.04335441817651235
+    }
+   },
+   "scaled": {
+    "torque_inner_plus_outer": {
+     "mean": -0.0012090616697964405,
+     "std": 0.0005114346572106581,
+     "standard_error_of_mean": 9.478822285817714e-05
+    },
+    "internal_force_x": {
+     "mean": -0.00024286692226891784,
+     "std": 0.0006229835352366197,
+     "standard_error_of_mean": 0.00016700976957869287
+    },
+    "sum_ma_x": {
+     "mean": -4.385860727497186e-05,
+     "std": 0.0005486001691135078,
+     "standard_error_of_mean": 8.584500096194151e-05
+    },
+    "internal_force_y": {
+     "mean": -0.0005097531312441479,
+     "std": 0.0008439345489937666,
+     "standard_error_of_mean": 0.0002293545754802144
+    },
+    "sum_ma_y": {
+     "mean": -9.89649271374767e-05,
+     "std": 0.0007186118658346413,
+     "standard_error_of_mean": 0.00016823439554597959
+    },
+    "internal_force_magnitude": {
+     "mean": 0.0010672848560722833,
+     "std": 0.0005213292071680201,
+     "standard_error_of_mean": 0.00011347293001630729
+    },
+    "internal_torque": {
+     "mean": -0.0012010246153775937,
+     "std": 8.46855492939814e-05,
+     "standard_error_of_mean": 2.2318737352051712e-05
+    },
+    "sum_m_r_cross_a": {
+     "mean": 8.037054418848598e-06,
+     "std": 0.0005095820712521958,
+     "standard_error_of_mean": 9.592177387881405e-05
+    }
+   },
+   "exact_torque": -558.5053606381857,
+   "torque_balance_over_exact": {
+    "mean": -0.0013261009344831783,
+    "std": 0.000560942418237709,
+    "standard_error_of_mean": 0.00010396388707897039,
+    "mean_at_the_original_samples": -0.001290267377799397,
+    "original_samples": 4,
+    "couette_chapter": -0.0013180677853101294
+   },
+   "force_unit": 765.712059150855,
+   "torque_unit": 612.569647320684,
+   "verify": {
+    "name": "couette_n050_newtonian",
+    "particles": 69256,
+    "near_wall_particles": 13233,
+    "pairs": 2517142,
+    "rms_wall_part": 10.207419150138898,
+    "rms_fluid_part_near_wall": 10.222199937510622,
+    "rms_fluid_part_interior": 0.415160052703259,
+    "rms_difference_near_wall": 4.464978009869226e-06,
+    "rms_difference_interior": 4.279207446336064e-06,
+    "largest_difference_near_wall": 1.7617331015725488e-05,
+    "largest_relative_difference_near_wall": 0.0026643910061016863,
+    "force_card": [
+     -0.41715018270150195,
+     -0.1052596791564051
+    ],
+    "force_host": [
+     -0.41715526983964496,
+     -0.10525302903029854
+    ],
+    "torque_card": -0.6854147994269653,
+    "torque_host": -0.6854178455001332,
+    "pressure_corrected": [
+     -0.37715251041048686,
+     -0.13674462629816442,
+     -0.3681388142311866
+    ],
+    "pressure_raw": [
+     -0.42298453604498465,
+     -0.14832990373970958,
+     -0.44235659737316957
+    ],
+    "viscous_corrected": [
+     -0.04000275942937071,
+     0.03149159726712891,
+     -0.31727903126897417
+    ],
+    "viscous_raw": [
+     6.660777115724548e-05,
+     -3.1011547871995226e-05,
+     0.018582821449392384
+    ],
+    "coupling_corrected": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "coupling_raw": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "negative_pressure_fraction": 1.0
+   }
+  },
+  {
+   "name": "couette_n100_newtonian",
+   "kind": "couette",
+   "fluid": "newtonian",
+   "original_run": "n100_newtonian",
+   "source": "from rest, the original time",
+   "particles": 279896,
+   "timestep": 1.4999999999999995e-05,
+   "spacing": 0.002,
+   "samples": 100,
+   "sample_steps": 134,
+   "window_steps": [
+    120600,
+    134000
+   ],
+   "window_time": [
+    1.8110099999999993,
+    2.0099999999999993
+   ],
+   "steps_per_second": 1214.1432411115752,
+   "device": 0,
+   "si": {
+    "mass": {
+     "mean": 1264.3570115864277,
+     "std": 0.0,
+     "standard_error_of_mean": 0.0
+    },
+    "momentum_x": {
+     "mean": 0.00020045042534534984,
+     "std": 0.0016973780905934466,
+     "standard_error_of_mean": 0.0005233413796375176
+    },
+    "momentum_y": {
+     "mean": 0.0013274035118467963,
+     "std": 0.0033780541379774074,
+     "standard_error_of_mean": 0.0010639523224483126
+    },
+    "angular_momentum": {
+     "mean": 505.230202089319,
+     "std": 0.011315087225027191,
+     "standard_error_of_mean": 0.003730466681770397
+    },
+    "sum_ma_x": {
+     "mean": -0.016978394355920287,
+     "std": 0.22985858177941712,
+     "standard_error_of_mean": 0.03722517208377977
+    },
+    "sum_ma_y": {
+     "mean": -0.007052727255943085,
+     "std": 0.30783734209051783,
+     "standard_error_of_mean": 0.058912889914765246
+    },
+    "sum_m_r_cross_a": {
+     "mean": 0.19777348866192296,
+     "std": 0.167349415227779,
+     "standard_error_of_mean": 0.029852670889682957
+    },
+    "internal_force_x": {
+     "mean": 0.04574067348712747,
+     "std": 0.22084592988443602,
+     "standard_error_of_mean": 0.03501161554984732
+    },
+    "internal_force_y": {
+     "mean": 0.11230127935110518,
+     "std": 0.3051789319953858,
+     "standard_error_of_mean": 0.056135630111478
+    },
+    "internal_torque": {
+     "mean": -0.781269605006808,
+     "std": 0.025989323662249694,
+     "standard_error_of_mean": 0.0052378636351920645
+    },
+    "force_outer_x": {
+     "mean": 0.03577851607740249,
+     "std": 0.03640556913694778,
+     "standard_error_of_mean": 0.010904341823371426
+    },
+    "force_outer_y": {
+     "mean": 0.062060541226987384,
+     "std": 0.1053398794325869,
+     "standard_error_of_mean": 0.03387153343839786
+    },
+    "torque_outer": {
+     "mean": 618.0554998120407,
+     "std": 0.053397370312358854,
+     "standard_error_of_mean": 0.016623650801869626
+    },
+    "torque_readout_outer": {
+     "mean": 618.0554997857872,
+     "std": 0.0533974251572819,
+     "standard_error_of_mean": 0.016623662691917545
+    },
+    "force_inner_x": {
+     "mean": 0.026940551765542206,
+     "std": 0.15827601301904834,
+     "standard_error_of_mean": 0.01677925303671358
+    },
+    "force_inner_y": {
+     "mean": 0.05729346538002135,
+     "std": 0.17004266753550754,
+     "standard_error_of_mean": 0.01845371049915203
+    },
+    "torque_inner": {
+     "mean": -619.0345429057096,
+     "std": 0.15508732467045838,
+     "standard_error_of_mean": 0.026178552662951937
+    },
+    "torque_readout_inner": {
+     "mean": -619.0345429082618,
+     "std": 0.15508731346323398,
+     "standard_error_of_mean": 0.0261785561520169
+    }
+   },
+   "scaled": {
+    "torque_inner_plus_outer": {
+     "mean": -0.0015815645586967578,
+     "std": 0.00026727536693462237,
+     "standard_error_of_mean": 4.7780701931935746e-05
+    },
+    "internal_force_x": {
+     "mean": 5.911227282719779e-05,
+     "std": 0.00028540692265449223,
+     "standard_error_of_mean": 4.524673584191923e-05
+    },
+    "sum_ma_x": {
+     "mean": -2.194177310522901e-05,
+     "std": 0.00029705428805374936,
+     "standard_error_of_mean": 4.810739240372227e-05
+    },
+    "internal_force_y": {
+     "mean": 0.00014513087276063136,
+     "std": 0.00039439341211932363,
+     "standard_error_of_mean": 7.254603899547297e-05
+    },
+    "sum_ma_y": {
+     "mean": -9.114486209881643e-06,
+     "std": 0.00039782896850382355,
+     "standard_error_of_mean": 7.613518901640844e-05
+    },
+    "internal_force_magnitude": {
+     "mean": 0.0004467946974942868,
+     "std": 0.000245288886763656,
+     "standard_error_of_mean": 4.2777348356906405e-05
+    },
+    "internal_torque": {
+     "mean": -0.0012620775592579647,
+     "std": 4.198364042862201e-05,
+     "standard_error_of_mean": 8.461343062708342e-06
+    },
+    "sum_m_r_cross_a": {
+     "mean": 0.00031948699943881405,
+     "std": 0.00027033938113089987,
+     "standard_error_of_mean": 4.82245639307241e-05
+    }
+   },
+   "exact_torque": -558.5053606381857,
+   "torque_balance_over_exact": {
+    "mean": -0.0017529699133952755,
+    "std": 0.00029624189177212623,
+    "standard_error_of_mean": 5.2959035068798816e-05,
+    "mean_at_the_original_samples": -0.0017185660085972118,
+    "original_samples": 14,
+    "couette_chapter": -0.0014552167718706733
+   },
+   "force_unit": 773.7931786321369,
+   "torque_unit": 619.0345429057096,
+   "verify": {
+    "name": "couette_n100_newtonian",
+    "particles": 279896,
+    "near_wall_particles": 26580,
+    "pairs": 10524630,
+    "rms_wall_part": 20.43784031283524,
+    "rms_fluid_part_near_wall": 20.441254603430604,
+    "rms_fluid_part_interior": 0.45434051113156476,
+    "rms_difference_near_wall": 8.768018583528753e-06,
+    "rms_difference_interior": 8.538914834599019e-06,
+    "largest_difference_near_wall": 3.7713877918578746e-05,
+    "largest_relative_difference_near_wall": 0.017347018077644268,
+    "force_card": [
+     0.42401036394700575,
+     -0.2336623344230776
+    ],
+    "force_host": [
+     0.4240027481997168,
+     -0.23366635413091136
+    ],
+    "torque_card": -0.7350374170790062,
+    "torque_host": -0.735042084209951,
+    "pressure_corrected": [
+     0.4170705346475796,
+     -0.19709440984690377,
+     -0.41175707617832574
+    ],
+    "pressure_raw": [
+     0.46665962869610267,
+     -0.2202624151708542,
+     -0.49021503464724786
+    ],
+    "viscous_corrected": [
+     0.006932213550411237,
+     -0.036571944286512226,
+     -0.3232850080316325
+    ],
+    "viscous_raw": [
+     7.601071514311275e-06,
+     -1.0016996947082024e-05,
+     0.019756035020563445
+    ],
+    "coupling_corrected": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "coupling_raw": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "negative_pressure_fraction": 1.0
+   }
+  },
+  {
+   "name": "cavity_newtonian_n250",
+   "kind": "cavity",
+   "fluid": "newtonian",
+   "original_run": "newtonian_n250",
+   "source": "logs/micropolar_mechanism/cavity/newtonian_n250_fields/state.npz",
+   "particles": 63001,
+   "timestep": 3e-05,
+   "spacing": 0.004,
+   "samples": 200,
+   "sample_steps": 335,
+   "window_steps": [
+    33500,
+    100500
+   ],
+   "window_time": [
+    1.0110059760956176,
+    3.002988047808765
+   ],
+   "steps_per_second": 2770.1341046862826,
+   "device": 1,
+   "si": {
+    "mass": {
+     "mean": 1138.3621929138899,
+     "std": 0.0,
+     "standard_error_of_mean": 0.0
+    },
+    "momentum_x": {
+     "mean": -0.0035166153085945994,
+     "std": 0.22786980970899187,
+     "standard_error_of_mean": 0.0018802013056951595
+    },
+    "momentum_y": {
+     "mean": -0.03421278568866917,
+     "std": 0.1787213530634206,
+     "standard_error_of_mean": 0.0017862307504822508
+    },
+    "angular_momentum": {
+     "mean": -89.98513282115574,
+     "std": 0.007606095012899714,
+     "standard_error_of_mean": 0.0025002585741641936
+    },
+    "sum_ma_x": {
+     "mean": -0.30188405539679036,
+     "std": 58.19156527035324,
+     "standard_error_of_mean": 0.4646883373087822
+    },
+    "sum_ma_y": {
+     "mean": -0.22509394344126007,
+     "std": 104.00371547601102,
+     "standard_error_of_mean": 0.4581238927420013
+    },
+    "sum_m_r_cross_a": {
+     "mean": -0.0011629658045238412,
+     "std": 0.16232845943709806,
+     "standard_error_of_mean": 0.012107702129169465
+    },
+    "internal_force_x": {
+     "mean": -38.99005682541974,
+     "std": 57.157985790880254,
+     "standard_error_of_mean": 0.4876125220417684
+    },
+    "internal_force_y": {
+     "mean": 22.312666851747252,
+     "std": 99.41832713865598,
+     "standard_error_of_mean": 0.908348859502803
+    },
+    "internal_torque": {
+     "mean": 6.243602963629555,
+     "std": 0.41351509843696505,
+     "standard_error_of_mean": 0.04136974909579703
+    },
+    "force_walls_x": {
+     "mean": 40.01237995398574,
+     "std": 7.359460703702369,
+     "standard_error_of_mean": 0.7574447410969062
+    },
+    "force_walls_y": {
+     "mean": -21.714407809099654,
+     "std": 1.258411725079672,
+     "standard_error_of_mean": 0.11273664664640091
+    },
+    "torque_walls": {
+     "mean": -44.521926614944306,
+     "std": 3.233670046483064,
+     "standard_error_of_mean": 0.33979370127695796
+    },
+    "torque_readout_walls": {
+     "mean": -44.52192665244869,
+     "std": 3.2336700632929465,
+     "standard_error_of_mean": 0.33979370362448497
+    },
+    "force_lid_x": {
+     "mean": -78.70055272400874,
+     "std": 0.6438927511458321,
+     "standard_error_of_mean": 0.038910715761049534
+    },
+    "force_lid_y": {
+     "mean": 44.2521686042882,
+     "std": 7.166233358747299,
+     "standard_error_of_mean": 0.7774889414409372
+    },
+    "torque_lid": {
+     "mean": 50.76669254437839,
+     "std": 3.2781618312834016,
+     "standard_error_of_mean": 0.3243719179823524
+    },
+    "torque_readout_lid": {
+     "mean": 50.76669254437722,
+     "std": 3.278161817728205,
+     "standard_error_of_mean": 0.32437191511133495
+    }
+   },
+   "scaled": {
+    "bodies_force_x": {
+     "mean": -0.03412176344479257,
+     "std": 0.006473255010821691,
+     "standard_error_of_mean": 0.0006560651296191985
+    },
+    "lid_force_x": {
+     "mean": -0.06941143638357093,
+     "std": 0.0005678933525503304,
+     "standard_error_of_mean": 3.431803943180632e-05
+    },
+    "bodies_force_y": {
+     "mean": 0.01987760308557697,
+     "std": 0.006747121111924564,
+     "standard_error_of_mean": 0.0006698313804402365
+    },
+    "lid_force_y": {
+     "mean": 0.039029034480650704,
+     "std": 0.006320394630961307,
+     "standard_error_of_mean": 0.0006857210315537494
+    },
+    "internal_force_x": {
+     "mean": -0.03438801577951085,
+     "std": 0.0504115632891409,
+     "standard_error_of_mean": 0.0004300590578090009
+    },
+    "sum_ma_x": {
+     "mean": -0.0002662523347183134,
+     "std": 0.0513231481993307,
+     "standard_error_of_mean": 0.00040984064084541224
+    },
+    "internal_force_y": {
+     "mean": 0.019679077237984847,
+     "std": 0.08768386816476176,
+     "standard_error_of_mean": 0.0008011354036683123
+    },
+    "sum_ma_y": {
+     "mean": -0.000198525847592092,
+     "std": 0.09172803786695487,
+     "standard_error_of_mean": 0.0004040510051863277
+    },
+    "internal_force_magnitude": {
+     "mean": 0.09812973741993065,
+     "std": 0.04614804515672666,
+     "standard_error_of_mean": 0.010470260279136275
+    },
+    "internal_torque": {
+     "mean": 0.005484724459837929,
+     "std": 0.00036325442026362596,
+     "standard_error_of_mean": 3.634146438920462e-05
+    },
+    "sum_m_r_cross_a": {
+     "mean": -1.0216131664975364e-06,
+     "std": 0.00014259825251362437,
+     "standard_error_of_mean": 1.0636071897448669e-05
+    }
+   },
+   "force_unit": 1133.8268853724003,
+   "torque_unit": 1138.3621929138899,
+   "verify": {
+    "name": "cavity_newtonian_n250",
+    "particles": 63001,
+    "near_wall_particles": 4506,
+    "pairs": 2410951,
+    "rms_wall_part": 12.349260968168313,
+    "rms_fluid_part_near_wall": 12.125455956071537,
+    "rms_fluid_part_interior": 0.503373162774708,
+    "rms_difference_near_wall": 3.1288554335375854e-06,
+    "rms_difference_interior": 4.0771505274730715e-07,
+    "largest_difference_near_wall": 0.00010032542891951842,
+    "largest_relative_difference_near_wall": 0.0003167636827753898,
+    "force_card": [
+     21.405365663474164,
+     -65.47697663201829
+    ],
+    "force_host": [
+     21.40536275143539,
+     -65.4769736746488
+    ],
+    "torque_card": 6.262055413685953,
+    "torque_host": 6.262055907612841,
+    "pressure_corrected": [
+     21.44040205869889,
+     -65.48292872375491,
+     6.240917508174059
+    ],
+    "pressure_raw": [
+     24.3319693187352,
+     -74.01960686117457,
+     6.999629759101771
+    ],
+    "viscous_corrected": [
+     -0.03503930726247151,
+     0.0059550491055018195,
+     0.021138399438778377
+    ],
+    "viscous_raw": [
+     0.00011351655565239316,
+     -0.00012633829729513657,
+     -0.00023801853908111958
+    ],
+    "coupling_corrected": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "coupling_raw": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "negative_pressure_fraction": 0.9908414152156315
+   }
+  },
+  {
+   "name": "cavity_mp_n250",
+   "kind": "cavity",
+   "fluid": "micropolar",
+   "original_run": "mp_n250",
+   "source": "logs/micropolar_mechanism/cavity/mp_n250_fields/state.npz",
+   "particles": 63001,
+   "timestep": 3e-05,
+   "spacing": 0.004,
+   "samples": 200,
+   "sample_steps": 335,
+   "window_steps": [
+    33500,
+    100500
+   ],
+   "window_time": [
+    1.0110059760956176,
+    3.002988047808765
+   ],
+   "steps_per_second": 2772.986223846094,
+   "device": 1,
+   "si": {
+    "mass": {
+     "mean": 1138.3621929138899,
+     "std": 0.0,
+     "standard_error_of_mean": 0.0
+    },
+    "momentum_x": {
+     "mean": -0.006915846178317212,
+     "std": 0.32344673849990235,
+     "standard_error_of_mean": 0.0013145994747430995
+    },
+    "momentum_y": {
+     "mean": -0.025886403250238957,
+     "std": 0.2924126095077893,
+     "standard_error_of_mean": 0.002383840187019319
+    },
+    "angular_momentum": {
+     "mean": -92.57431158865417,
+     "std": 0.0032240476673394947,
+     "standard_error_of_mean": 0.0010046919669430595
+    },
+    "sum_ma_x": {
+     "mean": -0.22310835797581774,
+     "std": 58.344508343683216,
+     "standard_error_of_mean": 0.6053411510238633
+    },
+    "sum_ma_y": {
+     "mean": -0.008178001755113372,
+     "std": 148.42623169173444,
+     "standard_error_of_mean": 0.6340876647263538
+    },
+    "sum_m_r_cross_a": {
+     "mean": -0.017644452205870617,
+     "std": 0.15197927030514263,
+     "standard_error_of_mean": 0.01272147930275261
+    },
+    "internal_force_x": {
+     "mean": -59.65971472967872,
+     "std": 54.857088739771385,
+     "standard_error_of_mean": 0.9873265005032361
+    },
+    "internal_force_y": {
+     "mean": 26.49759898159968,
+     "std": 140.94103082077407,
+     "standard_error_of_mean": 1.313621620927369
+    },
+    "internal_torque": {
+     "mean": 6.200656726637767,
+     "std": 0.40660168294390375,
+     "standard_error_of_mean": 0.03249831840519754
+    },
+    "force_walls_x": {
+     "mean": 50.58629145457804,
+     "std": 9.532389011240888,
+     "standard_error_of_mean": 0.8354341975681924
+    },
+    "force_walls_y": {
+     "mean": -27.968000484433205,
+     "std": 0.6663356227283037,
+     "standard_error_of_mean": 0.022017575229721975
+    },
+    "torque_walls": {
+     "mean": -60.01828109737564,
+     "std": 4.3578242525619295,
+     "standard_error_of_mean": 0.3793501775323266
+    },
+    "torque_readout_walls": {
+     "mean": -59.52564911693753,
+     "std": 4.358196014801096,
+     "standard_error_of_mean": 0.3793649891536768
+    },
+    "force_lid_x": {
+     "mean": -110.02289782628088,
+     "std": 1.0479849177595577,
+     "standard_error_of_mean": 0.05392781482220379
+    },
+    "force_lid_y": {
+     "mean": 54.47377746778801,
+     "std": 9.2842634866653,
+     "standard_error_of_mean": 0.8036298829732963
+    },
+    "torque_lid": {
+     "mean": 66.23658227621927,
+     "std": 4.27402612422252,
+     "standard_error_of_mean": 0.3483351808902486
+    },
+    "torque_readout_lid": {
+     "mean": 65.18631739478771,
+     "std": 4.274361781151117,
+     "standard_error_of_mean": 0.3483595274465586
+    }
+   },
+   "scaled": {
+    "bodies_force_x": {
+     "mean": -0.05242123567406955,
+     "std": 0.00814883526078231,
+     "standard_error_of_mean": 0.0007324426448660572
+    },
+    "lid_force_x": {
+     "mean": -0.09703676923320119,
+     "std": 0.0009242900581029633,
+     "standard_error_of_mean": 4.7562653098044974e-05
+    },
+    "bodies_force_y": {
+     "mean": 0.023377269780164994,
+     "std": 0.008033052700327772,
+     "standard_error_of_mean": 0.0007115443558790472
+    },
+    "lid_force_y": {
+     "mean": 0.048044175147510595,
+     "std": 0.008188431237997965,
+     "standard_error_of_mean": 0.000708776527828891
+    },
+    "internal_force_x": {
+     "mean": -0.05261801029712199,
+     "std": 0.04838224375121765,
+     "standard_error_of_mean": 0.0008707912232818094
+    },
+    "sum_ma_x": {
+     "mean": -0.0001967746230523898,
+     "std": 0.05145803922661459,
+     "standard_error_of_mean": 0.0005338920419275838
+    },
+    "internal_force_y": {
+     "mean": 0.023370057037319824,
+     "std": 0.12430559959290667,
+     "standard_error_of_mean": 0.0011585733570746261
+    },
+    "sum_ma_y": {
+     "mean": -7.21274284515544e-06,
+     "std": 0.1309073136354361,
+     "standard_error_of_mean": 0.0005592455717065578
+    },
+    "internal_force_magnitude": {
+     "mean": 0.1262081712748472,
+     "std": 0.07152377444683389,
+     "standard_error_of_mean": 0.02049730975347782
+    },
+    "internal_torque": {
+     "mean": 0.0054469981217189,
+     "std": 0.0003571812956148137,
+     "standard_error_of_mean": 2.8548311431540856e-05
+    },
+    "sum_m_r_cross_a": {
+     "mean": -1.5499857879771763e-05,
+     "std": 0.00013350695521266223,
+     "standard_error_of_mean": 1.117524754594069e-05
+    }
+   },
+   "force_unit": 1133.8268853724003,
+   "torque_unit": 1138.3621929138899,
+   "verify": {
+    "name": "cavity_mp_n250",
+    "particles": 63001,
+    "near_wall_particles": 4461,
+    "pairs": 2410423,
+    "rms_wall_part": 18.424830436293867,
+    "rms_fluid_part_near_wall": 17.846186632423397,
+    "rms_fluid_part_interior": 0.5958065519861163,
+    "rms_difference_near_wall": 4.13925240813328e-06,
+    "rms_difference_interior": 6.485753352579992e-07,
+    "largest_difference_near_wall": 8.36113356079301e-05,
+    "largest_relative_difference_near_wall": 0.00030892459268285453,
+    "force_card": [
+     -103.90187250713274,
+     96.3485475756664
+    ],
+    "force_host": [
+     -103.90186124608203,
+     96.34854040042084
+    ],
+    "torque_card": 6.027367600829056,
+    "torque_host": 6.027361892756218,
+    "pressure_corrected": [
+     -102.28185533736153,
+     96.51587081970125,
+     8.33127538071209
+    ],
+    "pressure_raw": [
+     -115.5480771122952,
+     109.02742872306149,
+     9.375720678377508
+    ],
+    "viscous_corrected": [
+     -0.0528204259834745,
+     0.006596756813409321,
+     0.05544850031849058
+    ],
+    "viscous_raw": [
+     0.00018163333251253883,
+     -0.0004876161783586852,
+     -0.0004053841764046773
+    ],
+    "coupling_corrected": [
+     -1.567185482737957,
+     -0.17392717609231528,
+     -2.3593619882743644
+    ],
+    "coupling_raw": [
+     -1.7731046614921795,
+     -0.19771416167440148,
+     -2.665819139745022
+    ],
+    "negative_pressure_fraction": 0.9893811209345883
+   }
+  }
+ ],
+ "orders": {
+  "couette_n050_newtonian -> couette_n100_newtonian": {
+   "spacing_ratio": 2.0,
+   "internal_force_x": {
+    "order": null,
+    "note": "the mean changes sign; |mean| < 2 standard errors: couette_n050_newtonian, couette_n100_newtonian"
+   },
+   "internal_force_y": {
+    "order": null,
+    "note": "the mean changes sign"
+   },
+   "internal_force_magnitude": {
+    "order": 1.2562613105091487
+   },
+   "internal_torque": {
+    "order": -0.07153485206854357
+   },
+   "torque_inner_plus_outer": {
+    "order": -0.3874646141271393
+   }
+  }
+ }
+}
