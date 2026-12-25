@@ -56,6 +56,11 @@ def main() -> int:
     parser.add_argument("--micropolar-diagnostics", action="store_true",
                         help="a micropolar case: physics.micropolar.diagnostics on; the output gains curl_velocity "
                              "and laplacian_angular_velocity")
+    parser.add_argument("--read-out", type=int, default=None,
+                        help="a micropolar case: physics.micropolar.readout_bodies; the output gains readout_rows")
+    parser.add_argument("--internal-parts", action="store_true",
+                        help="a micropolar case: physics.micropolar.internal_parts on (the *_internal_parts builds of "
+                             "force, claude/momentum_balance_report.md); the output gains internal_parts")
     arguments = parser.parse_args()
     repo = pathlib.Path(arguments.repo).resolve()
     sys.path.insert(0, str(repo))
@@ -113,8 +118,17 @@ def main() -> int:
     if arguments.micropolar_diagnostics:
         import dataclasses
         case = dataclasses.replace(case, physics=dataclasses.replace(case.physics, micropolar_diagnostics=True))
+    if arguments.read_out is not None:
+        import dataclasses
+        case = dataclasses.replace(case, physics=dataclasses.replace(case.physics,
+                                                                     micropolar_readout_bodies=arguments.read_out))
+    if arguments.internal_parts:
+        import dataclasses
+        case = dataclasses.replace(case, physics=dataclasses.replace(case.physics, micropolar_internal_parts=True))
     with np.load(arguments.state) as archive:
-        state = {name: archive[name] for name in archive.files if not name.startswith("_")}
+        # a checkpoint of micropolar_chapter.write_checkpoint names its arrays state_<field>
+        state = {name.removeprefix("state_"): archive[name] for name in archive.files
+                 if not name.startswith(("_", "extra_"))}
         stored_offset = float(archive["_stored_density_offset"])
     if micropolar:
         for name in ("angular_velocity", "angular_acceleration"):
@@ -196,6 +210,12 @@ def main() -> int:
             extra[name] = np.array(values[first:first + count, :3])
         if int(getattr(case.physics, "micropolar_readout_bodies", 0)) > 0:
             extra["readout"] = simulator.readback_micropolar_readout()
+        for flag, name, output, width in (
+                (arguments.read_out, "micropolar_readout", "readout_rows", 8 * (arguments.read_out or 0)),
+                (arguments.internal_parts, "micropolar_internal_parts", "internal_parts", 12)):
+            if flag:
+                values = np.frombuffer(simulator.readback_buffers_batch([name])[name], dtype=np.float32)
+                extra[output] = np.array(values[:capacity * width].reshape(capacity, width)[first:first + count])
         if arguments.micropolar_diagnostics:
             sums = simulator.readback_buffers_batch(["micropolar_diagnostics"])["micropolar_diagnostics"]
             sums = np.frombuffer(sums, dtype=np.float32)[:capacity * 8].reshape(capacity, 2, 4)

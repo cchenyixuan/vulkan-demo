@@ -20,6 +20,14 @@ centre of the cavity. All sums on the host in float64 over the alive own particl
             L / U unsampled for the statistics, then WINDOW_TIME L / U, a sample every SAMPLE_TIME L / U.
             Output: logs/momentum_balance/<name>/: samples.csv, summary.json, snapshot.npz (every array the force pass
             read at the last sample), final_state.npz (a full checkpoint)
+            --parts (part 2): the *_internal_parts builds of force (physics.micropolar.internal_parts), which also write
+            the fluid pairs' sums by term - pressure, viscous, c curl w - with M_i and with the raw kernel gradient;
+            output logs/momentum_balance/<name>_parts/
+            (frozen_evaluate.py --internal-parts checks that they leave the pass bit for bit the same)
+            Every one of these sums also over four groups of the particles i (on the host): p_i >= 0 / p_i < 0, and
+            farther than 2 h from every wall / within 2 h. The inputs of every sample are kept (inputs/).
+    deep-pairs  part 2: the fluid pairs whose BOTH particles are farther than 2 h from every wall, summed on the host in
+            float64 from the kept inputs of every sample (stored M_i, density, pressure): deep_pairs.csv
     verify  the snapshot's fluid pairs summed again on the host in float64 with the stored M_i, density and pressure:
             a_i^ff against a_i - (the read-out's wall part), particle by particle, and the sums' parts
 """
@@ -113,9 +121,49 @@ def release_staging(simulators: list) -> None:
 
 
 def read_sample(simulators: list, snapshot: bool = False) -> dict:
-    widths = {**SAMPLE_BUFFERS, "micropolar_readout": BODIES * 8, **(SNAPSHOT_BUFFERS if snapshot else {})}
-    parts = [read_rows(simulator, widths) for simulator in simulators]
-    return {name: np.concatenate([part[name] for part in parts]) for name in widths}
+    parts = "micropolar_internal_parts" in simulators[0].buffers
+    widths = {**SAMPLE_BUFFERS, "micropolar_readout": BODIES * 8, **(SNAPSHOT_BUFFERS if snapshot else {}),
+              **({"micropolar_internal_parts": 12, **SNAPSHOT_BUFFERS} if parts else {})}
+    slabs = [read_rows(simulator, widths) for simulator in simulators]
+    return {name: np.concatenate([slab[name] for slab in slabs]) for name in widths}
+
+
+PART_TERMS = ("pressure", "viscous", "coupling")
+
+
+GROUPS = ("pressure_nonnegative", "pressure_negative", "deep", "near_wall")
+DEEP_DISTANCE = 2.0                          # in h: deep = farther than this from every wall
+
+
+def wall_distance(kind: str, scales: dict, position: np.ndarray) -> np.ndarray:
+    """The distance from the nearest wall surface (the cylinders; the four sides of the cavity)."""
+    if kind == "couette":
+        radius = np.hypot(position[:, 0], position[:, 1])
+        return np.minimum(radius - micropolar_couette.INNER, micropolar_couette.OUTER - radius)
+    return 0.5 * scales["side"] - np.abs(position[:, :2]).max(axis=1)
+
+
+def parts_sums(rows: dict) -> dict:
+    """Part 2: the sums of m times each fluid-pair term, corrected and raw: x, y, and the torque about the origin; over
+    all particles and over the GROUPS (rows["_deep"]: the mask of the particles farther than 2 h from the walls)."""
+    position = rows["position_voxel_id"][:, :2].astype(np.float64)
+    mass = rows["velocity_mass"][:, 3].astype(np.float64)
+    parts = rows["micropolar_internal_parts"].reshape(-1, 3, 2, 2).astype(np.float64)
+    negative = rows["density_pressure"][:, 1] < 0.0
+    masks = dict(zip(GROUPS, (~negative, negative, rows["_deep"], ~rows["_deep"])))
+    out = {f"fraction_{group}": float(mask.mean()) for group, mask in masks.items()}
+    for index, term in enumerate(PART_TERMS):
+        for half, label in enumerate(("corrected", "raw")):
+            force = mass[:, None] * parts[:, index, half]
+            out[f"{term}_{label}_x"], out[f"{term}_{label}_y"] = (float(value) for value in force.sum(axis=0))
+            moment = cross_z(position, force)
+            out[f"{term}_{label}_torque"] = float(moment.sum())
+            for group, mask in masks.items():
+                out[f"{term}_{label}_x_{group}"], out[f"{term}_{label}_y_{group}"] = (
+                    float(value) for value in force[mask].sum(axis=0))
+                out[f"{term}_{label}_torque_{group}"] = float(moment[mask].sum())
+    out["negative_pressure_fraction"] = float((rows["density_pressure"][:, 1] < 0.0).mean())
+    return out
 
 
 def cross_z(a: np.ndarray, b: np.ndarray) -> np.ndarray:
@@ -147,6 +195,8 @@ def balance(rows: dict, names: tuple) -> dict:
     out["internal_force_x"], out["internal_force_y"] = (float(value) for value in internal.sum(axis=0))
     out["internal_torque"] = float(cross_z(position, internal).sum())
     out["internal_force_absolute"] = float(np.hypot(internal[:, 0], internal[:, 1]).sum())
+    if "_deep" in rows:
+        out.update(parts_sums(rows))
     return out
 
 
@@ -208,15 +258,25 @@ def solver_constants(case) -> dict:
             "rest_density": float(np.float32(fluid.rest_density))}
 
 
+def with_parts(case):
+    return dataclasses.replace(case, physics=dataclasses.replace(case.physics, micropolar_internal_parts=True))
+
+
 def command_run(arguments) -> int:
     from experiment.wall_crossing.chain_runner import run_chain
     name = arguments.name
     setup = plan(name)
+    if arguments.parts:
+        setup["case"], arguments.suffix = with_parts(setup["case"]), "_parts" + arguments.suffix
     case, names = setup["case"], BODY_NAMES[setup["kind"]]
     out = OUT_ROOT / (name + arguments.suffix)                 # a repeat goes to its own directory
     out.mkdir(parents=True, exist_ok=True)
+    if arguments.parts:
+        (out / "inputs").mkdir(exist_ok=True)
+        for old in [out / "setup.json", *(out / "inputs").glob("*.npy")]:
+            old.unlink(missing_ok=True)
     device = int(arguments.device)
-    rows, original_rows, seconds = [], [], [0.0]
+    rows, original_rows, seconds, stored_offset = [], [], [0.0], [0.0]
     began = time.perf_counter()
 
     def on_check(step: int, simulators: list, slab_cases: list) -> None:
@@ -225,11 +285,28 @@ def command_run(arguments) -> int:
         started = time.perf_counter()
         last = step == setup["window_stop"]
         sample = read_sample(simulators, snapshot=last)
+        if arguments.parts:
+            distance = wall_distance(setup["kind"], setup["scales"], sample["position_voxel_id"][:, :2].astype(np.float64))
+            sample["_deep"] = distance > DEEP_DISTANCE * float(case.physics.smoothing_length)
+            if step > setup["window_start"]:
+                inverse = sample["correction_inverse"]
+                if not (out / "setup.json").exists():               # what deep-pairs needs; it may follow the run
+                    steps = list(range(setup["window_start"] + setup["sample_steps"], setup["window_stop"] + 1,
+                                       setup["sample_steps"]))
+                    write_whole(out / "setup.json", json.dumps({
+                        "kind": setup["kind"], "scales": setup["scales"], "constants": solver_constants(case),
+                        "support": float(case.physics.smoothing_length), "steps": steps,
+                        "stored_density_offset": float(simulators[0].stored_density_offset())}).encode("utf-8"))
+                partial = out / "inputs" / f"{step:08d}.partial.npy"
+                np.save(partial, np.column_stack([
+                    sample["position_voxel_id"][:, :2], sample["velocity_mass"][:, [0, 1, 3]], sample["density_pressure"],
+                    inverse[:, [0, 1, 3]], sample["density_gradient_kernel_sum"][:, 3], sample["angular_velocity"][:, 2]]))
+                os.replace(partial, out / "inputs" / f"{step:08d}.npy")
         row = {"step": step, "time": step * setup["timestep"] / setup["time_unit"],
                "window": int(step > setup["window_start"]), **balance(sample, names)}
         rows.append(row)
         if last:
-            offset = float(simulators[0].stored_density_offset())
+            offset = stored_offset[0] = float(simulators[0].stored_density_offset())
             np.savez(out / "snapshot.npz", stored_density_offset=offset, step=step, **sample)
         seconds[0] += time.perf_counter() - started
         if len(rows) % 20 == 1 or last:
@@ -260,7 +337,8 @@ def command_run(arguments) -> int:
                "window_steps": [setup["window_start"], setup["window_stop"]], "time_unit": setup["time_unit"],
                "exact_torque": setup["exact_torque"], "scales": setup["scales"],
                "start_kinetic_energy": setup.get("start_kinetic_energy"), "original_samples": original_rows,
-               "steps_per_second": outcome["steps_per_second"], "sampling_seconds": seconds[0],
+               "steps_per_second": outcome["steps_per_second"], "sampling_seconds": seconds[0], "support": float(case.physics.smoothing_length),
+               "stored_density_offset": stored_offset[0],
                "elapsed_seconds": time.perf_counter() - began}
     (out / "summary.json").write_text(json.dumps(summary, indent=1), encoding="utf-8", newline="\n")
     print(f"[momentum_balance] {name}: {sum(row['window'] for row in rows)} samples in the window, "
@@ -269,10 +347,20 @@ def command_run(arguments) -> int:
 
 
 # ------------------------------------------------------------------------------------------------ the host's pair sums
-def host_pair_sums(snapshot: dict, constants: dict, chunk: int = 2_000_000) -> dict:
+def host_pairs(position: np.ndarray, support: float, strip_particles: int = 60_000):
+    """Every pair within the support once, in strips of x of about strip_particles particles: index arrays."""
+    from scipy.spatial import cKDTree
+    edges = np.quantile(position[:, 0], np.linspace(0.0, 1.0, max(1, position.shape[0] // strip_particles) + 1))
+    edges[0], edges[-1] = -np.inf, np.inf
+    for low, high in zip(edges[:-1], edges[1:]):
+        chosen = np.flatnonzero((position[:, 0] >= low) & (position[:, 0] < high + support))
+        pairs = chosen[cKDTree(position[chosen]).query_pairs(support, output_type="ndarray")]
+        yield pairs[np.minimum(position[pairs[:, 0], 0], position[pairs[:, 1], 0]) < high]
+
+
+def host_pair_sums(snapshot: dict, constants: dict) -> dict:
     """The fluid pairs' accelerations per particle in float64 from the snapshot, by term: pressure, viscous and c curl w,
     with the raw kernel gradient (_raw) and with M_i (_corrected); (n, 2) each. The expressions of force_lean.comp."""
-    from scipy.spatial import cKDTree
     support, epsilon = constants["support"], constants["epsilon_squared"]
     gradient_coefficient = 9.0 / (math.pi * support ** 3)
     position = snapshot["position_voxel_id"][:, :2].astype(np.float64)
@@ -284,10 +372,11 @@ def host_pair_sums(snapshot: dict, constants: dict, chunk: int = 2_000_000) -> d
     sum_form = (pressure > 0.0) | (snapshot["density_gradient_kernel_sum"][:, 3] < 0.75)
     coupling = constants["viscosity"] + constants["viscosity_transfer"]
     count = position.shape[0]
-    pairs = cKDTree(position).query_pairs(support, output_type="ndarray")
+    pair_count = 0
     sums = {term: np.zeros((count, 2)) for term in ("pressure", "viscous", "coupling")}
-    for start in range(0, pairs.shape[0], chunk):
-        first, second = pairs[start:start + chunk].T
+    for pairs in host_pairs(position, support):
+        pair_count += pairs.shape[0]
+        first, second = pairs.T
         offset = position[first] - position[second]
         distance = np.sqrt((offset ** 2).sum(axis=1))
         q = distance / support
@@ -311,8 +400,79 @@ def host_pair_sums(snapshot: dict, constants: dict, chunk: int = 2_000_000) -> d
         for label, vector in (("raw", raw), ("corrected", corrected)):
             # c curl w: (w_i - w_j) z x G
             out[f"{term}_{label}"] = np.column_stack([-vector[:, 1], vector[:, 0]]) if term == "coupling" else vector
-    out["pairs"] = pairs.shape[0]
+    out["pairs"] = pair_count
     return out
+
+
+def write_whole(path: pathlib.Path, content: bytes) -> None:
+    partial = path.with_name(path.name + ".partial")
+    partial.write_bytes(content)
+    os.replace(partial, path)
+
+
+def when_there(path: pathlib.Path) -> pathlib.Path:
+    """The path once the run has written it (deep-pairs may work behind a run that is still going)."""
+    waited = 0.0
+    while not path.exists():
+        time.sleep(1.0)
+        waited += 1.0
+        if waited > 1800.0:
+            raise TimeoutError(f"{path} did not appear in 30 minutes")
+    return path
+
+
+def deep_pairs_of(job: tuple) -> dict:
+    """One sample of deep-pairs: the sums over the pairs with both particles deep."""
+    path, summary = job
+    data = np.load(path)
+    distance = wall_distance(summary["kind"], summary["scales"], data[:, :2].astype(np.float64))
+    data = data[distance > DEEP_DISTANCE * summary["support"]]
+    count = data.shape[0]
+    inverse = np.zeros((count, 8), np.float32)
+    inverse[:, [0, 1, 3]] = data[:, 7:10]
+    velocity = np.zeros((count, 4), np.float32)
+    velocity[:, [0, 1, 3]] = data[:, 2:5]
+    kernel_sum, spin = np.zeros((count, 4), np.float32), np.zeros((count, 4), np.float32)
+    kernel_sum[:, 3], spin[:, 2] = data[:, 10], data[:, 11]
+    host = host_pair_sums({"position_voxel_id": data[:, :2], "velocity_mass": velocity, "density_pressure": data[:, 5:7],
+                           "correction_inverse": inverse, "density_gradient_kernel_sum": kernel_sum,
+                           "angular_velocity": spin, "stored_density_offset": summary["stored_density_offset"]},
+                          summary["constants"])
+    position, mass = data[:, :2].astype(np.float64), data[:, 4].astype(np.float64)
+    row = {"step": int(path.stem), "particles": count, "pairs": host["pairs"]}
+    for label in ("corrected", "raw"):
+        total = np.zeros(3)
+        for term in PART_TERMS:
+            force = mass[:, None] * host[f"{term}_{label}"]
+            values = np.array([*force.sum(axis=0), cross_z(position, force).sum()])
+            total += values
+            for axis, value in zip(("x", "y", "torque"), values):
+                row[f"{term}_{label}_{axis}"] = float(value)
+        for axis, value in zip(("x", "y", "torque"), total):
+            row[f"total_{label}_{axis}"] = float(value)
+    return row
+
+
+def command_deep_pairs(arguments) -> int:
+    import multiprocessing
+    out = OUT_ROOT / f"{arguments.name}_parts"
+    summary = json.loads(when_there(out / "setup.json").read_text(encoding="utf-8"))
+    paths = [out / "inputs" / f"{step:08d}.npy" for step in summary["steps"]]
+    began = time.perf_counter()
+    with multiprocessing.Pool(arguments.workers) as pool:
+        rows = []
+        for row in pool.imap(deep_pairs_of, ((when_there(path), summary) for path in paths)):
+            rows.append(row)
+            if len(rows) % 20 == 0:
+                print(f"[momentum_balance] deep-pairs {arguments.name}: {len(rows)} of {len(paths)}, "
+                      f"{time.perf_counter() - began:.0f} s", flush=True)
+    with open(out / "deep_pairs.csv", "w", encoding="utf-8", newline="\n") as handle:
+        writer = csv.DictWriter(handle, fieldnames=list(rows[0]), lineterminator="\n")
+        writer.writeheader()
+        writer.writerows({key: (repr(value) if isinstance(value, float) else value) for key, value in row.items()}
+                         for row in rows)
+    print(f"[momentum_balance] deep-pairs {arguments.name}: {len(rows)} samples, {time.perf_counter() - began:.0f} s", flush=True)
+    return 0
 
 
 def load_snapshot(name: str) -> tuple:
@@ -367,10 +527,14 @@ def main() -> int:
     run.add_argument("--name", required=True, choices=sorted(RUNS))
     run.add_argument("--device", default="1")
     run.add_argument("--suffix", default="", help="of the output directory, for a repeat (not in the table)")
+    run.add_argument("--parts", action="store_true", help="part 2: the fluid pairs by term")
+    deep = commands.add_parser("deep-pairs")
+    deep.add_argument("--name", required=True, choices=sorted(RUNS))
+    deep.add_argument("--workers", type=int, default=4)
     verify = commands.add_parser("verify")
     verify.add_argument("names", nargs="+", choices=sorted(RUNS))
     arguments = parser.parse_args()
-    return {"run": command_run, "verify": command_verify}[arguments.command](arguments)
+    return {"run": command_run, "verify": command_verify, "deep-pairs": command_deep_pairs}[arguments.command](arguments)
 
 
 if __name__ == "__main__":

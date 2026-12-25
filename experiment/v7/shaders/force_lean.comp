@@ -42,6 +42,9 @@ layout(constant_id = 165) const float WALL_CROSSING_SHIFT_VOLUME_INVERSE_REFEREN
 #endif
 #include "micropolar.glsl"
 #endif
+#if defined(MICROPOLAR_INTERNAL_PARTS) && (!defined(MICROPOLAR) || defined(MICROPOLAR_FREE_WALL) || !defined(LEAN_ZERO_Z))
+#error MICROPOLAR_INTERNAL_PARTS is an item of the 2-D MICROPOLAR builds (not with MICROPOLAR_FREE_WALL)
+#endif
 #if defined(MICROPOLAR_FREE_WALL) && !defined(MICROPOLAR)
 #error MICROPOLAR_FREE_WALL is an item of the MICROPOLAR builds
 #endif
@@ -218,6 +221,10 @@ vec2 read_density_pressure(uint particle_id) {
 // simple kernel did not reproduce it and the cause is not located
 // (logs/e39/b3/diag); a base-0 dispatch runs them all.
 layout(constant_id = 115) const uint FORCE_SEGMENT_FIRST_THREAD = 0u;
+#endif
+
+#ifdef MICROPOLAR_INTERNAL_PARTS
+#include "micropolar_internal_parts.glsl"
 #endif
 
 void process_particle(uint self_particle_id) {
@@ -996,6 +1003,9 @@ void process_particle(uint self_particle_id) {
     }
 #else
     shift[self_particle_id]        = vec4(particle_shift, 0.0);
+#endif
+#ifdef MICROPOLAR_INTERNAL_PARTS
+    write_internal_parts(self_particle_id);      // DIAGNOSTIC: the fluid pairs by term
 #endif
 }
 

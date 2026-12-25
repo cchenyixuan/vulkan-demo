@@ -2155,5 +2155,2848 @@
     "order": -0.333796303485037
    }
   }
+ },
+ "parts": {
+  "cavity_newtonian_n250": {
+   "name": "cavity_newtonian_n250",
+   "kind": "cavity",
+   "fluid": "newtonian",
+   "original_run": "newtonian_n250",
+   "source": "logs/micropolar_mechanism/cavity/newtonian_n250_fields/state.npz",
+   "particles": 63001,
+   "timestep": 3e-05,
+   "spacing": 0.004,
+   "samples": 200,
+   "sample_steps": 335,
+   "window_steps": [
+    33500,
+    100500
+   ],
+   "window_time": [
+    1.0110059760956176,
+    3.002988047808765
+   ],
+   "steps_per_second": 988.6810100795041,
+   "device": 1,
+   "si": {
+    "mass": {
+     "mean": 1138.3621929138899,
+     "std": 0.0,
+     "standard_error_of_mean": 0.0
+    },
+    "momentum_x": {
+     "mean": -0.0025607803580413703,
+     "std": 0.32404277396854037,
+     "standard_error_of_mean": 0.0031095078364266017
+    },
+    "momentum_y": {
+     "mean": -0.033514906574731926,
+     "std": 0.24723711352758876,
+     "standard_error_of_mean": 0.0016532981861999557
+    },
+    "angular_momentum": {
+     "mean": -89.9767824217651,
+     "std": 0.0037626968668054758,
+     "standard_error_of_mean": 0.001190901280598449
+    },
+    "sum_ma_x": {
+     "mean": -0.18766662710704282,
+     "std": 62.09726809056464,
+     "standard_error_of_mean": 0.4158581752676199
+    },
+    "sum_ma_y": {
+     "mean": -0.37049990074069455,
+     "std": 80.83171827534612,
+     "standard_error_of_mean": 0.5060383084980727
+    },
+    "sum_m_r_cross_a": {
+     "mean": -0.02162314637784973,
+     "std": 0.1472668062987698,
+     "standard_error_of_mean": 0.010659248199256193
+    },
+    "internal_force_x": {
+     "mean": -41.52038070920702,
+     "std": 58.659918667398074,
+     "standard_error_of_mean": 0.7816684947581154
+    },
+    "internal_force_y": {
+     "mean": 19.65100198267462,
+     "std": 77.47233602973661,
+     "standard_error_of_mean": 0.6667280265788472
+    },
+    "internal_torque": {
+     "mean": 6.288857341022744,
+     "std": 0.27999343325531895,
+     "standard_error_of_mean": 0.021225180724066334
+    },
+    "force_walls_x": {
+     "mean": 37.291038052314335,
+     "std": 7.898878828570357,
+     "standard_error_of_mean": 0.6224866498013397
+    },
+    "force_walls_y": {
+     "mean": -21.521410518706862,
+     "std": 0.4022827223049621,
+     "standard_error_of_mean": 0.020810505890851108
+    },
+    "torque_walls": {
+     "mean": -43.34150784097123,
+     "std": 3.473362237017698,
+     "standard_error_of_mean": 0.2733365276433646
+    },
+    "torque_readout_walls": {
+     "mean": -43.34150787023151,
+     "std": 3.4733622570772944,
+     "standard_error_of_mean": 0.2733365309770811
+    },
+    "force_lid_x": {
+     "mean": -78.6237521344144,
+     "std": 0.6595677666765846,
+     "standard_error_of_mean": 0.03951387237645153
+    },
+    "force_lid_y": {
+     "mean": 41.542912402122035,
+     "std": 7.421098695298677,
+     "standard_error_of_mean": 0.6295729638904339
+    },
+    "torque_lid": {
+     "mean": 49.65198832837183,
+     "std": 3.4470338876934803,
+     "standard_error_of_mean": 0.27155458848330255
+    },
+    "torque_readout_lid": {
+     "mean": 49.651988322223204,
+     "std": 3.447033887228788,
+     "standard_error_of_mean": 0.2715545850256958
+    }
+   },
+   "scaled": {
+    "bodies_force_x": {
+     "mean": -0.03645416651813167,
+     "std": 0.006906947865815661,
+     "standard_error_of_mean": 0.0005257533895631331
+    },
+    "lid_force_x": {
+     "mean": -0.06934370065549361,
+     "std": 0.0005817182280520299,
+     "standard_error_of_mean": 3.4850004781352275e-05
+    },
+    "bodies_force_y": {
+     "mean": 0.01765834109396621,
+     "std": 0.006541979478472196,
+     "standard_error_of_mean": 0.0005611844305406149
+    },
+    "lid_force_y": {
+     "mean": 0.036639554889790295,
+     "std": 0.006545177920050159,
+     "standard_error_of_mean": 0.0005552637461790784
+    },
+    "internal_force_x": {
+     "mean": -0.03661968263838605,
+     "std": 0.05173622130871547,
+     "standard_error_of_mean": 0.0006894072674078273
+    },
+    "sum_ma_x": {
+     "mean": -0.00016551612025446458,
+     "std": 0.0547678564441247,
+     "standard_error_of_mean": 0.0003667739587344793
+    },
+    "internal_force_y": {
+     "mean": 0.017331571720686743,
+     "std": 0.06832818751188033,
+     "standard_error_of_mean": 0.0005880333542804145
+    },
+    "sum_ma_y": {
+     "mean": -0.00032676937327959563,
+     "std": 0.07129105802496234,
+     "standard_error_of_mean": 0.00044631002759461534
+    },
+    "internal_force_magnitude": {
+     "mean": 0.08880968389880785,
+     "std": 0.03268358270561654,
+     "standard_error_of_mean": 0.005156543503156617
+    },
+    "internal_torque": {
+     "mean": 0.005524478395514017,
+     "std": 0.00024596164120543553,
+     "standard_error_of_mean": 1.864536687548953e-05
+    },
+    "sum_m_r_cross_a": {
+     "mean": -1.8994961807806096e-05,
+     "std": 0.00012936726747908575,
+     "standard_error_of_mean": 9.363670249774801e-06
+    }
+   },
+   "force_unit": 1133.8268853724003,
+   "torque_unit": 1138.3621929138899,
+   "parts": {
+    "pressure_corrected_x": {
+     "mean": -0.03658874465250655,
+     "std": 0.05173620204790325,
+     "standard_error_of_mean": 0.0006890349412401824
+    },
+    "pressure_corrected_x_pressure_nonnegative": {
+     "mean": -0.0012936751351402334,
+     "std": 0.0005091513571821775,
+     "standard_error_of_mean": 2.7536137370880982e-05
+    },
+    "pressure_corrected_x_pressure_negative": {
+     "mean": -0.035295069517366315,
+     "std": 0.05183553273201343,
+     "standard_error_of_mean": 0.0007101652359941443
+    },
+    "pressure_corrected_x_deep": {
+     "mean": -0.022288572131206264,
+     "std": 0.049875058696276696,
+     "standard_error_of_mean": 0.0003969195411757667
+    },
+    "pressure_corrected_x_near_wall": {
+     "mean": -0.014300172521300282,
+     "std": 0.005879002004337525,
+     "standard_error_of_mean": 0.0005014746393524346
+    },
+    "pressure_raw_x": {
+     "mean": -0.041327215447612975,
+     "std": 0.058477419767087306,
+     "standard_error_of_mean": 0.0007791427715465068
+    },
+    "pressure_raw_x_pressure_nonnegative": {
+     "mean": -0.0014707115488034287,
+     "std": 0.0005711334572644062,
+     "standard_error_of_mean": 2.975338712134895e-05
+    },
+    "pressure_raw_x_pressure_negative": {
+     "mean": -0.03985650389880955,
+     "std": 0.058583823343398386,
+     "standard_error_of_mean": 0.0008021036695969486
+    },
+    "pressure_raw_x_deep": {
+     "mean": -0.02518474572182818,
+     "std": 0.0563647735597599,
+     "standard_error_of_mean": 0.0004487698083404403
+    },
+    "pressure_raw_x_near_wall": {
+     "mean": -0.016142469725784793,
+     "std": 0.006643048958781326,
+     "standard_error_of_mean": 0.0005676173945214363
+    },
+    "viscous_corrected_x": {
+     "mean": -3.093750929778879e-05,
+     "std": 6.5629775987534925e-06,
+     "standard_error_of_mean": 7.504958407259054e-07
+    },
+    "viscous_corrected_x_pressure_nonnegative": {
+     "mean": 0.0011481408259268373,
+     "std": 0.0003199217421400599,
+     "standard_error_of_mean": 2.458830480802885e-05
+    },
+    "viscous_corrected_x_pressure_negative": {
+     "mean": -0.0011790783352246253,
+     "std": 0.0003205253311191929,
+     "standard_error_of_mean": 2.5145226701309896e-05
+    },
+    "viscous_corrected_x_deep": {
+     "mean": 0.021451600002060166,
+     "std": 5.8563315727748316e-05,
+     "standard_error_of_mean": 6.006923189521442e-06
+    },
+    "viscous_corrected_x_near_wall": {
+     "mean": -0.021482537511357945,
+     "std": 5.9620307517227444e-05,
+     "standard_error_of_mean": 5.96472267258287e-06
+    },
+    "viscous_raw_x": {
+     "mean": 1.3799435875231136e-07,
+     "std": 4.623831213810469e-08,
+     "standard_error_of_mean": 1.791759028322339e-09
+    },
+    "viscous_raw_x_pressure_nonnegative": {
+     "mean": 0.0012999227691689599,
+     "std": 0.0003612733468134937,
+     "standard_error_of_mean": 2.802338674580787e-05
+    },
+    "viscous_raw_x_pressure_negative": {
+     "mean": -0.0012997847748102086,
+     "std": 0.00036126607186467275,
+     "standard_error_of_mean": 2.8022195148203133e-05
+    },
+    "viscous_raw_x_deep": {
+     "mean": 0.024240544294947458,
+     "std": 6.624270156278751e-05,
+     "standard_error_of_mean": 6.7221418185428594e-06
+    },
+    "viscous_raw_x_near_wall": {
+     "mean": -0.024240406300588702,
+     "std": 6.623798430086157e-05,
+     "standard_error_of_mean": 6.721466935438588e-06
+    },
+    "coupling_corrected_x": {
+     "mean": 0.0,
+     "std": 0.0,
+     "standard_error_of_mean": 0.0
+    },
+    "coupling_corrected_x_pressure_nonnegative": {
+     "mean": 0.0,
+     "std": 0.0,
+     "standard_error_of_mean": 0.0
+    },
+    "coupling_corrected_x_pressure_negative": {
+     "mean": 0.0,
+     "std": 0.0,
+     "standard_error_of_mean": 0.0
+    },
+    "coupling_corrected_x_deep": {
+     "mean": 0.0,
+     "std": 0.0,
+     "standard_error_of_mean": 0.0
+    },
+    "coupling_corrected_x_near_wall": {
+     "mean": 0.0,
+     "std": 0.0,
+     "standard_error_of_mean": 0.0
+    },
+    "coupling_raw_x": {
+     "mean": 0.0,
+     "std": 0.0,
+     "standard_error_of_mean": 0.0
+    },
+    "coupling_raw_x_pressure_nonnegative": {
+     "mean": 0.0,
+     "std": 0.0,
+     "standard_error_of_mean": 0.0
+    },
+    "coupling_raw_x_pressure_negative": {
+     "mean": 0.0,
+     "std": 0.0,
+     "standard_error_of_mean": 0.0
+    },
+    "coupling_raw_x_deep": {
+     "mean": 0.0,
+     "std": 0.0,
+     "standard_error_of_mean": 0.0
+    },
+    "coupling_raw_x_near_wall": {
+     "mean": 0.0,
+     "std": 0.0,
+     "standard_error_of_mean": 0.0
+    },
+    "pressure_corrected_y": {
+     "mean": 0.017323325998559378,
+     "std": 0.06832771861174256,
+     "standard_error_of_mean": 0.0005881250075783369
+    },
+    "pressure_corrected_y_pressure_nonnegative": {
+     "mean": 0.0008479097379696556,
+     "std": 0.00040407204677353936,
+     "standard_error_of_mean": 2.8162471020303184e-05
+    },
+    "pressure_corrected_y_pressure_negative": {
+     "mean": 0.01647541626058973,
+     "std": 0.06842323652439315,
+     "standard_error_of_mean": 0.0005822224658959318
+    },
+    "pressure_corrected_y_deep": {
+     "mean": 0.009965887760720257,
+     "std": 0.06581880800287304,
+     "standard_error_of_mean": 0.0003826987142556534
+    },
+    "pressure_corrected_y_near_wall": {
+     "mean": 0.007357438237839187,
+     "std": 0.005724851161573621,
+     "standard_error_of_mean": 0.0004649266185534233
+    },
+    "pressure_raw_y": {
+     "mean": 0.019572006349695113,
+     "std": 0.077217698188092,
+     "standard_error_of_mean": 0.0006651029932649589
+    },
+    "pressure_raw_y_pressure_nonnegative": {
+     "mean": 0.0009366520389765781,
+     "std": 0.0004579554013757702,
+     "standard_error_of_mean": 3.1784126238478315e-05
+    },
+    "pressure_raw_y_pressure_negative": {
+     "mean": 0.018635354310718534,
+     "std": 0.07732797734819703,
+     "standard_error_of_mean": 0.0006580629201405368
+    },
+    "pressure_raw_y_deep": {
+     "mean": 0.011280306830461164,
+     "std": 0.07438334192874738,
+     "standard_error_of_mean": 0.00043248348983607334
+    },
+    "pressure_raw_y_near_wall": {
+     "mean": 0.008291699519233888,
+     "std": 0.00646450938788831,
+     "standard_error_of_mean": 0.0005255873208431974
+    },
+    "viscous_corrected_y": {
+     "mean": 8.245385207861526e-06,
+     "std": 7.669343585886085e-06,
+     "standard_error_of_mean": 4.918947790727117e-07
+    },
+    "viscous_corrected_y_pressure_nonnegative": {
+     "mean": -0.0014926952051643294,
+     "std": 0.00036592391498174357,
+     "standard_error_of_mean": 2.4642583966275508e-05
+    },
+    "viscous_corrected_y_pressure_negative": {
+     "mean": 0.0015009405903721907,
+     "std": 0.00036549899695674135,
+     "standard_error_of_mean": 2.452588680228305e-05
+    },
+    "viscous_corrected_y_deep": {
+     "mean": 0.0014773789290343326,
+     "std": 5.7454183453671236e-05,
+     "standard_error_of_mean": 5.458318212220305e-06
+    },
+    "viscous_corrected_y_near_wall": {
+     "mean": -0.0014691335438264668,
+     "std": 5.7716300155246924e-05,
+     "standard_error_of_mean": 5.626692928701338e-06
+    },
+    "viscous_raw_y": {
+     "mean": -1.7488177144808417e-07,
+     "std": 3.732605796021317e-08,
+     "standard_error_of_mean": 9.796011738658282e-10
+    },
+    "viscous_raw_y_pressure_nonnegative": {
+     "mean": -0.00169017180955226,
+     "std": 0.00041337664480425423,
+     "standard_error_of_mean": 2.775870925215245e-05
+    },
+    "viscous_raw_y_pressure_negative": {
+     "mean": 0.0016899969277808108,
+     "std": 0.0004133703781667438,
+     "standard_error_of_mean": 2.7758141617923867e-05
+    },
+    "viscous_raw_y_deep": {
+     "mean": 0.0016752182208278777,
+     "std": 6.489920821721858e-05,
+     "standard_error_of_mean": 6.1601168197635975e-06
+    },
+    "viscous_raw_y_near_wall": {
+     "mean": -0.0016753931025993243,
+     "std": 6.489660649627922e-05,
+     "standard_error_of_mean": 6.159820285811098e-06
+    },
+    "coupling_corrected_y": {
+     "mean": 0.0,
+     "std": 0.0,
+     "standard_error_of_mean": 0.0
+    },
+    "coupling_corrected_y_pressure_nonnegative": {
+     "mean": 0.0,
+     "std": 0.0,
+     "standard_error_of_mean": 0.0
+    },
+    "coupling_corrected_y_pressure_negative": {
+     "mean": 0.0,
+     "std": 0.0,
+     "standard_error_of_mean": 0.0
+    },
+    "coupling_corrected_y_deep": {
+     "mean": 0.0,
+     "std": 0.0,
+     "standard_error_of_mean": 0.0
+    },
+    "coupling_corrected_y_near_wall": {
+     "mean": 0.0,
+     "std": 0.0,
+     "standard_error_of_mean": 0.0
+    },
+    "coupling_raw_y": {
+     "mean": 0.0,
+     "std": 0.0,
+     "standard_error_of_mean": 0.0
+    },
+    "coupling_raw_y_pressure_nonnegative": {
+     "mean": 0.0,
+     "std": 0.0,
+     "standard_error_of_mean": 0.0
+    },
+    "coupling_raw_y_pressure_negative": {
+     "mean": 0.0,
+     "std": 0.0,
+     "standard_error_of_mean": 0.0
+    },
+    "coupling_raw_y_deep": {
+     "mean": 0.0,
+     "std": 0.0,
+     "standard_error_of_mean": 0.0
+    },
+    "coupling_raw_y_near_wall": {
+     "mean": 0.0,
+     "std": 0.0,
+     "standard_error_of_mean": 0.0
+    },
+    "pressure_corrected_torque": {
+     "mean": 0.005504348765744604,
+     "std": 0.0002455533490104486,
+     "standard_error_of_mean": 1.8376426141902417e-05
+    },
+    "pressure_corrected_torque_pressure_nonnegative": {
+     "mean": 0.00030853030103249527,
+     "std": 0.0002035987255647157,
+     "standard_error_of_mean": 1.5567991412633302e-05
+    },
+    "pressure_corrected_torque_pressure_negative": {
+     "mean": 0.0051958184647121096,
+     "std": 0.0003285389239274015,
+     "standard_error_of_mean": 2.4650192325463135e-05
+    },
+    "pressure_corrected_torque_deep": {
+     "mean": 0.0038129255584919554,
+     "std": 7.86695165358015e-05,
+     "standard_error_of_mean": 8.399542070135583e-06
+    },
+    "pressure_corrected_torque_near_wall": {
+     "mean": 0.0016914232072526513,
+     "std": 0.0002273490227457382,
+     "standard_error_of_mean": 1.1962844801174386e-05
+    },
+    "pressure_raw_torque": {
+     "mean": 0.006198504505953908,
+     "std": 0.00028139457939141063,
+     "standard_error_of_mean": 2.1828342426922756e-05
+    },
+    "pressure_raw_torque_pressure_nonnegative": {
+     "mean": 0.0003402423566025925,
+     "std": 0.00022653695457480622,
+     "standard_error_of_mean": 1.7285079741445392e-05
+    },
+    "pressure_raw_torque_pressure_negative": {
+     "mean": 0.005858262149351315,
+     "std": 0.00037445078524981436,
+     "standard_error_of_mean": 2.7978725115977962e-05
+    },
+    "pressure_raw_torque_deep": {
+     "mean": 0.004310000935311459,
+     "std": 8.941537800807136e-05,
+     "standard_error_of_mean": 9.545657200805308e-06
+    },
+    "pressure_raw_torque_near_wall": {
+     "mean": 0.0018885035706424475,
+     "std": 0.00026090685381282126,
+     "standard_error_of_mean": 1.4570849390951493e-05
+    },
+    "viscous_corrected_torque": {
+     "mean": 2.01292249743395e-05,
+     "std": 4.690148135965506e-06,
+     "standard_error_of_mean": 4.5653719848238085e-07
+    },
+    "viscous_corrected_torque_pressure_nonnegative": {
+     "mean": -0.0015219092192900008,
+     "std": 0.00027914747967789315,
+     "standard_error_of_mean": 2.0815978439133693e-05
+    },
+    "viscous_corrected_torque_pressure_negative": {
+     "mean": 0.0015420384442643403,
+     "std": 0.00027938313923014994,
+     "standard_error_of_mean": 2.0983152517353583e-05
+    },
+    "viscous_corrected_torque_deep": {
+     "mean": -0.0005122554482783879,
+     "std": 3.3231038564962375e-05,
+     "standard_error_of_mean": 3.187464040941877e-06
+    },
+    "viscous_corrected_torque_near_wall": {
+     "mean": 0.0005323846732527272,
+     "std": 3.3958543334203735e-05,
+     "standard_error_of_mean": 2.9122289860005046e-06
+    },
+    "viscous_raw_torque": {
+     "mean": -2.0328433838598658e-07,
+     "std": 2.253073795518183e-08,
+     "standard_error_of_mean": 1.4740915260434523e-09
+    },
+    "viscous_raw_torque_pressure_nonnegative": {
+     "mean": -0.0017227000617711654,
+     "std": 0.0003149284673761785,
+     "standard_error_of_mean": 2.3671072057987758e-05
+    },
+    "viscous_raw_torque_pressure_negative": {
+     "mean": 0.0017224967774327792,
+     "std": 0.0003149240419302106,
+     "standard_error_of_mean": 2.367045765627041e-05
+    },
+    "viscous_raw_torque_deep": {
+     "mean": -0.0005756607538291291,
+     "std": 3.7648009244469464e-05,
+     "standard_error_of_mean": 3.621639237835554e-06
+    },
+    "viscous_raw_torque_near_wall": {
+     "mean": 0.0005754574694907432,
+     "std": 3.7649976478002865e-05,
+     "standard_error_of_mean": 3.621950071555984e-06
+    },
+    "coupling_corrected_torque": {
+     "mean": 0.0,
+     "std": 0.0,
+     "standard_error_of_mean": 0.0
+    },
+    "coupling_corrected_torque_pressure_nonnegative": {
+     "mean": 0.0,
+     "std": 0.0,
+     "standard_error_of_mean": 0.0
+    },
+    "coupling_corrected_torque_pressure_negative": {
+     "mean": 0.0,
+     "std": 0.0,
+     "standard_error_of_mean": 0.0
+    },
+    "coupling_corrected_torque_deep": {
+     "mean": 0.0,
+     "std": 0.0,
+     "standard_error_of_mean": 0.0
+    },
+    "coupling_corrected_torque_near_wall": {
+     "mean": 0.0,
+     "std": 0.0,
+     "standard_error_of_mean": 0.0
+    },
+    "coupling_raw_torque": {
+     "mean": 0.0,
+     "std": 0.0,
+     "standard_error_of_mean": 0.0
+    },
+    "coupling_raw_torque_pressure_nonnegative": {
+     "mean": 0.0,
+     "std": 0.0,
+     "standard_error_of_mean": 0.0
+    },
+    "coupling_raw_torque_pressure_negative": {
+     "mean": 0.0,
+     "std": 0.0,
+     "standard_error_of_mean": 0.0
+    },
+    "coupling_raw_torque_deep": {
+     "mean": 0.0,
+     "std": 0.0,
+     "standard_error_of_mean": 0.0
+    },
+    "coupling_raw_torque_near_wall": {
+     "mean": 0.0,
+     "std": 0.0,
+     "standard_error_of_mean": 0.0
+    },
+    "total_corrected_x": {
+     "mean": -0.03661968216180434,
+     "std": 0.0517362210896874,
+     "standard_error_of_mean": 0.0006894071923077321
+    },
+    "total_corrected_x_pressure_nonnegative": {
+     "mean": -0.0001455343092133964,
+     "std": 0.00039401943644698105,
+     "standard_error_of_mean": 3.884969299271105e-05
+    },
+    "total_corrected_x_pressure_negative": {
+     "mean": -0.036474147852590934,
+     "std": 0.05178571693474256,
+     "standard_error_of_mean": 0.0007204839611141466
+    },
+    "total_corrected_x_deep": {
+     "mean": -0.0008369721291460989,
+     "std": 0.049879773211314093,
+     "standard_error_of_mean": 0.00039703463018502937
+    },
+    "total_corrected_x_near_wall": {
+     "mean": -0.035782710032658226,
+     "std": 0.0058809096418728606,
+     "standard_error_of_mean": 0.0005051534852619486
+    },
+    "total_raw_x": {
+     "mean": -0.04132707745325423,
+     "std": 0.05847742591491252,
+     "standard_error_of_mean": 0.0007791426964288665
+    },
+    "total_raw_x_pressure_nonnegative": {
+     "mean": -0.0001707887796344689,
+     "std": 0.00044598404875224016,
+     "standard_error_of_mean": 4.320247341531886e-05
+    },
+    "total_raw_x_pressure_negative": {
+     "mean": -0.04115628867361977,
+     "std": 0.05852735233083188,
+     "standard_error_of_mean": 0.0008135547667930617
+    },
+    "total_raw_x_deep": {
+     "mean": -0.0009442014268807184,
+     "std": 0.05637008640923471,
+     "standard_error_of_mean": 0.00044892287593262253
+    },
+    "total_raw_x_near_wall": {
+     "mean": -0.0403828760263735,
+     "std": 0.006644984047111116,
+     "standard_error_of_mean": 0.0005711679914892744
+    },
+    "total_corrected_y": {
+     "mean": 0.017331571383767244,
+     "std": 0.06832818755265388,
+     "standard_error_of_mean": 0.0005880333697462258
+    },
+    "total_corrected_y_pressure_nonnegative": {
+     "mean": -0.0006447854671946737,
+     "std": 0.0004943934322381282,
+     "standard_error_of_mean": 3.151812262643537e-05
+    },
+    "total_corrected_y_pressure_negative": {
+     "mean": 0.017976356850961918,
+     "std": 0.06842021729934551,
+     "standard_error_of_mean": 0.0005760951866516192
+    },
+    "total_corrected_y_deep": {
+     "mean": 0.011443266689754594,
+     "std": 0.06580292338003245,
+     "standard_error_of_mean": 0.0003830239617203568
+    },
+    "total_corrected_y_near_wall": {
+     "mean": 0.00588830469401272,
+     "std": 0.005736824345279145,
+     "standard_error_of_mean": 0.0004617707952106577
+    },
+    "total_raw_y": {
+     "mean": 0.019571831467923663,
+     "std": 0.0772176953316278,
+     "standard_error_of_mean": 0.0006651035109951649
+    },
+    "total_raw_y_pressure_nonnegative": {
+     "mean": -0.0007535197705756821,
+     "std": 0.0005577565725382417,
+     "standard_error_of_mean": 3.539007308120813e-05
+    },
+    "total_raw_y_pressure_negative": {
+     "mean": 0.020325351238499344,
+     "std": 0.07732366768078171,
+     "standard_error_of_mean": 0.0006511948855809647
+    },
+    "total_raw_y_deep": {
+     "mean": 0.012955525051289041,
+     "std": 0.0743653911927514,
+     "standard_error_of_mean": 0.0004328661315656624
+    },
+    "total_raw_y_near_wall": {
+     "mean": 0.006616306416634564,
+     "std": 0.006476791985984373,
+     "standard_error_of_mean": 0.0005219994854946788
+    },
+    "total_corrected_torque": {
+     "mean": 0.005524477990718946,
+     "std": 0.00024596172892900645,
+     "standard_error_of_mean": 1.8645371273190165e-05
+    },
+    "total_corrected_torque_pressure_nonnegative": {
+     "mean": -0.0012133789182575054,
+     "std": 0.00019217709171748522,
+     "standard_error_of_mean": 1.1598226518783792e-05
+    },
+    "total_corrected_torque_pressure_negative": {
+     "mean": 0.006737856908976449,
+     "std": 0.0002866984069395828,
+     "standard_error_of_mean": 2.4092285947254345e-05
+    },
+    "total_corrected_torque_deep": {
+     "mean": 0.0033006701102135673,
+     "std": 8.352989620842281e-05,
+     "standard_error_of_mean": 8.913678868289917e-06
+    },
+    "total_corrected_torque_near_wall": {
+     "mean": 0.0022238078805053786,
+     "std": 0.00022771612249754524,
+     "standard_error_of_mean": 1.245762785416967e-05
+    },
+    "total_raw_torque": {
+     "mean": 0.006198301221615521,
+     "std": 0.0002813987739099156,
+     "standard_error_of_mean": 2.1828337739890927e-05
+    },
+    "total_raw_torque_pressure_nonnegative": {
+     "mean": -0.0013824577051685732,
+     "std": 0.00021505389260139464,
+     "standard_error_of_mean": 1.3146521486918041e-05
+    },
+    "total_raw_torque_pressure_negative": {
+     "mean": 0.007580758926784095,
+     "std": 0.0003275067032576744,
+     "standard_error_of_mean": 2.7243481622866348e-05
+    },
+    "total_raw_torque_deep": {
+     "mean": 0.00373434018148233,
+     "std": 9.495998437784054e-05,
+     "standard_error_of_mean": 1.0147387689022356e-05
+    },
+    "total_raw_torque_near_wall": {
+     "mean": 0.0024639610401331904,
+     "std": 0.00026086932082418547,
+     "standard_error_of_mean": 1.4761367967658256e-05
+    }
+   },
+   "sum_check": {
+    "x": {
+     "largest_difference": 8.233192252959931e-09,
+     "over_largest_value": 5.5210575098659384e-08
+    },
+    "y": {
+     "largest_difference": 6.627483790933031e-09,
+     "over_largest_value": 4.797735545855324e-08
+    },
+    "torque": {
+     "largest_difference": 4.466803091469906e-09,
+     "over_largest_value": 7.19087959853027e-07
+    }
+   },
+   "group_fractions": {
+    "pressure_nonnegative": {
+     "mean": 0.008687639878732084,
+     "std": 0.004535488315843657,
+     "standard_error_of_mean": 0.0003911322872367471
+    },
+    "pressure_negative": {
+     "mean": 0.9913123601212679,
+     "std": 0.0045354883158436575,
+     "standard_error_of_mean": 0.00039113228723673123
+    },
+    "deep": {
+     "mean": 0.8470783797082586,
+     "std": 0.00013513417272586844,
+     "standard_error_of_mean": 2.3725829767598257e-05
+    },
+    "near_wall": {
+     "mean": 0.1529216202917414,
+     "std": 0.00013513417272587258,
+     "standard_error_of_mean": 2.3725829767605765e-05
+    }
+   },
+   "deep_pairs": {
+    "samples": 200,
+    "particles": {
+     "mean": 53366.785,
+     "std": 8.513588015902732,
+     "standard_error_of_mean": 1.4947510011891496
+    },
+    "pairs": {
+     "mean": 2039738.53,
+     "std": 868.2711575974281,
+     "standard_error_of_mean": 233.0450722023084
+    },
+    "pressure_corrected_x": {
+     "mean": -0.016604484789699194,
+     "std": 0.04813782668328058,
+     "standard_error_of_mean": 0.0005675109748707565
+    },
+    "pressure_corrected_y": {
+     "mean": 0.015416557317870895,
+     "std": 0.06381923823126814,
+     "standard_error_of_mean": 0.000491290994111725
+    },
+    "pressure_corrected_torque": {
+     "mean": 0.003644542295279538,
+     "std": 0.00010422594201742796,
+     "standard_error_of_mean": 9.852513082283945e-06
+    },
+    "viscous_corrected_x": {
+     "mean": -2.156685147411057e-06,
+     "std": 1.741001459947944e-06,
+     "standard_error_of_mean": 2.638842022973318e-07
+    },
+    "viscous_corrected_y": {
+     "mean": -5.391086770179274e-06,
+     "std": 1.0009165056240662e-06,
+     "standard_error_of_mean": 1.6200972369620654e-07
+    },
+    "viscous_corrected_torque": {
+     "mean": -2.054629789663897e-06,
+     "std": 7.122483420433494e-07,
+     "standard_error_of_mean": 1.0016611278650448e-07
+    },
+    "coupling_corrected_x": {
+     "mean": 0.0,
+     "std": 0.0,
+     "standard_error_of_mean": 0.0
+    },
+    "coupling_corrected_y": {
+     "mean": 0.0,
+     "std": 0.0,
+     "standard_error_of_mean": 0.0
+    },
+    "coupling_corrected_torque": {
+     "mean": 0.0,
+     "std": 0.0,
+     "standard_error_of_mean": 0.0
+    },
+    "total_corrected_x": {
+     "mean": -0.016606641474846605,
+     "std": 0.04813782715601999,
+     "standard_error_of_mean": 0.0005674321816833911
+    },
+    "total_corrected_y": {
+     "mean": 0.015411166231100717,
+     "std": 0.0638192390299794,
+     "standard_error_of_mean": 0.0004912306854143963
+    },
+    "total_corrected_torque": {
+     "mean": 0.003642487665489874,
+     "std": 0.00010416116860559606,
+     "standard_error_of_mean": 9.812620786557739e-06
+    },
+    "pressure_raw_x": {
+     "mean": -0.018763669896129275,
+     "std": 0.054402051104645924,
+     "standard_error_of_mean": 0.0006412846695127429
+    },
+    "pressure_raw_y": {
+     "mean": 0.017436941664060866,
+     "std": 0.07212447047341729,
+     "standard_error_of_mean": 0.0005552377807303978
+    },
+    "pressure_raw_torque": {
+     "mean": 0.0041193671160930844,
+     "std": 0.00011958995529267971,
+     "standard_error_of_mean": 1.1214552477817177e-05
+    },
+    "viscous_raw_x": {
+     "mean": 3.4411342225204725e-08,
+     "std": 1.0047536032022085e-08,
+     "standard_error_of_mean": 5.791425987377712e-10
+    },
+    "viscous_raw_y": {
+     "mean": -2.3434207629338022e-08,
+     "std": 8.948392984546534e-09,
+     "standard_error_of_mean": 3.984442927055913e-10
+    },
+    "viscous_raw_torque": {
+     "mean": -4.089480902650216e-08,
+     "std": 5.414919125964398e-09,
+     "standard_error_of_mean": 8.341636868515841e-10
+    },
+    "coupling_raw_x": {
+     "mean": 0.0,
+     "std": 0.0,
+     "standard_error_of_mean": 0.0
+    },
+    "coupling_raw_y": {
+     "mean": 0.0,
+     "std": 0.0,
+     "standard_error_of_mean": 0.0
+    },
+    "coupling_raw_torque": {
+     "mean": 0.0,
+     "std": 0.0,
+     "standard_error_of_mean": 0.0
+    },
+    "total_raw_x": {
+     "mean": -0.018763635484787055,
+     "std": 0.05440205136079001,
+     "standard_error_of_mean": 0.0006412847956827651
+    },
+    "total_raw_y": {
+     "mean": 0.017436918229853236,
+     "std": 0.07212447064201088,
+     "standard_error_of_mean": 0.0005552377954520508
+    },
+    "total_raw_torque": {
+     "mean": 0.0041193262212840575,
+     "std": 0.0001195892177627333,
+     "standard_error_of_mean": 1.1214617752467952e-05
+    }
+   },
+   "negative_pressure_fraction": {
+    "mean": 0.9913123601212679,
+    "std": 0.0045354883158436575,
+    "standard_error_of_mean": 0.00039113228723673123
+   }
+  },
+  "cavity_mp_n250": {
+   "name": "cavity_mp_n250",
+   "kind": "cavity",
+   "fluid": "micropolar",
+   "original_run": "mp_n250",
+   "source": "logs/micropolar_mechanism/cavity/mp_n250_fields/state.npz",
+   "particles": 63001,
+   "timestep": 3e-05,
+   "spacing": 0.004,
+   "samples": 200,
+   "sample_steps": 335,
+   "window_steps": [
+    33500,
+    100500
+   ],
+   "window_time": [
+    1.0110059760956176,
+    3.002988047808765
+   ],
+   "steps_per_second": 976.7477613527387,
+   "device": 1,
+   "si": {
+    "mass": {
+     "mean": 1138.3621929138899,
+     "std": 0.0,
+     "standard_error_of_mean": 0.0
+    },
+    "momentum_x": {
+     "mean": -0.0036135689064153865,
+     "std": 0.2289046384525021,
+     "standard_error_of_mean": 0.001515124883832864
+    },
+    "momentum_y": {
+     "mean": -0.02455525424272281,
+     "std": 0.37918514485316507,
+     "standard_error_of_mean": 0.0020503323117185028
+    },
+    "angular_momentum": {
+     "mean": -92.5908285971294,
+     "std": 0.007466920113510979,
+     "standard_error_of_mean": 0.0024517285911560293
+    },
+    "sum_ma_x": {
+     "mean": 0.6126776635704755,
+     "std": 111.59751164853571,
+     "standard_error_of_mean": 0.35002685448844084
+    },
+    "sum_ma_y": {
+     "mean": -0.1463455747596106,
+     "std": 134.2463910890951,
+     "standard_error_of_mean": 0.5806568645763338
+    },
+    "sum_m_r_cross_a": {
+     "mean": -0.006983010535655953,
+     "std": 0.16066037860345614,
+     "standard_error_of_mean": 0.008689011469339319
+    },
+    "internal_force_x": {
+     "mean": -58.53352307806538,
+     "std": 112.10297975267234,
+     "standard_error_of_mean": 0.6780951063847186
+    },
+    "internal_force_y": {
+     "mean": 26.5062906090938,
+     "std": 132.44769565451884,
+     "standard_error_of_mean": 0.8800620448800102
+    },
+    "internal_torque": {
+     "mean": 6.176560267505152,
+     "std": 0.36607038250523716,
+     "standard_error_of_mean": 0.025110413584431123
+    },
+    "force_walls_x": {
+     "mean": 50.927287469577294,
+     "std": 5.055928177304481,
+     "standard_error_of_mean": 0.6431100095288539
+    },
+    "force_walls_y": {
+     "mean": -27.9944801296913,
+     "std": 0.8396913640183742,
+     "standard_error_of_mean": 0.03686063031082644
+    },
+    "torque_walls": {
+     "mean": -60.203493365859416,
+     "std": 2.2771349198278386,
+     "standard_error_of_mean": 0.28896107772301993
+    },
+    "torque_readout_walls": {
+     "mean": -59.71061389600695,
+     "std": 2.2772786931566293,
+     "standard_error_of_mean": 0.2889950168333568
+    },
+    "force_lid_x": {
+     "mean": -110.07348821121317,
+     "std": 0.9127513543318025,
+     "standard_error_of_mean": 0.044414406829021744
+    },
+    "force_lid_y": {
+     "mean": 54.6471163135446,
+     "std": 4.840063717913645,
+     "standard_error_of_mean": 0.6077520755104414
+    },
+    "torque_lid": {
+     "mean": 66.38703664390022,
+     "std": 2.1952028701922095,
+     "standard_error_of_mean": 0.27461515064946557
+    },
+    "torque_readout_lid": {
+     "mean": 65.3368338032105,
+     "std": 2.1953262717914557,
+     "standard_error_of_mean": 0.27462916283639344
+    }
+   },
+   "scaled": {
+    "bodies_force_x": {
+     "mean": -0.05216510695299801,
+     "std": 0.004102554336233321,
+     "standard_error_of_mean": 0.000554053566548034
+    },
+    "lid_force_x": {
+     "mean": -0.09708138837708019,
+     "std": 0.0008050182669923318,
+     "standard_error_of_mean": 3.91721235419788e-05
+    },
+    "bodies_force_y": {
+     "mean": 0.023506795021092975,
+     "std": 0.004453721780431162,
+     "standard_error_of_mean": 0.0005416208176092605
+    },
+    "lid_force_y": {
+     "mean": 0.048197054610850935,
+     "std": 0.004268785456012492,
+     "standard_error_of_mean": 0.0005360184022367993
+    },
+    "internal_force_x": {
+     "mean": -0.05162474433549907,
+     "std": 0.0988713367083835,
+     "standard_error_of_mean": 0.0005980587646428931
+    },
+    "sum_ma_x": {
+     "mean": 0.0005403626174989162,
+     "std": 0.09842552958327673,
+     "standard_error_of_mean": 0.0003087127841156072
+    },
+    "internal_force_y": {
+     "mean": 0.023377722782069964,
+     "std": 0.11681474250014541,
+     "standard_error_of_mean": 0.0007761873141603597
+    },
+    "sum_ma_y": {
+     "mean": -0.0001290722390231086,
+     "std": 0.11840113585329431,
+     "standard_error_of_mean": 0.0005121212700699186
+    },
+    "internal_force_magnitude": {
+     "mean": 0.1410439628406053,
+     "std": 0.08158204464143275,
+     "standard_error_of_mean": 0.021848359929090733
+    },
+    "internal_torque": {
+     "mean": 0.005425830465868582,
+     "std": 0.00032157637067004046,
+     "standard_error_of_mean": 2.2058369243760264e-05
+    },
+    "sum_m_r_cross_a": {
+     "mean": -6.134260764389402e-06,
+     "std": 0.00014113291850655226,
+     "standard_error_of_mean": 7.63290587427001e-06
+    }
+   },
+   "force_unit": 1133.8268853724003,
+   "torque_unit": 1138.3621929138899,
+   "parts": {
+    "pressure_corrected_x": {
+     "mean": -0.05020070451613511,
+     "std": 0.09887158986016813,
+     "standard_error_of_mean": 0.0005981535292200688
+    },
+    "pressure_corrected_x_pressure_nonnegative": {
+     "mean": -0.0019023971226317343,
+     "std": 0.0009917563752253184,
+     "standard_error_of_mean": 4.92793295274835e-05
+    },
+    "pressure_corrected_x_pressure_negative": {
+     "mean": -0.04829830739350337,
+     "std": 0.09936644099203126,
+     "standard_error_of_mean": 0.0005995260172816128
+    },
+    "pressure_corrected_x_deep": {
+     "mean": -0.029539055257067695,
+     "std": 0.09063863750854526,
+     "standard_error_of_mean": 0.00034009274252318243
+    },
+    "pressure_corrected_x_near_wall": {
+     "mean": -0.020661649259067428,
+     "std": 0.008989516667680556,
+     "standard_error_of_mean": 0.0004906211556060924
+    },
+    "pressure_raw_x": {
+     "mean": -0.05669824982158465,
+     "std": 0.11173654891606681,
+     "standard_error_of_mean": 0.0006734804209000197
+    },
+    "pressure_raw_x_pressure_nonnegative": {
+     "mean": -0.0021650352302859813,
+     "std": 0.0011191974060571893,
+     "standard_error_of_mean": 5.573317123373729e-05
+    },
+    "pressure_raw_x_pressure_negative": {
+     "mean": -0.054533214591298666,
+     "std": 0.11229600737931177,
+     "standard_error_of_mean": 0.000676793514434117
+    },
+    "pressure_raw_x_deep": {
+     "mean": -0.03337563203807123,
+     "std": 0.10243383232535808,
+     "standard_error_of_mean": 0.0003841541410021644
+    },
+    "pressure_raw_x_near_wall": {
+     "mean": -0.02332261778351339,
+     "std": 0.010157050293289636,
+     "standard_error_of_mean": 0.0005531647645963924
+    },
+    "viscous_corrected_x": {
+     "mean": -4.318012215704682e-05,
+     "std": 9.006066551910463e-06,
+     "standard_error_of_mean": 6.34936185662995e-07
+    },
+    "viscous_corrected_x_pressure_nonnegative": {
+     "mean": 0.0016491056647136614,
+     "std": 0.001621961737093047,
+     "standard_error_of_mean": 0.00020035220707340364
+    },
+    "viscous_corrected_x_pressure_negative": {
+     "mean": -0.0016922857868707094,
+     "std": 0.0016212171433511316,
+     "standard_error_of_mean": 0.00020003876865085963
+    },
+    "viscous_corrected_x_deep": {
+     "mean": 0.03462053089016445,
+     "std": 8.673624744459146e-05,
+     "standard_error_of_mean": 9.464871025036558e-06
+    },
+    "viscous_corrected_x_near_wall": {
+     "mean": -0.03466371101232148,
+     "std": 8.719825908268382e-05,
+     "standard_error_of_mean": 9.525502356805862e-06
+    },
+    "viscous_raw_x": {
+     "mean": 2.1647325354666035e-07,
+     "std": 1.1978370749550372e-07,
+     "standard_error_of_mean": 5.008437179451981e-09
+    },
+    "viscous_raw_x_pressure_nonnegative": {
+     "mean": 0.0018684286103568082,
+     "std": 0.0018310410435883099,
+     "standard_error_of_mean": 0.00022613285508124242
+    },
+    "viscous_raw_x_pressure_negative": {
+     "mean": -0.0018682121371032634,
+     "std": 0.0018310242309637428,
+     "standard_error_of_mean": 0.0002261303490006621
+    },
+    "viscous_raw_x_deep": {
+     "mean": 0.039122075488971605,
+     "std": 9.824870806893988e-05,
+     "standard_error_of_mean": 1.0827321664568318e-05
+    },
+    "viscous_raw_x_near_wall": {
+     "mean": -0.039121859015718054,
+     "std": 9.824310476794578e-05,
+     "standard_error_of_mean": 1.0829701379419684e-05
+    },
+    "coupling_corrected_x": {
+     "mean": -0.0013808596285456059,
+     "std": 7.425089253833567e-07,
+     "standard_error_of_mean": 7.057139527424638e-08
+    },
+    "coupling_corrected_x_pressure_nonnegative": {
+     "mean": 0.0003105739850389331,
+     "std": 7.604204926535255e-05,
+     "standard_error_of_mean": 8.69558217367735e-06
+    },
+    "coupling_corrected_x_pressure_negative": {
+     "mean": -0.001691433613584539,
+     "std": 7.618304622401508e-05,
+     "standard_error_of_mean": 8.727249406274604e-06
+    },
+    "coupling_corrected_x_deep": {
+     "mean": -0.00557950086634297,
+     "std": 4.9614521589108435e-06,
+     "standard_error_of_mean": 4.906452958262913e-07
+    },
+    "coupling_corrected_x_near_wall": {
+     "mean": 0.004198641237797361,
+     "std": 5.08020879542488e-06,
+     "standard_error_of_mean": 4.881630181587086e-07
+    },
+    "coupling_raw_x": {
+     "mean": -0.0015619323991260215,
+     "std": 9.817342810797554e-07,
+     "standard_error_of_mean": 1.3731066930869443e-07
+    },
+    "coupling_raw_x_pressure_nonnegative": {
+     "mean": 0.000350651350237991,
+     "std": 8.588526385292258e-05,
+     "standard_error_of_mean": 9.81986539976165e-06
+    },
+    "coupling_raw_x_pressure_negative": {
+     "mean": -0.001912583749364012,
+     "std": 8.60848272954829e-05,
+     "standard_error_of_mean": 9.88232253746361e-06
+    },
+    "coupling_raw_x_deep": {
+     "mean": -0.006305764681879103,
+     "std": 5.618127379166266e-06,
+     "standard_error_of_mean": 5.482884707555594e-07
+    },
+    "coupling_raw_x_near_wall": {
+     "mean": 0.004743832282753086,
+     "std": 5.757033280088902e-06,
+     "standard_error_of_mean": 5.537111412537528e-07
+    },
+    "pressure_corrected_y": {
+     "mean": 0.02352409578001864,
+     "std": 0.11681394888064894,
+     "standard_error_of_mean": 0.0007761443382263178
+    },
+    "pressure_corrected_y_pressure_nonnegative": {
+     "mean": 0.0012577570551101256,
+     "std": 0.0005626559902526442,
+     "standard_error_of_mean": 3.0732510529342126e-05
+    },
+    "pressure_corrected_y_pressure_negative": {
+     "mean": 0.022266338724908498,
+     "std": 0.11705612559158321,
+     "standard_error_of_mean": 0.0007695339045919885
+    },
+    "pressure_corrected_y_deep": {
+     "mean": 0.008745634243302505,
+     "std": 0.10862203665626276,
+     "standard_error_of_mean": 0.0005192806794790993
+    },
+    "pressure_corrected_y_near_wall": {
+     "mean": 0.01477846153671609,
+     "std": 0.008851249193370945,
+     "standard_error_of_mean": 0.00054793157436338
+    },
+    "pressure_raw_y": {
+     "mean": 0.02657133466322351,
+     "std": 0.13201536485152807,
+     "standard_error_of_mean": 0.0008779448333357408
+    },
+    "pressure_raw_y_pressure_nonnegative": {
+     "mean": 0.0013950485749116006,
+     "std": 0.0006348591361502161,
+     "standard_error_of_mean": 3.4540565488589993e-05
+    },
+    "pressure_raw_y_pressure_negative": {
+     "mean": 0.02517628608831192,
+     "std": 0.1322932163907806,
+     "standard_error_of_mean": 0.0008698356743599533
+    },
+    "pressure_raw_y_deep": {
+     "mean": 0.009903229096667692,
+     "std": 0.12275658585738246,
+     "standard_error_of_mean": 0.0005867453781242657
+    },
+    "pressure_raw_y_near_wall": {
+     "mean": 0.016668105566555833,
+     "std": 0.010004570194426621,
+     "standard_error_of_mean": 0.0006201719604827793
+    },
+    "viscous_corrected_y": {
+     "mean": 7.528705966781409e-06,
+     "std": 1.165278818063607e-05,
+     "standard_error_of_mean": 8.199419836374934e-07
+    },
+    "viscous_corrected_y_pressure_nonnegative": {
+     "mean": -0.0024746788119907547,
+     "std": 0.000530211443518258,
+     "standard_error_of_mean": 3.4625398880564336e-05
+    },
+    "viscous_corrected_y_pressure_negative": {
+     "mean": 0.002482207517957542,
+     "std": 0.0005311413516625981,
+     "standard_error_of_mean": 3.491657417048383e-05
+    },
+    "viscous_corrected_y_deep": {
+     "mean": 0.0034994705878774457,
+     "std": 7.613411678559679e-05,
+     "standard_error_of_mean": 7.972164719437782e-06
+    },
+    "viscous_corrected_y_near_wall": {
+     "mean": -0.003491941881910669,
+     "std": 7.71894844661635e-05,
+     "standard_error_of_mean": 8.042040118385846e-06
+    },
+    "viscous_raw_y": {
+     "mean": -4.319692067171664e-07,
+     "std": 8.255095572798844e-08,
+     "standard_error_of_mean": 4.140248137006997e-09
+    },
+    "viscous_raw_y_pressure_nonnegative": {
+     "mean": -0.002801391340516217,
+     "std": 0.0005989204528394464,
+     "standard_error_of_mean": 3.9298116463429255e-05
+    },
+    "viscous_raw_y_pressure_negative": {
+     "mean": 0.0028009593713094944,
+     "std": 0.0005989036555497204,
+     "standard_error_of_mean": 3.929550611364356e-05
+    },
+    "viscous_raw_y_deep": {
+     "mean": 0.003963379996898407,
+     "std": 8.601662254832342e-05,
+     "standard_error_of_mean": 8.89200394916948e-06
+    },
+    "viscous_raw_y_near_wall": {
+     "mean": -0.0039638119661051414,
+     "std": 8.6014076205564e-05,
+     "standard_error_of_mean": 8.891752082535945e-06
+    },
+    "coupling_corrected_y": {
+     "mean": -0.00015390246739330145,
+     "std": 8.940363856265029e-07,
+     "standard_error_of_mean": 1.324305697538697e-07
+    },
+    "coupling_corrected_y_pressure_nonnegative": {
+     "mean": -0.0006475560860447546,
+     "std": 8.553026843354612e-05,
+     "standard_error_of_mean": 1.1543226748085814e-05
+    },
+    "coupling_corrected_y_pressure_negative": {
+     "mean": 0.0004936536186514535,
+     "std": 8.569584290323862e-05,
+     "standard_error_of_mean": 1.1537089693752257e-05
+    },
+    "coupling_corrected_y_deep": {
+     "mean": 0.0005092930460887687,
+     "std": 5.4227396049411915e-06,
+     "standard_error_of_mean": 3.3537749301361535e-07
+    },
+    "coupling_corrected_y_near_wall": {
+     "mean": -0.0006631955134820694,
+     "std": 5.538243878272408e-06,
+     "standard_error_of_mean": 4.0444605535544846e-07
+    },
+    "coupling_raw_y": {
+     "mean": -0.0001749257419274889,
+     "std": 1.093324229643775e-06,
+     "standard_error_of_mean": 1.7899136011333526e-07
+    },
+    "coupling_raw_y_pressure_nonnegative": {
+     "mean": -0.000731498746845469,
+     "std": 9.66560199981468e-05,
+     "standard_error_of_mean": 1.304477678441869e-05
+    },
+    "coupling_raw_y_pressure_negative": {
+     "mean": 0.0005565730049179799,
+     "std": 9.68539986458837e-05,
+     "standard_error_of_mean": 1.3039741949573972e-05
+    },
+    "coupling_raw_y_deep": {
+     "mean": 0.0005740230684663271,
+     "std": 6.134916796659509e-06,
+     "standard_error_of_mean": 3.697135534925604e-07
+    },
+    "coupling_raw_y_near_wall": {
+     "mean": -0.0007489488103938128,
+     "std": 6.261924576827301e-06,
+     "standard_error_of_mean": 4.7309613661449004e-07
+    },
+    "pressure_corrected_torque": {
+     "mean": 0.00747026819939792,
+     "std": 0.0003208284854842627,
+     "standard_error_of_mean": 2.1861032785341793e-05
+    },
+    "pressure_corrected_torque_pressure_nonnegative": {
+     "mean": 0.0004472295499368373,
+     "std": 0.0003532619897356498,
+     "standard_error_of_mean": 2.3227057104790138e-05
+    },
+    "pressure_corrected_torque_pressure_negative": {
+     "mean": 0.007023038649461081,
+     "std": 0.000507913739810831,
+     "standard_error_of_mean": 3.515072177899565e-05
+    },
+    "pressure_corrected_torque_deep": {
+     "mean": 0.00497338532205246,
+     "std": 8.298208374341699e-05,
+     "standard_error_of_mean": 2.5476558351366427e-06
+    },
+    "pressure_corrected_torque_near_wall": {
+     "mean": 0.0024968828773454586,
+     "std": 0.00032537241480826634,
+     "standard_error_of_mean": 2.2858136357296043e-05
+    },
+    "pressure_raw_torque": {
+     "mean": 0.008414210658668337,
+     "std": 0.00036520051324640635,
+     "standard_error_of_mean": 2.4544827648434654e-05
+    },
+    "pressure_raw_torque_pressure_nonnegative": {
+     "mean": 0.0004974600138678802,
+     "std": 0.0004010420914179707,
+     "standard_error_of_mean": 2.6008810205128938e-05
+    },
+    "pressure_raw_torque_pressure_negative": {
+     "mean": 0.007916750644800456,
+     "std": 0.0005781464674462796,
+     "standard_error_of_mean": 3.972730925397459e-05
+    },
+    "pressure_raw_torque_deep": {
+     "mean": 0.005620813158393525,
+     "std": 9.331782030287226e-05,
+     "standard_error_of_mean": 2.8768485272692257e-06
+    },
+    "pressure_raw_torque_near_wall": {
+     "mean": 0.002793397500274811,
+     "std": 0.00037111131378448253,
+     "standard_error_of_mean": 2.5686080074909476e-05
+    },
+    "viscous_corrected_torque": {
+     "mean": 2.9018869857030538e-05,
+     "std": 7.450173293830367e-06,
+     "standard_error_of_mean": 5.946734582186026e-07
+    },
+    "viscous_corrected_torque_pressure_nonnegative": {
+     "mean": -0.002339943106815132,
+     "std": 0.0008279528722236617,
+     "standard_error_of_mean": 9.313267808238431e-05
+    },
+    "viscous_corrected_torque_pressure_negative": {
+     "mean": 0.0023689619766721626,
+     "std": 0.0008265011064113138,
+     "standard_error_of_mean": 9.285521106617775e-05
+    },
+    "viscous_corrected_torque_deep": {
+     "mean": -0.000696427397411939,
+     "std": 4.517882974927644e-05,
+     "standard_error_of_mean": 4.532806740374788e-06
+    },
+    "viscous_corrected_torque_near_wall": {
+     "mean": 0.0007254462672689696,
+     "std": 4.6156185049101446e-05,
+     "standard_error_of_mean": 4.702109026347656e-06
+    },
+    "viscous_raw_torque": {
+     "mean": -3.4438048990204063e-07,
+     "std": 4.980279386243533e-08,
+     "standard_error_of_mean": 3.799203839017209e-09
+    },
+    "viscous_raw_torque_pressure_nonnegative": {
+     "mean": -0.00264966745327904,
+     "std": 0.0009340425569672679,
+     "standard_error_of_mean": 0.0001049851016284204
+    },
+    "viscous_raw_torque_pressure_negative": {
+     "mean": 0.0026493230727891383,
+     "std": 0.0009340352849964544,
+     "standard_error_of_mean": 0.00010498463285909001
+    },
+    "viscous_raw_torque_deep": {
+     "mean": -0.0007825842881700094,
+     "std": 5.111806689892072e-05,
+     "standard_error_of_mean": 5.113319800642752e-06
+    },
+    "viscous_raw_torque_near_wall": {
+     "mean": 0.0007822399076801072,
+     "std": 5.1111240306710924e-05,
+     "standard_error_of_mean": 5.1132120569736145e-06
+    },
+    "coupling_corrected_torque": {
+     "mean": -0.002073456778350091,
+     "std": 4.612736869821829e-07,
+     "standard_error_of_mean": 7.524099023520348e-08
+    },
+    "coupling_corrected_torque_pressure_nonnegative": {
+     "mean": -0.00047098216216618526,
+     "std": 7.22975077545464e-05,
+     "standard_error_of_mean": 8.328093605194248e-06
+    },
+    "coupling_corrected_torque_pressure_negative": {
+     "mean": -0.001602474616183906,
+     "std": 7.23473300046245e-05,
+     "standard_error_of_mean": 8.370917861124543e-06
+    },
+    "coupling_corrected_torque_deep": {
+     "mean": -0.001022602041155873,
+     "std": 3.3957951360474604e-06,
+     "standard_error_of_mean": 6.11286132981875e-07
+    },
+    "coupling_corrected_torque_near_wall": {
+     "mean": -0.0010508547371942182,
+     "std": 3.561712544862648e-06,
+     "standard_error_of_mean": 6.700719116711306e-07
+    },
+    "coupling_raw_torque": {
+     "mean": -0.0023429352271964222,
+     "std": 5.731438189246636e-07,
+     "standard_error_of_mean": 9.948310757402046e-08
+    },
+    "coupling_raw_torque_pressure_nonnegative": {
+     "mean": -0.0005319463652011483,
+     "std": 8.167764513940587e-05,
+     "standard_error_of_mean": 9.408333014480114e-06
+    },
+    "coupling_raw_torque_pressure_negative": {
+     "mean": -0.0018109888619952741,
+     "std": 8.174895685545212e-05,
+     "standard_error_of_mean": 9.463752887122947e-06
+    },
+    "coupling_raw_torque_deep": {
+     "mean": -0.0011561243386433871,
+     "std": 3.8350645170731e-06,
+     "standard_error_of_mean": 6.889188365200463e-07
+    },
+    "coupling_raw_torque_near_wall": {
+     "mean": -0.0011868108885530351,
+     "std": 4.042767960109357e-06,
+     "standard_error_of_mean": 7.638914462662902e-07
+    },
+    "total_corrected_x": {
+     "mean": -0.051624744266837774,
+     "std": 0.09887133616768447,
+     "standard_error_of_mean": 0.000598058713094016
+    },
+    "total_corrected_x_pressure_nonnegative": {
+     "mean": 5.7282527120860285e-05,
+     "std": 0.0017081445867805425,
+     "standard_error_of_mean": 0.00018585869683359854
+    },
+    "total_corrected_x_pressure_negative": {
+     "mean": -0.05168202679395861,
+     "std": 0.09957792176717647,
+     "standard_error_of_mean": 0.0005855545072478064
+    },
+    "total_corrected_x_deep": {
+     "mean": -0.0004980252332462176,
+     "std": 0.09062402186090902,
+     "standard_error_of_mean": 0.0003396257889288161
+    },
+    "total_corrected_x_near_wall": {
+     "mean": -0.05112671903359154,
+     "std": 0.00900134301194726,
+     "standard_error_of_mean": 0.0004883091690381094
+    },
+    "total_raw_x": {
+     "mean": -0.058259965747457135,
+     "std": 0.11173635587240831,
+     "standard_error_of_mean": 0.000673435591955161
+    },
+    "total_raw_x_pressure_nonnegative": {
+     "mean": 5.404473030881811e-05,
+     "std": 0.0019273811853854782,
+     "standard_error_of_mean": 0.00020896115136986607
+    },
+    "total_raw_x_pressure_negative": {
+     "mean": -0.05831401047776594,
+     "std": 0.11253405687028695,
+     "standard_error_of_mean": 0.0006612313054034658
+    },
+    "total_raw_x_deep": {
+     "mean": -0.0005593212309787316,
+     "std": 0.10241733634805938,
+     "standard_error_of_mean": 0.00038378646200934696
+    },
+    "total_raw_x_near_wall": {
+     "mean": -0.057700644516478355,
+     "std": 0.0101701610667431,
+     "standard_error_of_mean": 0.0005503743669638448
+    },
+    "total_corrected_y": {
+     "mean": 0.02337772201859212,
+     "std": 0.11681474300154086,
+     "standard_error_of_mean": 0.0007761872769357804
+    },
+    "total_corrected_y_pressure_nonnegative": {
+     "mean": -0.0018644778429253836,
+     "std": 0.0007484501255669861,
+     "standard_error_of_mean": 3.590595119542749e-05
+    },
+    "total_corrected_y_pressure_negative": {
+     "mean": 0.0252421998615175,
+     "std": 0.1171741433521068,
+     "standard_error_of_mean": 0.0007741522779395184
+    },
+    "total_corrected_y_deep": {
+     "mean": 0.012754397877268717,
+     "std": 0.10861387818573548,
+     "standard_error_of_mean": 0.0005180285459839772
+    },
+    "total_corrected_y_near_wall": {
+     "mean": 0.010623324141323352,
+     "std": 0.008862036362073208,
+     "standard_error_of_mean": 0.0005492691601875231
+    },
+    "total_raw_y": {
+     "mean": 0.026395976952089298,
+     "std": 0.13201488043280712,
+     "standard_error_of_mean": 0.0008779214207497847
+    },
+    "total_raw_y_pressure_nonnegative": {
+     "mean": -0.0021378415124500855,
+     "std": 0.0008466241785852271,
+     "standard_error_of_mean": 4.050660458031862e-05
+    },
+    "total_raw_y_pressure_negative": {
+     "mean": 0.028533818464539392,
+     "std": 0.13242575653297367,
+     "standard_error_of_mean": 0.0008752432212239984
+    },
+    "total_raw_y_deep": {
+     "mean": 0.014440632162032428,
+     "std": 0.12274735738423163,
+     "standard_error_of_mean": 0.0005854207693405496
+    },
+    "total_raw_y_near_wall": {
+     "mean": 0.011955344790056879,
+     "std": 0.010015132791907196,
+     "standard_error_of_mean": 0.0006214305584922306
+    },
+    "total_corrected_torque": {
+     "mean": 0.005425830290904859,
+     "std": 0.00032157612517376514,
+     "standard_error_of_mean": 2.2058310336997397e-05
+    },
+    "total_corrected_torque_pressure_nonnegative": {
+     "mean": -0.00236369571904448,
+     "std": 0.0007258718431278046,
+     "standard_error_of_mean": 9.284529596138361e-05
+    },
+    "total_corrected_torque_pressure_negative": {
+     "mean": 0.007789526009949338,
+     "std": 0.0008030883133137868,
+     "standard_error_of_mean": 0.00010028430631854199
+    },
+    "total_corrected_torque_deep": {
+     "mean": 0.0032543558834846483,
+     "std": 8.34331477274856e-05,
+     "standard_error_of_mean": 4.792261104817997e-06
+    },
+    "total_corrected_torque_near_wall": {
+     "mean": 0.00217147440742021,
+     "std": 0.0003274380267129012,
+     "standard_error_of_mean": 2.039596245901175e-05
+    },
+    "total_raw_torque": {
+     "mean": 0.006070931050982011,
+     "std": 0.0003650405136021248,
+     "standard_error_of_mean": 2.4512130853662797e-05
+    },
+    "total_raw_torque_pressure_nonnegative": {
+     "mean": -0.002684153804612308,
+     "std": 0.000818201881342529,
+     "standard_error_of_mean": 0.00010408091886451267
+    },
+    "total_raw_torque_pressure_negative": {
+     "mean": 0.00875508485559432,
+     "std": 0.0009094410279995339,
+     "standard_error_of_mean": 0.00011325810626486937
+    },
+    "total_raw_torque_deep": {
+     "mean": 0.0036821045315801283,
+     "std": 9.379050805442074e-05,
+     "standard_error_of_mean": 5.421722770527861e-06
+    },
+    "total_raw_torque_near_wall": {
+     "mean": 0.002388826519401883,
+     "std": 0.00037240577540719984,
+     "standard_error_of_mean": 2.2449328934700754e-05
+    }
+   },
+   "sum_check": {
+    "x": {
+     "largest_difference": 1.0172707162747763e-08,
+     "over_largest_value": 4.140893912636908e-08
+    },
+    "y": {
+     "largest_difference": 1.1546965568605405e-08,
+     "over_largest_value": 4.518147831026816e-08
+    },
+    "torque": {
+     "largest_difference": 6.71033550513761e-09,
+     "over_largest_value": 1.0881427104128317e-06
+    }
+   },
+   "group_fractions": {
+    "pressure_nonnegative": {
+     "mean": 0.009794685798638118,
+     "std": 0.0037098245713712793,
+     "standard_error_of_mean": 0.00043093911360492086
+    },
+    "pressure_negative": {
+     "mean": 0.9902053142013619,
+     "std": 0.0037098245713712797,
+     "standard_error_of_mean": 0.0004309391136049195
+    },
+    "deep": {
+     "mean": 0.8471332201076173,
+     "std": 0.00013241191693158698,
+     "standard_error_of_mean": 3.004754225598313e-05
+    },
+    "near_wall": {
+     "mean": 0.15286677989238265,
+     "std": 0.00013241191693158505,
+     "standard_error_of_mean": 3.004754225598807e-05
+    }
+   },
+   "deep_pairs": {
+    "samples": 200,
+    "particles": {
+     "mean": 53370.24,
+     "std": 8.342083178606767,
+     "standard_error_of_mean": 1.8930252096696398
+    },
+    "pairs": {
+     "mean": 2038694.37,
+     "std": 1556.1826613471142,
+     "standard_error_of_mean": 458.1964088927521
+    },
+    "pressure_corrected_x": {
+     "mean": -0.02176953313164687,
+     "std": 0.09032710385201212,
+     "standard_error_of_mean": 0.0004851149793642043
+    },
+    "pressure_corrected_y": {
+     "mean": 0.016040806916037847,
+     "std": 0.10722883668653224,
+     "standard_error_of_mean": 0.0006059223241279779
+    },
+    "pressure_corrected_torque": {
+     "mean": 0.004689070684551863,
+     "std": 0.00010767790856645211,
+     "standard_error_of_mean": 9.476592918338254e-06
+    },
+    "viscous_corrected_x": {
+     "mean": -3.776684716258582e-06,
+     "std": 2.617994986655105e-06,
+     "standard_error_of_mean": 5.435891575884087e-07
+    },
+    "viscous_corrected_y": {
+     "mean": -8.80164408644084e-06,
+     "std": 1.5981715364756925e-06,
+     "standard_error_of_mean": 2.557643282091169e-07
+    },
+    "viscous_corrected_torque": {
+     "mean": -3.379675941750104e-06,
+     "std": 1.3002785664486855e-06,
+     "standard_error_of_mean": 2.3544602149669083e-07
+    },
+    "coupling_corrected_x": {
+     "mean": -0.005583896165337234,
+     "std": 4.867155223430082e-06,
+     "standard_error_of_mean": 4.1398720403374234e-07
+    },
+    "coupling_corrected_y": {
+     "mean": 0.0006479725963586755,
+     "std": 5.395853823230329e-06,
+     "standard_error_of_mean": 4.0327765488603046e-07
+    },
+    "coupling_corrected_torque": {
+     "mean": -0.0010169240058797914,
+     "std": 3.3326297572648913e-06,
+     "standard_error_of_mean": 5.931258901252201e-07
+    },
+    "total_corrected_x": {
+     "mean": -0.02735720598170036,
+     "std": 0.09032725467657227,
+     "standard_error_of_mean": 0.0004847941438071864
+    },
+    "total_corrected_y": {
+     "mean": 0.016679977868310086,
+     "std": 0.10722904782423796,
+     "standard_error_of_mean": 0.0006060298992400275
+    },
+    "total_corrected_torque": {
+     "mean": 0.0036687670027303215,
+     "std": 0.0001079739759831505,
+     "standard_error_of_mean": 9.666197773404133e-06
+    },
+    "pressure_raw_x": {
+     "mean": -0.024598244588750363,
+     "std": 0.10208178839007614,
+     "standard_error_of_mean": 0.0005482355812951931
+    },
+    "pressure_raw_y": {
+     "mean": 0.018143155022975744,
+     "std": 0.12118268175412408,
+     "standard_error_of_mean": 0.0006846172577582622
+    },
+    "pressure_raw_torque": {
+     "mean": 0.005298775386064376,
+     "std": 0.00012094621032355986,
+     "standard_error_of_mean": 1.079531127316223e-05
+    },
+    "viscous_raw_x": {
+     "mean": 6.822211119668161e-08,
+     "std": 1.580720828992478e-08,
+     "standard_error_of_mean": 1.892013056180071e-09
+    },
+    "viscous_raw_y": {
+     "mean": -5.1920700189960005e-08,
+     "std": 1.4743814645891557e-08,
+     "standard_error_of_mean": 7.398976041283431e-10
+    },
+    "viscous_raw_torque": {
+     "mean": -8.896948463717156e-08,
+     "std": 1.1741190237435824e-08,
+     "standard_error_of_mean": 1.8890896568469284e-09
+    },
+    "coupling_raw_x": {
+     "mean": -0.006310723789403323,
+     "std": 5.508594379902098e-06,
+     "standard_error_of_mean": 4.6052401877046986e-07
+    },
+    "coupling_raw_y": {
+     "mean": 0.0007307494237529387,
+     "std": 6.106251407033011e-06,
+     "standard_error_of_mean": 4.4875974771355097e-07
+    },
+    "coupling_raw_torque": {
+     "mean": -0.0011497098123345528,
+     "std": 3.7635315282236587e-06,
+     "standard_error_of_mean": 6.686737438431691e-07
+    },
+    "total_raw_x": {
+     "mean": -0.030908900156042494,
+     "std": 0.10208194938876053,
+     "standard_error_of_mean": 0.0005482664092519872
+    },
+    "total_raw_y": {
+     "mean": 0.018873852526028495,
+     "std": 0.12118285105780505,
+     "standard_error_of_mean": 0.0006846675605944107
+    },
+    "total_raw_torque": {
+     "mean": 0.0041489766042451855,
+     "std": 0.00012144549190803397,
+     "standard_error_of_mean": 1.1128997585290984e-05
+    }
+   },
+   "negative_pressure_fraction": {
+    "mean": 0.9902053142013619,
+    "std": 0.0037098245713712797,
+    "standard_error_of_mean": 0.0004309391136049195
+   }
+  },
+  "couette_n100_newtonian": {
+   "name": "couette_n100_newtonian",
+   "kind": "couette",
+   "fluid": "newtonian",
+   "original_run": "n100_newtonian",
+   "source": "from rest, the original time",
+   "particles": 279896,
+   "timestep": 1.4999999999999995e-05,
+   "spacing": 0.002,
+   "samples": 100,
+   "sample_steps": 134,
+   "window_steps": [
+    120600,
+    134000
+   ],
+   "window_time": [
+    1.8110099999999993,
+    2.0099999999999993
+   ],
+   "steps_per_second": 451.3658181447426,
+   "device": 1,
+   "si": {
+    "mass": {
+     "mean": 1264.3570115864277,
+     "std": 0.0,
+     "standard_error_of_mean": 0.0
+    },
+    "momentum_x": {
+     "mean": 0.0003031049243180006,
+     "std": 0.001996100198739381,
+     "standard_error_of_mean": 0.0006370695687805564
+    },
+    "momentum_y": {
+     "mean": -0.0016684282961711005,
+     "std": 0.0037167754727116713,
+     "standard_error_of_mean": 0.0011961261427861935
+    },
+    "angular_momentum": {
+     "mean": 505.2456088973985,
+     "std": 0.015037726184976303,
+     "standard_error_of_mean": 0.004964544872636389
+    },
+    "sum_ma_x": {
+     "mean": -0.02849251969036856,
+     "std": 0.18694996566587818,
+     "standard_error_of_mean": 0.028263757448794384
+    },
+    "sum_ma_y": {
+     "mean": 0.05431130311684559,
+     "std": 0.21632913097368017,
+     "standard_error_of_mean": 0.04604092763157686
+    },
+    "sum_m_r_cross_a": {
+     "mean": 0.23224219178811423,
+     "std": 0.19250173904943216,
+     "standard_error_of_mean": 0.027969336019922367
+    },
+    "internal_force_x": {
+     "mean": -0.09467095039612478,
+     "std": 0.21581966716931172,
+     "standard_error_of_mean": 0.03819496448747537
+    },
+    "internal_force_y": {
+     "mean": 0.08814192813914486,
+     "std": 0.2315217257249115,
+     "standard_error_of_mean": 0.04940232018835989
+    },
+    "internal_torque": {
+     "mean": -0.7533129631164553,
+     "std": 0.023799658573665467,
+     "standard_error_of_mean": 0.0045372997265219215
+    },
+    "force_outer_x": {
+     "mean": 0.0039599236224508,
+     "std": 0.09148516088211639,
+     "standard_error_of_mean": 0.029517445848645147
+    },
+    "force_outer_y": {
+     "mean": 0.08790332427809566,
+     "std": 0.10810925194647665,
+     "standard_error_of_mean": 0.03470744601687829
+    },
+    "torque_outer": {
+     "mean": 617.7799002643571,
+     "std": 0.05122524006350099,
+     "standard_error_of_mean": 0.0158660457550605
+    },
+    "torque_readout_outer": {
+     "mean": 617.7799002925304,
+     "std": 0.05122522852245617,
+     "standard_error_of_mean": 0.015866040187153915
+    },
+    "force_inner_x": {
+     "mean": -0.07013835432784442,
+     "std": 0.16215214238784711,
+     "standard_error_of_mean": 0.014295918078145798
+    },
+    "force_inner_y": {
+     "mean": -0.054072699255875545,
+     "std": 0.18120089145465504,
+     "standard_error_of_mean": 0.027676914355164065
+    },
+    "torque_inner": {
+     "mean": -618.7654554192617,
+     "std": 0.1967198484819593,
+     "standard_error_of_mean": 0.02641124693013899
+    },
+    "torque_readout_inner": {
+     "mean": -618.7654554308145,
+     "std": 0.1967198721350452,
+     "standard_error_of_mean": 0.026411246961501725
+    }
+   },
+   "scaled": {
+    "torque_inner_plus_outer": {
+     "mean": -0.0015927766268670923,
+     "std": 0.00031122001366238326,
+     "standard_error_of_mean": 4.084412724505959e-05
+    },
+    "internal_force_x": {
+     "mean": -0.00012239978759897365,
+     "std": 0.0002790325998701103,
+     "standard_error_of_mean": 4.9382154938297675e-05
+    },
+    "sum_ma_x": {
+     "mean": -3.6837893183371286e-05,
+     "std": 0.00024170704945279155,
+     "standard_error_of_mean": 3.654212716790209e-05
+    },
+    "internal_force_y": {
+     "mean": 0.00011395843432070316,
+     "std": 0.0002993337442447074,
+     "standard_error_of_mean": 6.387211148351646e-05
+    },
+    "sum_ma_y": {
+     "mean": 7.021892077675276e-05,
+     "std": 0.000279691284093551,
+     "standard_error_of_mean": 5.952617713654432e-05
+    },
+    "internal_force_magnitude": {
+     "mean": 0.00038743759307399803,
+     "std": 0.00020996783698293086,
+     "standard_error_of_mean": 3.0677964085108246e-05
+    },
+    "internal_torque": {
+     "mean": -0.0012174450860480365,
+     "std": 3.846313391483587e-05,
+     "standard_error_of_mean": 7.332826496345941e-06
+    },
+    "sum_m_r_cross_a": {
+     "mean": 0.00037533154081905253,
+     "std": 0.0003111061507449495,
+     "standard_error_of_mean": 4.520183823282599e-05
+    }
+   },
+   "exact_torque": -558.5053606381857,
+   "torque_balance_over_exact": {
+    "mean": -0.001764629714168563,
+    "std": 0.0003447991855787158,
+    "standard_error_of_mean": 4.525101597433731e-05,
+    "mean_at_the_original_samples": -0.0017710703638115946,
+    "original_samples": 14,
+    "couette_chapter": -0.0014552167718706733
+   },
+   "force_unit": 773.456819274077,
+   "torque_unit": 618.7654554192617,
+   "parts": {
+    "pressure_corrected_x": {
+     "mean": -0.00011884488797725011,
+     "std": 0.00027330048496151195,
+     "standard_error_of_mean": 4.856424304730371e-05
+    },
+    "pressure_corrected_x_pressure_nonnegative": {
+     "mean": 0.0,
+     "std": 0.0,
+     "standard_error_of_mean": 0.0
+    },
+    "pressure_corrected_x_pressure_negative": {
+     "mean": -0.00011884488797725011,
+     "std": 0.00027330048496151195,
+     "standard_error_of_mean": 4.856424304730371e-05
+    },
+    "pressure_corrected_x_deep": {
+     "mean": -0.0001030997695261503,
+     "std": 0.00028020050747770746,
+     "standard_error_of_mean": 7.35975012886219e-05
+    },
+    "pressure_corrected_x_near_wall": {
+     "mean": -1.5745118450909836e-05,
+     "std": 0.00033249918677401443,
+     "standard_error_of_mean": 9.30926363773673e-05
+    },
+    "pressure_raw_x": {
+     "mean": -0.00012937958702502234,
+     "std": 0.0003061714149210017,
+     "standard_error_of_mean": 5.462887796462645e-05
+    },
+    "pressure_raw_x_pressure_nonnegative": {
+     "mean": 0.0,
+     "std": 0.0,
+     "standard_error_of_mean": 0.0
+    },
+    "pressure_raw_x_pressure_negative": {
+     "mean": -0.00012937958702502234,
+     "std": 0.0003061714149210017,
+     "standard_error_of_mean": 5.462887796462645e-05
+    },
+    "pressure_raw_x_deep": {
+     "mean": -0.00011195900644127356,
+     "std": 0.0003128287383458085,
+     "standard_error_of_mean": 8.206994776312113e-05
+    },
+    "pressure_raw_x_near_wall": {
+     "mean": -1.7420580584143952e-05,
+     "std": 0.0003723821599667048,
+     "standard_error_of_mean": 0.00010429703653298127
+    },
+    "viscous_corrected_x": {
+     "mean": -3.5570129120814954e-06,
+     "std": 1.7947012952877905e-05,
+     "standard_error_of_mean": 1.986343575313348e-06
+    },
+    "viscous_corrected_x_pressure_nonnegative": {
+     "mean": 0.0,
+     "std": 0.0,
+     "standard_error_of_mean": 0.0
+    },
+    "viscous_corrected_x_pressure_negative": {
+     "mean": -3.5570129120814954e-06,
+     "std": 1.7947012952877905e-05,
+     "standard_error_of_mean": 1.986343575313348e-06
+    },
+    "viscous_corrected_x_deep": {
+     "mean": 0.00014178340016645326,
+     "std": 0.00016885121909846905,
+     "standard_error_of_mean": 5.162669417356171e-05
+    },
+    "viscous_corrected_x_near_wall": {
+     "mean": -0.00014534041307853296,
+     "std": 0.00016903584910749473,
+     "standard_error_of_mean": 5.096512237947057e-05
+    },
+    "viscous_raw_x": {
+     "mean": 4.00913532814131e-09,
+     "std": 2.1801578160459433e-08,
+     "standard_error_of_mean": 4.553334247655309e-09
+    },
+    "viscous_raw_x_pressure_nonnegative": {
+     "mean": 0.0,
+     "std": 0.0,
+     "standard_error_of_mean": 0.0
+    },
+    "viscous_raw_x_pressure_negative": {
+     "mean": 4.00913532814131e-09,
+     "std": 2.1801578160459433e-08,
+     "standard_error_of_mean": 4.553334247655309e-09
+    },
+    "viscous_raw_x_deep": {
+     "mean": 0.00015854326155720767,
+     "std": 0.00018898051349998938,
+     "standard_error_of_mean": 5.778282423459943e-05
+    },
+    "viscous_raw_x_near_wall": {
+     "mean": -0.0001585392524218771,
+     "std": 0.00018897315629913582,
+     "standard_error_of_mean": 5.778053855195657e-05
+    },
+    "coupling_corrected_x": {
+     "mean": 0.0,
+     "std": 0.0,
+     "standard_error_of_mean": 0.0
+    },
+    "coupling_corrected_x_pressure_nonnegative": {
+     "mean": 0.0,
+     "std": 0.0,
+     "standard_error_of_mean": 0.0
+    },
+    "coupling_corrected_x_pressure_negative": {
+     "mean": 0.0,
+     "std": 0.0,
+     "standard_error_of_mean": 0.0
+    },
+    "coupling_corrected_x_deep": {
+     "mean": 0.0,
+     "std": 0.0,
+     "standard_error_of_mean": 0.0
+    },
+    "coupling_corrected_x_near_wall": {
+     "mean": 0.0,
+     "std": 0.0,
+     "standard_error_of_mean": 0.0
+    },
+    "coupling_raw_x": {
+     "mean": 0.0,
+     "std": 0.0,
+     "standard_error_of_mean": 0.0
+    },
+    "coupling_raw_x_pressure_nonnegative": {
+     "mean": 0.0,
+     "std": 0.0,
+     "standard_error_of_mean": 0.0
+    },
+    "coupling_raw_x_pressure_negative": {
+     "mean": 0.0,
+     "std": 0.0,
+     "standard_error_of_mean": 0.0
+    },
+    "coupling_raw_x_deep": {
+     "mean": 0.0,
+     "std": 0.0,
+     "standard_error_of_mean": 0.0
+    },
+    "coupling_raw_x_near_wall": {
+     "mean": 0.0,
+     "std": 0.0,
+     "standard_error_of_mean": 0.0
+    },
+    "pressure_corrected_y": {
+     "mean": 9.551562260578664e-05,
+     "std": 0.0003002116838740708,
+     "standard_error_of_mean": 6.403869468179666e-05
+    },
+    "pressure_corrected_y_pressure_nonnegative": {
+     "mean": 0.0,
+     "std": 0.0,
+     "standard_error_of_mean": 0.0
+    },
+    "pressure_corrected_y_pressure_negative": {
+     "mean": 9.551562260578664e-05,
+     "std": 0.0003002116838740708,
+     "standard_error_of_mean": 6.403869468179666e-05
+    },
+    "pressure_corrected_y_deep": {
+     "mean": -0.0002692774287710899,
+     "std": 0.0004117402709738089,
+     "standard_error_of_mean": 0.00012495060386209686
+    },
+    "pressure_corrected_y_near_wall": {
+     "mean": 0.00036479305137687663,
+     "std": 0.00040313024715448934,
+     "standard_error_of_mean": 0.00012032744554231999
+    },
+    "pressure_raw_y": {
+     "mean": 0.00010631038482762669,
+     "std": 0.0003359393828373598,
+     "standard_error_of_mean": 7.16875825652417e-05
+    },
+    "pressure_raw_y_pressure_nonnegative": {
+     "mean": 0.0,
+     "std": 0.0,
+     "standard_error_of_mean": 0.0
+    },
+    "pressure_raw_y_pressure_negative": {
+     "mean": 0.00010631038482762669,
+     "std": 0.0003359393828373598,
+     "standard_error_of_mean": 7.16875825652417e-05
+    },
+    "pressure_raw_y_deep": {
+     "mean": -0.0003024240645163786,
+     "std": 0.0004611132471851123,
+     "standard_error_of_mean": 0.00013996840866062623
+    },
+    "pressure_raw_y_near_wall": {
+     "mean": 0.0004087344493440061,
+     "std": 0.00045177938813706006,
+     "standard_error_of_mean": 0.00013489797150622262
+    },
+    "viscous_corrected_y": {
+     "mean": 1.8442068822316187e-05,
+     "std": 2.5644288899522324e-05,
+     "standard_error_of_mean": 5.810075342714054e-06
+    },
+    "viscous_corrected_y_pressure_nonnegative": {
+     "mean": 0.0,
+     "std": 0.0,
+     "standard_error_of_mean": 0.0
+    },
+    "viscous_corrected_y_pressure_negative": {
+     "mean": 1.8442068822316187e-05,
+     "std": 2.5644288899522324e-05,
+     "standard_error_of_mean": 5.810075342714054e-06
+    },
+    "viscous_corrected_y_deep": {
+     "mean": 0.00015486811434625863,
+     "std": 0.0002692740376858171,
+     "standard_error_of_mean": 8.730851128909938e-05
+    },
+    "viscous_corrected_y_near_wall": {
+     "mean": -0.0001364260455240001,
+     "std": 0.00028378163975129153,
+     "standard_error_of_mean": 9.211710991257784e-05
+    },
+    "viscous_raw_y": {
+     "mean": -7.556034373402887e-09,
+     "std": 2.2609267455598045e-08,
+     "standard_error_of_mean": 3.425975754268562e-09
+    },
+    "viscous_raw_y_pressure_nonnegative": {
+     "mean": 0.0,
+     "std": 0.0,
+     "standard_error_of_mean": 0.0
+    },
+    "viscous_raw_y_pressure_negative": {
+     "mean": -7.556034373402887e-09,
+     "std": 2.2609267455598045e-08,
+     "standard_error_of_mean": 3.425975754268562e-09
+    },
+    "viscous_raw_y_deep": {
+     "mean": 0.00017324684750450944,
+     "std": 0.00030146015402445083,
+     "standard_error_of_mean": 9.77456402073332e-05
+    },
+    "viscous_raw_y_near_wall": {
+     "mean": -0.0001732544035387563,
+     "std": 0.0003014580326936842,
+     "standard_error_of_mean": 9.774521822263344e-05
+    },
+    "coupling_corrected_y": {
+     "mean": 0.0,
+     "std": 0.0,
+     "standard_error_of_mean": 0.0
+    },
+    "coupling_corrected_y_pressure_nonnegative": {
+     "mean": 0.0,
+     "std": 0.0,
+     "standard_error_of_mean": 0.0
+    },
+    "coupling_corrected_y_pressure_negative": {
+     "mean": 0.0,
+     "std": 0.0,
+     "standard_error_of_mean": 0.0
+    },
+    "coupling_corrected_y_deep": {
+     "mean": 0.0,
+     "std": 0.0,
+     "standard_error_of_mean": 0.0
+    },
+    "coupling_corrected_y_near_wall": {
+     "mean": 0.0,
+     "std": 0.0,
+     "standard_error_of_mean": 0.0
+    },
+    "coupling_raw_y": {
+     "mean": 0.0,
+     "std": 0.0,
+     "standard_error_of_mean": 0.0
+    },
+    "coupling_raw_y_pressure_nonnegative": {
+     "mean": 0.0,
+     "std": 0.0,
+     "standard_error_of_mean": 0.0
+    },
+    "coupling_raw_y_pressure_negative": {
+     "mean": 0.0,
+     "std": 0.0,
+     "standard_error_of_mean": 0.0
+    },
+    "coupling_raw_y_deep": {
+     "mean": 0.0,
+     "std": 0.0,
+     "standard_error_of_mean": 0.0
+    },
+    "coupling_raw_y_near_wall": {
+     "mean": 0.0,
+     "std": 0.0,
+     "standard_error_of_mean": 0.0
+    },
+    "pressure_corrected_torque": {
+     "mean": -0.0007742583129051972,
+     "std": 3.8393475882240206e-05,
+     "standard_error_of_mean": 4.85758207604902e-06
+    },
+    "pressure_corrected_torque_pressure_nonnegative": {
+     "mean": 0.0,
+     "std": 0.0,
+     "standard_error_of_mean": 0.0
+    },
+    "pressure_corrected_torque_pressure_negative": {
+     "mean": -0.0007742583129051972,
+     "std": 3.8393475882240206e-05,
+     "standard_error_of_mean": 4.85758207604902e-06
+    },
+    "pressure_corrected_torque_deep": {
+     "mean": 1.1294228384059896e-05,
+     "std": 1.560287632632027e-05,
+     "standard_error_of_mean": 4.734118567916679e-06
+    },
+    "pressure_corrected_torque_near_wall": {
+     "mean": -0.000785552541289257,
+     "std": 4.1340311117152136e-05,
+     "standard_error_of_mean": 6.407537194283891e-06
+    },
+    "pressure_raw_torque": {
+     "mean": -0.0009154679707358886,
+     "std": 4.3193994594793024e-05,
+     "standard_error_of_mean": 5.546936085504842e-06
+    },
+    "pressure_raw_torque_pressure_nonnegative": {
+     "mean": 0.0,
+     "std": 0.0,
+     "standard_error_of_mean": 0.0
+    },
+    "pressure_raw_torque_pressure_negative": {
+     "mean": -0.0009154679707358886,
+     "std": 4.3193994594793024e-05,
+     "standard_error_of_mean": 5.546936085504842e-06
+    },
+    "pressure_raw_torque_deep": {
+     "mean": -2.4905165708958118e-06,
+     "std": 1.7416070776775924e-05,
+     "standard_error_of_mean": 5.275937453665317e-06
+    },
+    "pressure_raw_torque_near_wall": {
+     "mean": -0.000912977454164993,
+     "std": 4.627955528652511e-05,
+     "standard_error_of_mean": 7.084003820207615e-06
+    },
+    "viscous_corrected_torque": {
+     "mean": -0.00044318558670609546,
+     "std": 2.6554040893271046e-05,
+     "standard_error_of_mean": 4.285216516949014e-06
+    },
+    "viscous_corrected_torque_pressure_nonnegative": {
+     "mean": 0.0,
+     "std": 0.0,
+     "standard_error_of_mean": 0.0
+    },
+    "viscous_corrected_torque_pressure_negative": {
+     "mean": -0.00044318558670609546,
+     "std": 2.6554040893271046e-05,
+     "standard_error_of_mean": 4.285216516949014e-06
+    },
+    "viscous_corrected_torque_deep": {
+     "mean": 0.00034563122081772093,
+     "std": 0.00014082384274968098,
+     "standard_error_of_mean": 4.16358125965375e-05
+    },
+    "viscous_corrected_torque_near_wall": {
+     "mean": -0.0007888168075238154,
+     "std": 0.00014186922978801187,
+     "standard_error_of_mean": 4.052636058374484e-05
+    },
+    "viscous_raw_torque": {
+     "mean": 3.188051192839144e-05,
+     "std": 3.0135731456228274e-08,
+     "standard_error_of_mean": 2.330641845366997e-09
+    },
+    "viscous_raw_torque_pressure_nonnegative": {
+     "mean": 0.0,
+     "std": 0.0,
+     "standard_error_of_mean": 0.0
+    },
+    "viscous_raw_torque_pressure_negative": {
+     "mean": 3.188051192839144e-05,
+     "std": 3.0135731456228274e-08,
+     "standard_error_of_mean": 2.330641845366997e-09
+    },
+    "viscous_raw_torque_deep": {
+     "mean": 0.000387016644170618,
+     "std": 0.00015761568076696597,
+     "standard_error_of_mean": 4.6599990991232975e-05
+    },
+    "viscous_raw_torque_near_wall": {
+     "mean": -0.0003551361322422248,
+     "std": 0.00015761624156568094,
+     "standard_error_of_mean": 4.6600791480401416e-05
+    },
+    "coupling_corrected_torque": {
+     "mean": 0.0,
+     "std": 0.0,
+     "standard_error_of_mean": 0.0
+    },
+    "coupling_corrected_torque_pressure_nonnegative": {
+     "mean": 0.0,
+     "std": 0.0,
+     "standard_error_of_mean": 0.0
+    },
+    "coupling_corrected_torque_pressure_negative": {
+     "mean": 0.0,
+     "std": 0.0,
+     "standard_error_of_mean": 0.0
+    },
+    "coupling_corrected_torque_deep": {
+     "mean": 0.0,
+     "std": 0.0,
+     "standard_error_of_mean": 0.0
+    },
+    "coupling_corrected_torque_near_wall": {
+     "mean": 0.0,
+     "std": 0.0,
+     "standard_error_of_mean": 0.0
+    },
+    "coupling_raw_torque": {
+     "mean": 0.0,
+     "std": 0.0,
+     "standard_error_of_mean": 0.0
+    },
+    "coupling_raw_torque_pressure_nonnegative": {
+     "mean": 0.0,
+     "std": 0.0,
+     "standard_error_of_mean": 0.0
+    },
+    "coupling_raw_torque_pressure_negative": {
+     "mean": 0.0,
+     "std": 0.0,
+     "standard_error_of_mean": 0.0
+    },
+    "coupling_raw_torque_deep": {
+     "mean": 0.0,
+     "std": 0.0,
+     "standard_error_of_mean": 0.0
+    },
+    "coupling_raw_torque_near_wall": {
+     "mean": 0.0,
+     "std": 0.0,
+     "standard_error_of_mean": 0.0
+    },
+    "total_corrected_x": {
+     "mean": -0.0001224019008893316,
+     "std": 0.000279031281350032,
+     "standard_error_of_mean": 4.93820298070287e-05
+    },
+    "total_corrected_x_pressure_nonnegative": {
+     "mean": 0.0,
+     "std": 0.0,
+     "standard_error_of_mean": 0.0
+    },
+    "total_corrected_x_pressure_negative": {
+     "mean": -0.0001224019008893316,
+     "std": 0.000279031281350032,
+     "standard_error_of_mean": 4.93820298070287e-05
+    },
+    "total_corrected_x_deep": {
+     "mean": 3.868363064030298e-05,
+     "std": 0.0002113148215125468,
+     "standard_error_of_mean": 4.635142717657599e-05
+    },
+    "total_corrected_x_near_wall": {
+     "mean": -0.00016108553152944277,
+     "std": 0.00024499858009010764,
+     "standard_error_of_mean": 5.655306658721951e-05
+    },
+    "total_raw_x": {
+     "mean": -0.00012937557788969417,
+     "std": 0.0003061775379913576,
+     "standard_error_of_mean": 5.4632263231791244e-05
+    },
+    "total_raw_x_pressure_nonnegative": {
+     "mean": 0.0,
+     "std": 0.0,
+     "standard_error_of_mean": 0.0
+    },
+    "total_raw_x_pressure_negative": {
+     "mean": -0.00012937557788969417,
+     "std": 0.0003061775379913576,
+     "standard_error_of_mean": 5.4632263231791244e-05
+    },
+    "total_raw_x_deep": {
+     "mean": 4.658425511593412e-05,
+     "std": 0.00023597819412013042,
+     "standard_error_of_mean": 5.163417829250362e-05
+    },
+    "total_raw_x_near_wall": {
+     "mean": -0.00017595983300602101,
+     "std": 0.00026397504182827257,
+     "standard_error_of_mean": 6.148777901747161e-05
+    },
+    "total_corrected_y": {
+     "mean": 0.00011395769142810285,
+     "std": 0.00029933267517688676,
+     "standard_error_of_mean": 6.387200090456553e-05
+    },
+    "total_corrected_y_pressure_nonnegative": {
+     "mean": 0.0,
+     "std": 0.0,
+     "standard_error_of_mean": 0.0
+    },
+    "total_corrected_y_pressure_negative": {
+     "mean": 0.00011395769142810285,
+     "std": 0.00029933267517688676,
+     "standard_error_of_mean": 6.387200090456553e-05
+    },
+    "total_corrected_y_deep": {
+     "mean": -0.00011440931442483131,
+     "std": 0.00024596448622945513,
+     "standard_error_of_mean": 6.313732706206591e-05
+    },
+    "total_corrected_y_near_wall": {
+     "mean": 0.0002283670058528766,
+     "std": 0.00022982712071172492,
+     "standard_error_of_mean": 5.364493940623473e-05
+    },
+    "total_raw_y": {
+     "mean": 0.00010630282879325329,
+     "std": 0.00033593110800597946,
+     "standard_error_of_mean": 7.168454855117435e-05
+    },
+    "total_raw_y_pressure_nonnegative": {
+     "mean": 0.0,
+     "std": 0.0,
+     "standard_error_of_mean": 0.0
+    },
+    "total_raw_y_pressure_negative": {
+     "mean": 0.00010630282879325329,
+     "std": 0.00033593110800597946,
+     "standard_error_of_mean": 7.168454855117435e-05
+    },
+    "total_raw_y_deep": {
+     "mean": -0.00012917721701186918,
+     "std": 0.0002753712484631512,
+     "standard_error_of_mean": 7.072460050703897e-05
+    },
+    "total_raw_y_near_wall": {
+     "mean": 0.00023548004580524977,
+     "std": 0.000263290165917481,
+     "standard_error_of_mean": 6.242639800098987e-05
+    },
+    "total_corrected_torque": {
+     "mean": -0.0012174438996112925,
+     "std": 3.846617969708869e-05,
+     "standard_error_of_mean": 7.3333196482869916e-06
+    },
+    "total_corrected_torque_pressure_nonnegative": {
+     "mean": 0.0,
+     "std": 0.0,
+     "standard_error_of_mean": 0.0
+    },
+    "total_corrected_torque_pressure_negative": {
+     "mean": -0.0012174438996112925,
+     "std": 3.846617969708869e-05,
+     "standard_error_of_mean": 7.3333196482869916e-06
+    },
+    "total_corrected_torque_deep": {
+     "mean": 0.0003569254492017809,
+     "std": 0.00014033268951387147,
+     "standard_error_of_mean": 4.189485042209204e-05
+    },
+    "total_corrected_torque_near_wall": {
+     "mean": -0.0015743693488130721,
+     "std": 0.000135131960014202,
+     "standard_error_of_mean": 3.781656200709434e-05
+    },
+    "total_raw_torque": {
+     "mean": -0.0008835874588074971,
+     "std": 4.3193160788219224e-05,
+     "standard_error_of_mean": 5.546514735128207e-06
+    },
+    "total_raw_torque_pressure_nonnegative": {
+     "mean": 0.0,
+     "std": 0.0,
+     "standard_error_of_mean": 0.0
+    },
+    "total_raw_torque_pressure_negative": {
+     "mean": -0.0008835874588074971,
+     "std": 4.3193160788219224e-05,
+     "standard_error_of_mean": 5.546514735128207e-06
+    },
+    "total_raw_torque_deep": {
+     "mean": 0.0003845261275997223,
+     "std": 0.00015702725707420737,
+     "standard_error_of_mean": 4.68774125264371e-05
+    },
+    "total_raw_torque_near_wall": {
+     "mean": -0.0012681135864072177,
+     "std": 0.00015187245032727452,
+     "standard_error_of_mean": 4.306482276990502e-05
+    }
+   },
+   "sum_check": {
+    "x": {
+     "largest_difference": 4.09940609573888e-08,
+     "over_largest_value": 4.912297386945868e-05
+    },
+    "y": {
+     "largest_difference": 3.989733752578152e-08,
+     "over_largest_value": 5.661560439889852e-05
+    },
+    "torque": {
+     "largest_difference": 3.853391142847121e-08,
+     "over_largest_value": 2.907306765315574e-05
+    }
+   },
+   "group_fractions": {
+    "pressure_nonnegative": {
+     "mean": 0.0,
+     "std": 0.0,
+     "standard_error_of_mean": 0.0
+    },
+    "pressure_negative": {
+     "mean": 1.0,
+     "std": 0.0,
+     "standard_error_of_mean": 0.0
+    },
+    "deep": {
+     "mean": 0.802479456655329,
+     "std": 8.376591439282873e-05,
+     "standard_error_of_mean": 2.6830760199651745e-05
+    },
+    "near_wall": {
+     "mean": 0.19752054334467092,
+     "std": 8.376591439282998e-05,
+     "standard_error_of_mean": 2.683076019966195e-05
+    }
+   },
+   "deep_pairs": {
+    "samples": 100,
+    "particles": {
+     "mean": 224610.79,
+     "std": 23.445744374895188,
+     "standard_error_of_mean": 7.509822456843672
+    },
+    "pairs": {
+     "mean": 8396526.51,
+     "std": 1120.9951341589672,
+     "standard_error_of_mean": 296.72596914773
+    },
+    "pressure_corrected_x": {
+     "mean": -0.00012806135427229204,
+     "std": 0.00029335574846467514,
+     "standard_error_of_mean": 7.685830662532004e-05
+    },
+    "pressure_corrected_y": {
+     "mean": -0.00035472399177411876,
+     "std": 0.0004132540585102025,
+     "standard_error_of_mean": 0.00012506126971607062
+    },
+    "pressure_corrected_torque": {
+     "mean": 2.2448866946351143e-05,
+     "std": 1.7205182136360836e-05,
+     "standard_error_of_mean": 5.057464954258302e-06
+    },
+    "viscous_corrected_x": {
+     "mean": 2.0062361998796938e-05,
+     "std": 1.3227225187752853e-05,
+     "standard_error_of_mean": 4.119987250440667e-06
+    },
+    "viscous_corrected_y": {
+     "mean": -1.3745700678445569e-05,
+     "std": 9.486208853177196e-06,
+     "standard_error_of_mean": 2.7799199647554596e-06
+    },
+    "viscous_corrected_torque": {
+     "mean": 0.0002447624717413146,
+     "std": 1.6336726695047593e-05,
+     "standard_error_of_mean": 4.883251811056214e-06
+    },
+    "coupling_corrected_x": {
+     "mean": 0.0,
+     "std": 0.0,
+     "standard_error_of_mean": 0.0
+    },
+    "coupling_corrected_y": {
+     "mean": 0.0,
+     "std": 0.0,
+     "standard_error_of_mean": 0.0
+    },
+    "coupling_corrected_torque": {
+     "mean": 0.0,
+     "std": 0.0,
+     "standard_error_of_mean": 0.0
+    },
+    "total_corrected_x": {
+     "mean": -0.0001079989922734951,
+     "std": 0.00028763499656339706,
+     "standard_error_of_mean": 7.459274031592436e-05
+    },
+    "total_corrected_y": {
+     "mean": -0.0003684696924525643,
+     "std": 0.0004139275557881693,
+     "standard_error_of_mean": 0.0001255271971604009
+    },
+    "total_corrected_torque": {
+     "mean": 0.00026721133868766575,
+     "std": 2.7608171650940278e-05,
+     "standard_error_of_mean": 8.691099844658444e-06
+    },
+    "pressure_raw_x": {
+     "mean": -0.00014019637508684612,
+     "std": 0.00032758355596826643,
+     "standard_error_of_mean": 8.573224703846011e-05
+    },
+    "pressure_raw_y": {
+     "mean": -0.000397911440762149,
+     "std": 0.0004627974626177848,
+     "standard_error_of_mean": 0.00014009094335027772
+    },
+    "pressure_raw_torque": {
+     "mean": 1.0521777937242478e-05,
+     "std": 1.9239251729144707e-05,
+     "standard_error_of_mean": 5.647372885801293e-06
+    },
+    "viscous_raw_x": {
+     "mean": -2.1096672071391743e-08,
+     "std": 1.9470400335744753e-08,
+     "standard_error_of_mean": 5.8194664408854255e-09
+    },
+    "viscous_raw_y": {
+     "mean": -5.974540845986619e-09,
+     "std": 1.85597807283618e-08,
+     "standard_error_of_mean": 5.3570787894281e-09
+    },
+    "viscous_raw_torque": {
+     "mean": 2.272529434920894e-05,
+     "std": 2.4504135092741746e-08,
+     "standard_error_of_mean": 6.327134665399616e-09
+    },
+    "coupling_raw_x": {
+     "mean": 0.0,
+     "std": 0.0,
+     "standard_error_of_mean": 0.0
+    },
+    "coupling_raw_y": {
+     "mean": 0.0,
+     "std": 0.0,
+     "standard_error_of_mean": 0.0
+    },
+    "coupling_raw_torque": {
+     "mean": 0.0,
+     "std": 0.0,
+     "standard_error_of_mean": 0.0
+    },
+    "total_raw_x": {
+     "mean": -0.0001402174717589175,
+     "std": 0.00032759667446307847,
+     "standard_error_of_mean": 8.573732782028003e-05
+    },
+    "total_raw_y": {
+     "mean": -0.0003979174153029949,
+     "std": 0.0004627839586351734,
+     "standard_error_of_mean": 0.00014008641963190414
+    },
+    "total_raw_torque": {
+     "mean": 3.324707228645141e-05,
+     "std": 1.922848562294508e-05,
+     "standard_error_of_mean": 5.643560400522201e-06
+    }
+   },
+   "negative_pressure_fraction": {
+    "mean": 1.0,
+    "std": 0.0,
+    "standard_error_of_mean": 0.0
+   }
+  }
  }
 }

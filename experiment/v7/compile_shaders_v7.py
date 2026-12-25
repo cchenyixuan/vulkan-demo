@@ -180,6 +180,16 @@ MICROPOLAR_FREE_WALL_VARIANTS = tuple(
     (name + MICROPOLAR_FREE_WALL_SUFFIX, source, (*macros, "MICROPOLAR_FREE_WALL"))
     for name, source, macros in MICROPOLAR_VARIANTS if source == "force_lean.comp")
 
+# DIAGNOSTIC (claude/momentum_balance_report.md, part 2; physics.micropolar.internal_parts): force also writes the fluid
+# pairs' sums by term (shaders/micropolar_internal_parts.glsl). The two builds of a 2-D run: interior and near-wall (d).
+MICROPOLAR_INTERNAL_PARTS_SUFFIX = "_internal_parts"
+MICROPOLAR_INTERNAL_PARTS_VARIANTS = tuple(
+    (wall_crossing_module_name("force", ("zero_z",), factored=factored, lanes=False) + MICROPOLAR_SUFFIX
+     + MICROPOLAR_INTERNAL_PARTS_SUFFIX, "force_lean.comp",
+     ("WALL_CROSSING", LEAN_ITEM_MACROS["zero_z"], *(("LEAN_FORCE_FACTORED",) if factored else ()), "MICROPOLAR",
+      "MICROPOLAR_INTERNAL_PARTS"))
+    for factored in (False, True))
+
 # General geometry phase 2, round 6 (triangle meshes; shaders/wall_boundary.glsl, the WALL_CROSSING_MESH section): the
 # WALL_CROSSING_MESH builds of crossing's modules (<module>_mesh, the copies with the macro: the signed-distance
 # texture at set 1 binding 15 and the pair geometry read from it, spec const 143 = 2). A slab without a mesh runs the
@@ -265,6 +275,8 @@ SHADER_VARIANTS = (
     *MICROPOLAR_VARIANTS,
     # the free wall of the micro-rotation (MICROPOLAR_FREE_WALL_VARIANTS above)
     *MICROPOLAR_FREE_WALL_VARIANTS,
+    # the fluid pairs' sums by term (MICROPOLAR_INTERNAL_PARTS_VARIANTS above)
+    *MICROPOLAR_INTERNAL_PARTS_VARIANTS,
     # general geometry phase 2 round 6: triangle meshes (MESH_VARIANTS above)
     *MESH_VARIANTS,
     # general geometry phase 2 round 6: the wall-volume experiment (WALL_VOLUME_VARIANTS above), and the fluid

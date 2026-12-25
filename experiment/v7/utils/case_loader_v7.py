@@ -660,7 +660,7 @@ def load_case_v7(case_yaml_path: str | pathlib.Path) -> CaseV7:
     # key of the geometry's bodies (micro_rotation).
     micropolar_block = phys.get("micropolar") or {}
     unknown_micropolar_keys = set(micropolar_block) - {"enabled", "micro_inertia", "initial", "readout_bodies",
-                                                       "diagnostics", "wall_micro_rotation"}
+                                                       "diagnostics", "wall_micro_rotation", "internal_parts"}
     if unknown_micropolar_keys:
         raise ValueError(f"physics.micropolar: unknown keys {sorted(unknown_micropolar_keys)}")
     micropolar_enabled = bool(micropolar_block.get("enabled", False))
@@ -706,6 +706,8 @@ def load_case_v7(case_yaml_path: str | pathlib.Path) -> CaseV7:
         micropolar_diagnostics=bool(micropolar_block.get("diagnostics", False)) and micropolar_enabled,
         # physics.micropolar.wall_micro_rotation (default body): free = the MICROPOLAR_FREE_WALL builds of force
         micropolar_wall_micro_rotation=micropolar_wall_micro_rotation if micropolar_enabled else "body",
+        # physics.micropolar.internal_parts (default false; 2-D; the *_internal_parts builds of force): DIAGNOSTIC
+        micropolar_internal_parts=bool(micropolar_block.get("internal_parts", False)) and micropolar_enabled,
     )
 
     # --- Numerics ---------------------------------------------------------

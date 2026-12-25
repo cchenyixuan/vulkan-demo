@@ -20,7 +20,7 @@ REPOSITORY_ROOT = pathlib.Path(__file__).resolve().parents[2]
 if str(REPOSITORY_ROOT) not in sys.path:
     sys.path.insert(0, str(REPOSITORY_ROOT))
 
-from experiment.wall_crossing.momentum_balance import BODY_NAMES, OUT_ROOT, RUNS, TABLES      # noqa: E402
+from experiment.wall_crossing.momentum_balance import BODY_NAMES, GROUPS, OUT_ROOT, RUNS, TABLES      # noqa: E402
 
 BLOCKS = 10                                 # blocks of the window for the standard error of a mean
 RAW_KEYS = ("mass", "momentum_x", "momentum_y", "angular_momentum", "sum_ma_x", "sum_ma_y", "sum_m_r_cross_a",
@@ -36,8 +36,58 @@ def statistics(values: np.ndarray) -> dict:
             "standard_error_of_mean": float(blocks.std(ddof=1) / math.sqrt(BLOCKS))}
 
 
-def table_row(name: str) -> dict:
-    out = OUT_ROOT / name
+PARTS_RUNS = ("cavity_newtonian_n250", "cavity_newtonian_n1000", "cavity_mp_n250", "couette_n100_newtonian")
+PART_TERMS = ("pressure", "viscous", "coupling")
+
+
+def parts_row(name: str) -> dict:
+    """Part 2: the terms of F_int and T_int, scaled as the run's own row, and their sum against F_int of the same samples
+    (the largest difference over the window, scaled, and over the largest |F_int|)."""
+    row = table_row(name, "_parts")
+    with open(OUT_ROOT / f"{name}_parts" / "samples.csv", encoding="utf-8") as handle:
+        window = [{key: float(value) for key, value in item.items()} for item in csv.DictReader(handle)
+                  if float(item["window"]) == 1.0]
+    row["parts"], row["sum_check"] = {}, {}
+    for axis, internal, unit in (("x", "internal_force_x", row["force_unit"]), ("y", "internal_force_y", row["force_unit"]),
+                                 ("torque", "internal_torque", row["torque_unit"])):
+        total = np.array([item[internal] for item in window]) / unit
+        summed = np.zeros(len(window))
+        for term in PART_TERMS:
+            for label in ("corrected", "raw"):
+                values = np.array([item[f"{term}_{label}_{axis}"] for item in window]) / unit
+                row["parts"][f"{term}_{label}_{axis}"] = statistics(values)
+                for group in GROUPS:
+                    row["parts"][f"{term}_{label}_{axis}_{group}"] = statistics(
+                        np.array([item[f"{term}_{label}_{axis}_{group}"] for item in window]) / unit)
+                if label == "corrected":
+                    summed += values
+        row["sum_check"][axis] = {"largest_difference": float(np.abs(summed - total).max()),
+                                  "over_largest_value": float(np.abs(summed - total).max() / np.abs(total).max())}
+    # F_int, T_int (the corrected terms together) and the raw sums together, by group
+    for axis, unit in (("x", row["force_unit"]), ("y", row["force_unit"]), ("torque", row["torque_unit"])):
+        for label in ("corrected", "raw"):
+            for ending in ("", *(f"_{group}" for group in GROUPS)):
+                row["parts"][f"total_{label}_{axis}{ending}"] = statistics(np.array(
+                    [sum(item[f"{term}_{label}_{axis}{ending}"] for term in PART_TERMS) for item in window]) / unit)
+    row["group_fractions"] = {group: statistics(np.array([item[f"fraction_{group}"] for item in window]))
+                              for group in GROUPS}
+    deep_path = OUT_ROOT / f"{name}_parts" / "deep_pairs.csv"
+    if deep_path.exists():
+        with open(deep_path, encoding="utf-8") as handle:
+            deep = [{key: float(value) for key, value in item.items()} for item in csv.DictReader(handle)]
+        assert [item["step"] for item in deep] == [item["step"] for item in window]
+        row["deep_pairs"] = {"samples": len(deep), "particles": statistics(np.array([d["particles"] for d in deep])),
+                             "pairs": statistics(np.array([d["pairs"] for d in deep]))}
+        for key in deep[0]:
+            if key not in ("step", "particles", "pairs"):
+                unit = row["torque_unit"] if key.endswith("torque") else row["force_unit"]
+                row["deep_pairs"][key] = statistics(np.array([d[key] for d in deep]) / unit)
+    row["negative_pressure_fraction"] = statistics(np.array([item["negative_pressure_fraction"] for item in window]))
+    return row
+
+
+def table_row(name: str, suffix: str = "") -> dict:
+    out = OUT_ROOT / (name + suffix)
     summary = json.loads((out / "summary.json").read_text(encoding="utf-8"))
     with open(out / "samples.csv", encoding="utf-8") as handle:
         samples = [{key: float(value) for key, value in row.items()} for row in csv.DictReader(handle)]
@@ -115,15 +165,24 @@ def main() -> int:
             keys = ["internal_force_x", "internal_force_y", "internal_force_magnitude", "internal_torque",
                     *(["torque_inner_plus_outer"] if one["kind"] == "couette" else ["bodies_force_x", "bodies_force_y"])]
             orders[f"{coarse} -> {fine}"] = {"spacing_ratio": ratio, **{key: order(one, two, key, ratio) for key in keys}}
-    for name in rows:
-        kind = RUNS[name][0]
+    parts = {name: parts_row(name) for name in PARTS_RUNS if (OUT_ROOT / f"{name}_parts" / "summary.json").exists()}
+    for name in [*rows, *(f"{name}_parts" for name in parts)]:
+        kind = RUNS[name.removesuffix("_parts")][0]
         head = (f"# momentum_balance.py, {name}: SI per unit depth, sums over the fluid particles in float64; time in "
                 f"{'s' if kind == 'couette' else 'L / U'}; window 1 = in the statistics; internal_force = sum m a + the "
                 f"forces on the bodies ({', '.join(BODY_NAMES[kind])}), internal_torque about the origin the same way; "
                 "torque_<body> = sum r x F of the wall pairs, torque_readout_<body> = with the pairs' couple of the "
-                "micro-rotation; internal_force_absolute = sum |m a_ff|\n")
+                "micro-rotation; internal_force_absolute = sum |m a_ff|; <term>_corrected / _raw (part 2) = sum m times the "
+                "fluid pairs' term with M_i grad W / with grad W\n")
         text = (OUT_ROOT / name / "samples.csv").read_text(encoding="utf-8")
         (TABLES / f"{name}.csv").write_text(head + text, encoding="utf-8", newline="\n")
+    for name in parts:
+        deep_path = OUT_ROOT / f"{name}_parts" / "deep_pairs.csv"
+        if deep_path.exists():
+            (TABLES / f"{name}_deep_pairs.csv").write_text(
+                f"# momentum_balance.py deep-pairs, {name}: SI per unit depth, the fluid pairs with both particles farther than "
+                "2 h from every wall, float64 on the host; total = pressure + viscous + coupling\n"
+                + deep_path.read_text(encoding="utf-8"), encoding="utf-8", newline="\n")
     (TABLES / "momentum_balance.json").write_text(json.dumps({
         "definitions": "F_int = sum_i m_i a_i^ff = sum m a + sum_b F_b; T_int = sum_i m_i (r_i x a_i^ff)_z = sum m (r x a)_z "
                        "+ sum_b T_b; r from the axis / the centre of the cavity; order = log(|mean coarse| / |mean fine|) / "
@@ -131,7 +190,7 @@ def main() -> int:
         "units": "si: N/m, N, kg/m, s; scaled: couette torques / |T_inner|, forces / (|T_inner| / R1); cavity forces / "
                  "(M U^2 / L), torques / (M U^2)",
         "statistics": f"over the window's samples: mean, std (ddof 1); standard_error_of_mean from {BLOCKS} consecutive "
-                      "blocks of the window", "runs": list(rows.values()), "orders": orders}, indent=1),
+                      "blocks of the window", "runs": list(rows.values()), "orders": orders, "parts": parts}, indent=1),
         encoding="utf-8", newline="\n")
     for name, row in rows.items():
         print(name)
@@ -140,6 +199,12 @@ def main() -> int:
         if "torque_balance_over_exact" in row:
             print("    (T_i + T_o) / |exact|:", {k: (f"{100 * v:+.4f} %" if isinstance(v, float) else v)
                                                  for k, v in row["torque_balance_over_exact"].items()})
+    for name, row in parts.items():
+        print(f"{name}_parts: p < 0 fraction {row['negative_pressure_fraction']['mean']:.4f}; sum check", row["sum_check"])
+        for key, value in {**{k: v for k, v in row["parts"].items() if not k.endswith(GROUPS)},
+                           **{f"deep pairs {k}": v for k, v in row.get("deep_pairs", {}).items() if k.startswith("total")}
+                           }.items():
+            print(f"    {key:28s} {value['mean']:+.4e}  std {value['std']:.2e}  se {value['standard_error_of_mean']:.1e}")
     for key, entry in orders.items():
         print(key)
         for quantity, value in entry.items():

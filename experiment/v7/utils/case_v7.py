@@ -80,6 +80,7 @@ class PhysicsConstants:
     micropolar_readout_bodies: int = 0        # > 0: force writes the read-out of bodies 0 .. n - 1 (spec const 172)
     micropolar_diagnostics: bool = False      # force writes curl v and lap w per particle (spec const 188)
     micropolar_wall_micro_rotation: str = "body"   # MICROPOLAR_WALL_CHOICES
+    micropolar_internal_parts: bool = False   # DIAGNOSTIC: force writes the fluid pairs' sums by term (2-D)
 
 
 # case.yaml numerics.wall_boundary (E37: simple, adami; crossing: the crossing-fraction walls of an axis-aligned

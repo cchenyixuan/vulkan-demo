@@ -105,8 +105,15 @@ off is bit-identical on frozen states (micropolar_units.py mechanism-check).
   record's place, micropolar.glsl) and its eight builds force_*_micropolar_free_wall
   (compile_shaders_v7.MICROPOLAR_FREE_WALL_VARIANTS), loaded only by a case with
   physics.micropolar.wall_micro_rotation: free; every other file keeps its bytes.
-check: every SPIR-V file below byte-identical to a fresh build with the compiler above (187 of 187; experiment/wall_crossing/spirv_manifest.py check), every source file's sha256 as listed in the source table
-against the solver before this round (commit 473fbd7b; experiment/v7 did not change between it and 8271cbb7): 179 files byte-identical (62 of them every simple / adami module: all identical), 0 changed (every one a crossing build), 8 new, 0 gone
+note (2026-12-25, the fluid pairs' sums by term, claude/momentum_balance_report.md, part 2): DIAGNOSTIC, off by default.
+New source micropolar_internal_parts.glsl (set 0 binding 22, a loop of its own over the fluid neighbours after force has
+written its outputs), #ifdef MICROPOLAR_INTERNAL_PARTS lines in force_lean.comp, and two new builds
+force_wall_crossing_lean_zero_z[_factored]_micropolar_internal_parts
+(compile_shaders_v7.MICROPOLAR_INTERNAL_PARTS_VARIANTS), loaded only by a 2-D case with
+physics.micropolar.internal_parts. Every other file keeps its bytes. On against off is bit-identical on frozen states
+(experiment/wall_crossing/frozen_evaluate.py --internal-parts).
+check: every SPIR-V file below byte-identical to a fresh build with the compiler above (189 of 189; experiment/wall_crossing/spirv_manifest.py check), every source file's sha256 as listed in the source table
+against the solver before this round (commit ad415314): 187 files byte-identical (62 of them every simple / adami module: all identical), 0 changed (every one a crossing build), 2 new, 0 gone
 scope: the tracked compute SPIR-V (spv/render/*.spv from shaders/render are not tracked) and every *.comp / *.glsl source of experiment/v7/shaders; regenerate with any shader change.
 
 sha256                                                             bytes  file  (source)
@@ -228,6 +235,7 @@ e3712ceeaff17a65e0e53c1621259d8e378ab7f7fb8e703d2d1288a3ed371775   117952  force
 f91be83309eed35690cea61df005a5c8ffc858a5883d1093a351bbfe8242adce   148100  force_wall_crossing_lean_zero_z_factored_mesh_planes.comp.spv  (force_lean.comp)
 c196b5a99b03cd8bdbfd3e71459d1132d854006f68c83b82ea2a5748ed7e46de   148788  force_wall_crossing_lean_zero_z_factored_micropolar.comp.spv  (force_lean.comp)
 eb7418dfd5c460d9fce35d5f9123dcfd424b123912c7de1200ac711fc8cf9414   150404  force_wall_crossing_lean_zero_z_factored_micropolar_free_wall.comp.spv  (force_lean.comp)
+ae27aa679470ee14274916b445f6b0f8ea905e13498d0c5bd3a2561eb957cbc0   172396  force_wall_crossing_lean_zero_z_factored_micropolar_internal_parts.comp.spv  (force_lean.comp)
 e8358e6a31f9079cbba5947660c92cf71b80c2e9a793f9cc1d6aa1b3a5473f73   124080  force_wall_crossing_lean_zero_z_factored_near_wall_lanes.comp.spv  (force_lean.comp)
 fbda5425094d77e83b75cefe69287cae10c3567fbc39c2115fb1607c973c7f93   134368  force_wall_crossing_lean_zero_z_factored_near_wall_lanes_mesh.comp.spv  (force_lean.comp)
 5a35459ae14c5fe6c1d9e8d9cbfe8e580ecb866e049ee300711e269c7646d59d   146796  force_wall_crossing_lean_zero_z_factored_near_wall_lanes_mesh_normal.comp.spv  (force_lean.comp)
@@ -251,6 +259,7 @@ f2b82c6934fa659dcf8c162e9f49952e1c5a5808211727eb28a8570e9d191d98   148840  force
 3b4f9877b7a671d63363ed58e0141c3705c42e5f7a3964f3b84185ab29a11cbf   152868  force_wall_crossing_lean_zero_z_mesh_planes.comp.spv  (force_lean.comp)
 efb0cc0422930a2a7ae58bc1df70e62c65fdfadeb213910decbeaa5e1bed2494   150884  force_wall_crossing_lean_zero_z_micropolar.comp.spv  (force_lean.comp)
 66663ad37ce6152a54bd0becbba44279022b6f802b253a13bfa0852fb78a49e5   152500  force_wall_crossing_lean_zero_z_micropolar_free_wall.comp.spv  (force_lean.comp)
+451a19b695567e6ef4b70497fec7161eca6586f7f822c6bad35b27566ad666ff   174492  force_wall_crossing_lean_zero_z_micropolar_internal_parts.comp.spv  (force_lean.comp)
 63c0bd9acbf17a521c16d81a70489ae18822a6f691ff63eafb6372fc98449bbc   129536  force_wall_crossing_lean_zero_z_near_wall_lanes.comp.spv  (force_lean.comp)
 720415911c5f4d1cfd5effc0263b21bfcf7371472bde676fafd571c7055e166a   139824  force_wall_crossing_lean_zero_z_near_wall_lanes_mesh.comp.spv  (force_lean.comp)
 fc4b0635436e26ada67f629a2a1af1ffbfb36fb94c0feb5abdf4f052982b69d8   153260  force_wall_crossing_lean_zero_z_near_wall_lanes_mesh_normal.comp.spv  (force_lean.comp)
@@ -320,13 +329,14 @@ source c62fe74f740071ee3a0f85841ef28afb7519687dd69e81b68dd1d982551b801b     3836
 source 9fe1fc9afe9a3c5f981ca120d1861b92f7e06340250bed5f82c6284102b51472     5247 expand_ghost_lists.comp
 source 9183a685583e62e7f34bb6ddc318ded600feaccbe13402cacd5a9177587b9fd1    12361 fluid_relax.comp
 source 60a4afc22113368e4ec35e652e7a5162fd489481030b1be06b21209e2376d0db    30853 force.comp
-source 7b4714dee8a4d604afacb592e84515aefbc2a0400afb32595464aa1e1098a4a8    64880 force_lean.comp
+source a684e0fb1dbd5fe3ae17e3f435cecd6b8ee0ebbb7ffe3d00e411a23a885f0254    65326 force_lean.comp
 source edfebd4f5d19625d66372f710d00c53dfda60dfc6aa7eac76c4416349b7de3dc    24820 ghost_send.comp
 source ef913896b0c4e57405622fd6a7f5f8e5dfdcd1b42ade24b1fce932538c381125    30083 ghost_send_lanes.comp
 source 4cdef0c6e622f376ca62bd7625570b4459ee56b9ec78154a1ab6955b85757b50    18932 helpers.glsl
 source bd0a262e3b90552cd9138e4bfb8af9902a99e260be8cc192aa7d937cf1598b0d     5958 initialize_voxelization.comp
 source 48a6f07e98a4cc4a74bd05766efa26ff1d6b17bb99010d5d1aefe93cce3b576a    12620 install_migrations.comp
 source eabbf6c18c3ce8654ee741e7e5b0194627d33b860fe87e3b95b4f00dde8b9bb7    12356 micropolar.glsl
+source 8056434f763b80f70503e15253805417924e056c5be902afb315f0121c0646d2     5655 micropolar_internal_parts.glsl
 source 04a2430fcf3d57a7c5eb69043b92b2126e68a844e59b790a63dcdd9fa05fddac    10722 predict.comp
 source ac52ed2e9d94e41986f398b79e60d11ecfeccbb59bd2087a5cb4b9f8f5c66d11     8643 shift_correction.glsl
 source 2004aa3f2c8a469080048e274251e196c63760b810df512083e57739412552bb     6996 update_voxel.comp

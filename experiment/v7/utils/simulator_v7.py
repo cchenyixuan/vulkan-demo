@@ -818,6 +818,7 @@ TRANSPORT_SET0_BINDINGS = DEFRAG_SET0_BINDINGS
 MICROPOLAR_DEFRAG_SET0_BINDINGS = (18, 19)        # angular_velocity, angular_acceleration (both read after a defrag)
 _MICROPOLAR_SUFFIX = "_micropolar"                # compile_shaders_v7.MICROPOLAR_SUFFIX
 _MICROPOLAR_FREE_WALL_SUFFIX = "_free_wall"       # compile_shaders_v7.MICROPOLAR_FREE_WALL_SUFFIX (force only)
+_MICROPOLAR_INTERNAL_PARTS_SUFFIX = "_internal_parts"   # compile_shaders_v7.MICROPOLAR_INTERNAL_PARTS_SUFFIX (force only)
 # the kernels besides force with a MICROPOLAR build (compile_shaders_v7.MICROPOLAR_KERNELS)
 MICROPOLAR_KERNEL_MODULES = ("predict", "bootstrap_half_kick", "defrag", "ghost_send_lanes", "expand_ghost_lists",
                              "install_migrations")
@@ -2005,6 +2006,10 @@ class SphSimulatorV7:
             _BufferSpec("micropolar_diagnostics",       0, 21,
                         32 * pool_capacity if getattr(case.physics, "micropolar_diagnostics", False) else 16,
                         BSU | TRANSFER),
+            # physics.micropolar.internal_parts (DIAGNOSTIC, micropolar_internal_parts.glsl): three vec4 per pool slot;
+            # no buffer, no binding when off
+            *([_BufferSpec("micropolar_internal_parts", 0, 22, 48 * pool_capacity, BSU | TRANSFER)]
+              if getattr(case.physics, "micropolar_internal_parts", False) else []),
         ] if self._micropolar else []
 
         return [
@@ -3030,7 +3035,14 @@ class SphSimulatorV7:
                                  "bootstrap's extra pass does not exchange w before the bootstrap force)")
         if getattr(self.case.physics, "micropolar_wall_micro_rotation", "body") == "free":
             # physics.micropolar.wall_micro_rotation: free (the MICROPOLAR_FREE_WALL builds of force)
+            if getattr(self.case.physics, "micropolar_internal_parts", False):
+                raise ValueError("physics.micropolar.internal_parts: not with wall_micro_rotation free")
             return _MICROPOLAR_SUFFIX + _MICROPOLAR_FREE_WALL_SUFFIX
+        if getattr(self.case.physics, "micropolar_internal_parts", False):
+            # DIAGNOSTIC: the 2-D default builds only (compile_shaders_v7.MICROPOLAR_INTERNAL_PARTS_VARIANTS)
+            if int(self.case.physics.dimension) != 2 or self._near_wall_lanes() > 1:
+                raise ValueError("physics.micropolar.internal_parts: 2-D without the near-wall lanes only")
+            return _MICROPOLAR_SUFFIX + _MICROPOLAR_INTERNAL_PARTS_SUFFIX
         return _MICROPOLAR_SUFFIX
 
     def _micropolar_entries(self) -> list:
