@@ -75,6 +75,17 @@ def _parse_obj_vertices(path: pathlib.Path) -> np.ndarray:
     return np.asarray(vertices, dtype=np.float32)
 
 
+def _load_particle_positions(path: pathlib.Path) -> np.ndarray:
+    """(N, 3) float32 positions of one particle source: the 'v' lines of an .obj, or (V13) an .npy array of
+    shape (N, 3) - a text file of ten million lines takes about a minute to parse, the array loads at once."""
+    if path.suffix.lower() == ".npy":
+        positions = np.load(path)
+        if positions.ndim != 2 or positions.shape[1] != 3:
+            raise ValueError(f"{path}: expected an (N, 3) array, got {positions.shape}")
+        return np.ascontiguousarray(positions, dtype=np.float32)
+    return _parse_obj_vertices(path)
+
+
 # ============================================================================
 # Grid derivation (matches utils/sph/grid.py)
 # ============================================================================
@@ -437,7 +448,7 @@ def load_case_v13(case_yaml_path: str | pathlib.Path) -> CaseV13:
     print(f"[case_loader_v13] loading {case_dir.name}")
     for entry in geometry["particles"]:
         obj_path = (case_dir / entry["file"]).resolve()
-        verts = _parse_obj_vertices(obj_path)
+        verts = _load_particle_positions(obj_path)
         if dimension == 2:
             verts = verts.copy()
             verts[:, 2] = 0.0

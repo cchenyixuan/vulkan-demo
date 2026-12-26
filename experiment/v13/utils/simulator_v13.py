@@ -3387,19 +3387,19 @@ class SphSimulatorV13:
         # velocity_mass (vec4: vx, vy, vz, mass)
         velocity_mass = np.zeros((pool_capacity, 4), dtype=np.float32)
         velocity_mass[own_first:own_first + n_initial, 0:3] = case.initial.velocities
-        for i in range(n_initial):
-            group = int(case.initial.material_group[i])
-            mat = case.materials[group]
-            velocity_mass[own_first + i, 3] = mat.rest_density * mat.volume
+        # V13: per material group instead of v7's loop over the particles (the same float64 products, the same
+        # float32 values; minutes at ten million particles)
+        groups = np.asarray(case.initial.material_group, dtype=np.int64)
+        mass_per_group = np.array([mat.rest_density * mat.volume for mat in case.materials], dtype=np.float64)
+        velocity_mass[own_first:own_first + n_initial, 3] = mass_per_group[groups]
         data["velocity_mass"] = velocity_mass.tobytes()
 
         # density_pressure (vec2: ρ₀, 0); V13_DELTA_DENSITY stores ρ₀ - ρ_ref
         density_pressure = np.zeros((pool_capacity, 2), dtype=np.float32)
         stored_offset = self.stored_density_offset()
-        for i in range(n_initial):
-            group = int(case.initial.material_group[i])
-            mat = case.materials[group]
-            density_pressure[own_first + i, 0] = mat.rest_density - stored_offset
+        density_per_group = np.array([mat.rest_density - stored_offset for mat in case.materials],
+                                     dtype=np.float64)
+        density_pressure[own_first:own_first + n_initial, 0] = density_per_group[groups]
         data["density_pressure"] = density_pressure.tobytes()
 
         # material (uint group_id, 0 for empty slots)

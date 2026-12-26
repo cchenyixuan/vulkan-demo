@@ -18,3 +18,5 @@ logs/
 !experiment/v7/shaders/spv/*.spv
 # V13 likewise (dynamic load balancing fork of v7-rc4)
 !experiment/v13/shaders/spv/*.spv
+# particle files of generated cases (v13 loader reads .npy sources)
+cases/**/*.npy

@@ -73,7 +73,8 @@ def assign(sims, global_case, cut) -> None:
 
 def dump(sims, global_case, path) -> dict:
     """The alive own particles of every sim, sorted by id: position, velocity, density (float32 as stored + the
-    stored density offset), owner slab. Raises when an id is missing or doubled."""
+    stored density offset), owner slab. Raises when an id is doubled or out of range; particles that no longer
+    exist (killed outside the grid) are counted and their ids stored as 'missing'."""
     expected = int(global_case.initial.positions.shape[0])
     parts = {"id": [], "position": [], "velocity": [], "density": [], "slab": []}
     for slab_index, sim in enumerate(sims):
@@ -96,13 +97,15 @@ def dump(sims, global_case, path) -> dict:
     merged = {name: np.concatenate(values) for name, values in parts.items()}
     order = np.argsort(merged["id"], kind="stable")
     merged = {name: values[order] for name, values in merged.items()}
-    if merged["id"].size != expected or not np.array_equal(merged["id"], np.arange(expected)):
-        counts = np.bincount(np.clip(merged["id"], 0, expected - 1), minlength=expected)
+    counts = np.bincount(np.clip(merged["id"], 0, expected - 1), minlength=expected)
+    if (merged["id"].size and (merged["id"].min() < 0 or merged["id"].max() >= expected)) or (counts > 1).any():
         raise RuntimeError(f"state dump: {merged['id'].size:,} alive particles for {expected:,} ids "
-                           f"({int((counts == 0).sum())} missing, {int((counts > 1).sum())} doubled); a particle "
-                           f"that crossed the cut keeps its id only with V13_TRANSPORT_EXTENSION=1")
+                           f"({int((counts > 1).sum())} doubled); a particle that crossed the cut keeps its id "
+                           f"only with V13_TRANSPORT_EXTENSION=1")
+    merged["missing"] = np.flatnonzero(counts == 0)
     np.savez(path, **merged)
-    return {"particles": expected, "per_slab": [int((merged["slab"] == index).sum()) for index in range(len(sims))]}
+    return {"particles": int(merged["id"].size), "missing": int(merged["missing"].size),
+            "per_slab": [int((merged["slab"] == index).sum()) for index in range(len(sims))]}
 
 
 def compare(reference_path, other_path) -> dict:

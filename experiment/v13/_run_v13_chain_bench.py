@@ -504,7 +504,7 @@ def main() -> int:
             if args.dump_final:
                 dumped = state_dump_v13.dump(sims, global_case, args.dump_final)
                 print(f"[chain_v13] end state -> {args.dump_final}: {dumped['particles']:,} particles, "
-                      f"per slab {dumped['per_slab']}", flush=True)
+                      f"{dumped['missing']:,} no longer exist, per slab {dumped['per_slab']}", flush=True)
             if balancer is not None:
                 summary = balancer.summary()
                 print("[balance] summary: " + " ".join(
