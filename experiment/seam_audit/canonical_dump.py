@@ -155,7 +155,7 @@ def _invariant_problems(meta: dict) -> list:
 
 
 def _environment(meta: dict) -> dict:
-    return {(key[3:] if key.startswith(("V6_", "V7_")) else key): value
+    return {(key.split("_", 1)[1] if key.startswith(("V6_", "V7_", "V13_")) else key): value
             for key, value in (meta.get("environment") or {}).items()}
 
 
@@ -333,7 +333,7 @@ def main() -> int:
     parser.add_argument("--timestamps", action="store_true", help="with --monitor: per-kernel GPU timestamps")
     parser.add_argument("--repo", default=str(pathlib.Path(__file__).resolve().parents[2]),
                         help="checkout whose experiment/v6 runs (default: this one)")
-    parser.add_argument("--solver", choices=("v6", "v7"), default="v6",
+    parser.add_argument("--solver", choices=("v6", "v7", "v13"), default="v6",
                         help="solver directory experiment/<solver> (E39: v7 = the v7-perf fork, V7_* switches)")
     parser.add_argument("--no-deep-wall-record", action="store_true",
                         help="E39 B4: do not record the deep-wall skip decisions (the production specialisation; "
@@ -368,7 +368,7 @@ def main() -> int:
     sys.path.insert(0, str(repo))
     os.chdir(repo)
     from experiment.validation.cavity_runner import RELEASE_ENVIRONMENT          # noqa: E402 (repo first)
-    for key in [key for key in os.environ if key.startswith(("V6_", "V7_"))]:
+    for key in [key for key in os.environ if key.startswith(("V6_", "V7_", "V13_"))]:
         del os.environ[key]
     os.environ.update({prefix + key[len("V6_"):]: value for key, value in RELEASE_ENVIRONMENT.items()})
     if arguments.transport_extension:
