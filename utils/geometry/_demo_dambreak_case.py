@@ -73,6 +73,8 @@ def main() -> int:
                         help="kinematic viscosity of the water (Morris operator); 1e-3 is near the artificial "
                              "viscosity alpha = 0.1 of the DualSPHysics case, alpha h c / 10 with their h")
     parser.add_argument("--cfl", type=float, default=0.15)
+    parser.add_argument("--wall-boundary", choices=("simple", "adami"), default="simple",
+                        help="numerics.wall_boundary of the case (adami: one card, or a chain without --balance)")
     parser.add_argument("--pool-margin", type=float, default=1.1)
     arguments = parser.parse_args()
 
@@ -160,7 +162,7 @@ numerics:
   pst_anti: 0.0005
   defrag_enabled: true
   defrag_cadence: 1000
-  wall_boundary: simple
+  wall_boundary: {arguments.wall_boundary}
 
 capacities:
   pool_size: {pool}
