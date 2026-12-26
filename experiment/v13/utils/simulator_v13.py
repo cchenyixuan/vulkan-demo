@@ -644,6 +644,10 @@ _OFFSET_REPLICA_SEND = {"inner": _OFFSET_REPLICA_INNER_SEND, "outer": _OFFSET_RE
                         "third": _OFFSET_REPLICA_THIRD_SEND}
 _OFFSET_REPLICA_RECV = {"inner": _OFFSET_REPLICA_INNER_RECV, "outer": _OFFSET_REPLICA_OUTER_RECV,
                         "third": _OFFSET_REPLICA_THIRD_RECV}
+# V13 dynamic load balancing: field [39] (status_reserved_7, never written by v7) holds the float32 bits of the
+# grid origin's x for the DYNAMIC_ORIGIN variants of the two kernels that turn a position into a voxel.
+_OFFSET_DYNAMIC_ORIGIN_X = 39 * 4
+DYNAMIC_ORIGIN_SHADERS = ("predict", "initialize_voxelization")
 _GLOBAL_STATUS_FIELD_NAMES = (
     "alive_particle_count", "maximum_velocity", "overflow_inside_count",
     "overflow_incoming_count", "first_overflow_voxel_inside",
@@ -1785,7 +1789,11 @@ class SphSimulatorV13:
             # segment that does not start at workgroup 0 (likewise for a pre-B3 V13_SPV_DIR)
             *(("force_segment",) if self._force_deep_segment_first_groups() else ()),
         ):
-            spv_path = shader_dir / f"{shader_name}.comp.spv"
+            # V13 dynamic load balancing: the DYNAMIC_ORIGIN variants under the plain keys (pipelines and
+            # recordings are unchanged; a slab without it loads v7's byte-identical modules)
+            file_name = (shader_name + "_dynamic_origin"
+                         if self.dynamic_origin and shader_name in DYNAMIC_ORIGIN_SHADERS else shader_name)
+            spv_path = shader_dir / f"{file_name}.comp.spv"
             if not spv_path.exists():
                 raise FileNotFoundError(
                     f"shader not compiled: {spv_path}. "
@@ -3475,6 +3483,8 @@ class SphSimulatorV13:
                 self._zero_buffer(buf)
         for buf in self.scratch_buffers.values():
             self._zero_buffer(buf)
+        if self.dynamic_origin:          # after the upload: it zeroes global_status
+            self.write_dynamic_origin_x(self.case.grid.origin_x)
         print(f"[SimV13] uploaded initial state ({len(initial)} payload buffers)")
 
     # ========================================================================
@@ -3731,6 +3741,197 @@ class SphSimulatorV13:
                 f"outside the own voxels")
         print(f"[SimV13] restart state loaded: {row_count:,} own particles, voxel lists "
               f"rebuilt (no bootstrap correction/density/force/half kick)")
+
+    # ========================================================================
+    # Section 8c: V13 dynamic load balancing (utils/balance_v13.py drives these)
+    #
+    # All of it runs with the queue drained, right after a defrag: the own
+    # particles are then packed in voxel-id order at the front of the own
+    # range and every other slot of the particle buffers is zero.
+    # ========================================================================
+
+    @property
+    def dynamic_origin(self) -> bool:
+        """The slab's grid is anchored at the cut (CaseV13.dynamic_origin); read from the case, as _wall_adami."""
+        return bool(getattr(self.case, "dynamic_origin", False))
+
+    def write_dynamic_origin_x(self, origin_x: float) -> None:
+        """The grid origin's x the DYNAMIC_ORIGIN kernels read (float32 bits in status word 39); also kept in
+        case.grid.origin_x for the host side."""
+        if not self.dynamic_origin:
+            raise RuntimeError("write_dynamic_origin_x: this slab was not built with dynamic_origin")
+        self._staging_upload_at(self.buffers["global_status"], _OFFSET_DYNAMIC_ORIGIN_X,
+                                struct.pack("<f", float(origin_x)))
+        self.case.grid.origin_x = float(origin_x)
+
+    def _staging_upload_at(self, dest: _Buffer, dest_offset: int, payload: bytes) -> None:
+        """_staging_upload with a destination offset (bytes)."""
+        if dest_offset < 0 or dest_offset + len(payload) > dest.size:
+            raise ValueError(f"payload {len(payload)} at {dest_offset} > buffer {dest.size}")
+        if not payload:
+            return
+        staging = self._allocate_buffer(
+            size=len(payload), usage=VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+            required_properties=(VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT))
+        try:
+            mapped = vkMapMemory(self.ctx.device, staging.memory, 0, len(payload), 0)
+            np.frombuffer(mapped, dtype=np.uint8, count=len(payload))[:] = np.frombuffer(payload, dtype=np.uint8)
+            vkUnmapMemory(self.ctx.device, staging.memory)
+            cmd = self._allocate_oneshot_cmd()
+            vkBeginCommandBuffer(cmd, VkCommandBufferBeginInfo(
+                flags=VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT))
+            vkCmdCopyBuffer(cmd, staging.handle, dest.handle, 1, [
+                VkBufferCopy(srcOffset=0, dstOffset=dest_offset, size=len(payload))])
+            vkEndCommandBuffer(cmd)
+            self.ctx.submit_and_wait(cmd)
+            vkFreeCommandBuffers(self.ctx.device, self.ctx.command_pool, 1, [cmd])
+        finally:
+            vkDestroyBuffer(self.ctx.device, staging.handle, None)
+            vkFreeMemory(self.ctx.device, staging.memory, None)
+
+    def _particle_field_stride(self, name: str) -> int:
+        """Bytes per pid of one restart field."""
+        component_count, element_type = self.RESTART_FIELD_LAYOUT[name]
+        return component_count * np.dtype(element_type).itemsize
+
+    def _check_own_particle_range(self, first_pid: int, count: int) -> None:
+        if count < 0 or first_pid < self.own_first_pid() or first_pid + count - 1 > self.own_last_pid():
+            raise ValueError(f"pids [{first_pid}, {first_pid + count}) are not inside the own range "
+                             f"[{self.own_first_pid()}, {self.own_last_pid()}]")
+
+    def readback_particle_range(self, first_pid: int, count: int) -> dict[str, bytes]:
+        """The stored bytes of every restart field for the own pids [first_pid, first_pid + count): one command,
+        one staging buffer. density_pressure comes back as stored (rho - rho_ref under V13_DELTA_DENSITY), the
+        representation upload_particle_range puts back unchanged."""
+        self._check_own_particle_range(first_pid, count)
+        if count == 0:
+            return {name: b"" for name in self.RESTART_FIELD_LAYOUT}
+        sizes = {name: self._particle_field_stride(name) * count for name in self.RESTART_FIELD_LAYOUT}
+        total = sum(sizes.values())
+        # HOST_CACHED when the device offers it: the host reads the whole block (uncached memory reads slowly)
+        staging = self._allocate_buffer(
+            size=total, usage=VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+            required_properties=(VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT),
+            preferred_properties=VK_MEMORY_PROPERTY_HOST_CACHED_BIT)
+        try:
+            cmd = self._allocate_oneshot_cmd()
+            vkBeginCommandBuffer(cmd, VkCommandBufferBeginInfo(
+                flags=VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT))
+            offset = 0
+            for name, size in sizes.items():
+                vkCmdCopyBuffer(cmd, self.buffers[name].handle, staging.handle, 1, [
+                    VkBufferCopy(srcOffset=self._particle_field_stride(name) * first_pid, dstOffset=offset, size=size)])
+                offset += size
+            vkEndCommandBuffer(cmd)
+            self.ctx.submit_and_wait(cmd)
+            vkFreeCommandBuffers(self.ctx.device, self.ctx.command_pool, 1, [cmd])
+            mapped = vkMapMemory(self.ctx.device, staging.memory, 0, total, 0)
+            whole = bytes(np.frombuffer(mapped, dtype=np.uint8, count=total))
+            vkUnmapMemory(self.ctx.device, staging.memory)
+        finally:
+            vkDestroyBuffer(self.ctx.device, staging.handle, None)
+            vkFreeMemory(self.ctx.device, staging.memory, None)
+        result, offset = {}, 0
+        for name, size in sizes.items():
+            result[name] = whole[offset:offset + size]
+            offset += size
+        return result
+
+    def upload_particle_range(self, first_pid: int, payloads: dict[str, bytes]) -> int:
+        """Write readback_particle_range's bytes at the own pids from first_pid on (one command); returns the
+        particle count. The slots must be free (zero): the caller puts them behind the packed alive particles."""
+        missing = [name for name in self.RESTART_FIELD_LAYOUT if name not in payloads]
+        if missing:
+            raise ValueError(f"upload_particle_range lacks {missing}")
+        counts = {len(payloads[name]) // self._particle_field_stride(name) for name in self.RESTART_FIELD_LAYOUT}
+        if len(counts) != 1 or any(len(payloads[name]) % self._particle_field_stride(name)
+                                   for name in self.RESTART_FIELD_LAYOUT):
+            raise ValueError("upload_particle_range: the fields do not hold the same number of particles")
+        count = counts.pop()
+        self._check_own_particle_range(first_pid, count)
+        if count == 0:
+            return 0
+        total = sum(len(payloads[name]) for name in self.RESTART_FIELD_LAYOUT)
+        staging = self._allocate_buffer(
+            size=total, usage=VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+            required_properties=(VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT))
+        try:
+            mapped = vkMapMemory(self.ctx.device, staging.memory, 0, total, 0)
+            view = np.frombuffer(mapped, dtype=np.uint8, count=total)
+            offset = 0
+            for name in self.RESTART_FIELD_LAYOUT:
+                view[offset:offset + len(payloads[name])] = np.frombuffer(payloads[name], dtype=np.uint8)
+                offset += len(payloads[name])
+            vkUnmapMemory(self.ctx.device, staging.memory)
+            cmd = self._allocate_oneshot_cmd()
+            vkBeginCommandBuffer(cmd, VkCommandBufferBeginInfo(
+                flags=VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT))
+            offset = 0
+            for name in self.RESTART_FIELD_LAYOUT:
+                vkCmdCopyBuffer(cmd, staging.handle, self.buffers[name].handle, 1, [
+                    VkBufferCopy(srcOffset=offset, dstOffset=self._particle_field_stride(name) * first_pid,
+                                 size=len(payloads[name]))])
+                offset += len(payloads[name])
+            vkEndCommandBuffer(cmd)
+            self.ctx.submit_and_wait(cmd)
+            vkFreeCommandBuffers(self.ctx.device, self.ctx.command_pool, 1, [cmd])
+        finally:
+            vkDestroyBuffer(self.ctx.device, staging.handle, None)
+            vkFreeMemory(self.ctx.device, staging.memory, None)
+        return count
+
+    def zero_particle_range(self, first_pid: int, count: int) -> None:
+        """Free the own pids [first_pid, first_pid + count): every restart field zero (mass 0 and voxel id 0 = dead)."""
+        self._check_own_particle_range(first_pid, count)
+        if count == 0:
+            return
+        cmd = self._allocate_oneshot_cmd()
+        vkBeginCommandBuffer(cmd, VkCommandBufferBeginInfo(
+            flags=VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT))
+        for name in self.RESTART_FIELD_LAYOUT:
+            stride = self._particle_field_stride(name)
+            vkCmdFillBuffer(cmd, self.buffers[name].handle, stride * first_pid, stride * count, 0)
+        vkEndCommandBuffer(cmd)
+        self.ctx.submit_and_wait(cmd)
+        vkFreeCommandBuffers(self.ctx.device, self.ctx.command_pool, 1, [cmd])
+
+    def readback_voxel_counts(self) -> np.ndarray:
+        """inside_particle_count as uint32 (index = voxel id; slot 0 unused)."""
+        return np.frombuffer(self._readback_buffer(self.buffers["inside_particle_count"]), dtype=np.uint32).copy()
+
+    def revoxelize(self, expected_alive: int) -> dict:
+        """Rebuild every voxel list and voxel id from the particle positions under the current grid origin: the
+        GPU part of restart_init on the state already in the buffers (voxel tables and the alive count cleared,
+        initialize_voxelization over the own range), then one defrag. The particle state is untouched except for
+        the voxel id and the pid order, so the next frame is the next step of the same run. Ghost slots and lists
+        stay empty until that frame's phase A and transport fill them, as after a restart."""
+        before = self.readback_global_status()
+        cmd = self._allocate_oneshot_cmd()
+        vkBeginCommandBuffer(cmd, VkCommandBufferBeginInfo(
+            flags=VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT))
+        self._record_compute_to_clear_barrier(cmd)
+        for name in ("inside_particle_count", "incoming_particle_count", "inside_particle_index",
+                     "incoming_particle_index"):
+            vkCmdFillBuffer(cmd, self.buffers[name].handle, 0, self.buffers[name].size, 0)
+        vkCmdFillBuffer(cmd, self.buffers["global_status"].handle, 0, 4, 0)        # alive_particle_count
+        self._record_transfer_to_compute_barrier(cmd)
+        self._bind_pipeline_and_sets(cmd, "initialize_voxelization")
+        vkCmdDispatch(cmd, self._per_own_particle_dispatch_count(), 1, 1)
+        self._record_compute_barrier(cmd)
+        vkEndCommandBuffer(cmd)
+        self.ctx.submit_and_wait(cmd)
+        vkFreeCommandBuffers(self.ctx.device, self.ctx.command_pool, 1, [cmd])
+        after = self.readback_global_status()
+        problems = [f"{name} {before[name]} -> {after[name]}"
+                    for name in ("overflow_inside_count", "overflow_initialization_outside")
+                    if after[name] != before[name]]
+        if after["alive_particle_count"] != expected_alive:
+            problems.append(f"alive {after['alive_particle_count']:,}, expected {expected_alive:,}")
+        if problems:
+            raise RuntimeError("revoxelize: " + "; ".join(problems))
+        self.submit_defrag_and_wait()
+        return {"alive": int(after["alive_particle_count"]),
+                "seam_clamped": int(after["initialization_seam_clamp_count"] - before["initialization_seam_clamp_count"])}
 
     # ========================================================================
     # Section 9: Readback (Phase 3)

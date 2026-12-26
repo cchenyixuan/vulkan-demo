@@ -55,6 +55,9 @@ V13_SPV_DIR = V13_SHADER_DIR + "/spv"
 # is the same SPIR-V as before.
 SHADER_VARIANTS = (
     ("correction_deep_wall_skip", "correction.comp", ("DEEP_WALL_SKIP",)),
+    # V13 dynamic load balancing: the grid origin in x read from the status buffer instead of spec constant 7
+    ("predict_dynamic_origin", "predict.comp", ("DYNAMIC_ORIGIN",)),
+    ("initialize_voxelization_dynamic_origin", "initialize_voxelization.comp", ("DYNAMIC_ORIGIN",)),
     ("density_deep_wall_skip", "density.comp", ("DEEP_WALL_SKIP",)),
     # E39 B1: the fused correction + density kernel with B4's deep-wall skip
     ("correction_density_deep_wall_skip", "correction_density.comp", ("DEEP_WALL_SKIP",)),

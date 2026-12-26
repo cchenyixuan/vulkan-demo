@@ -65,7 +65,14 @@ void main() {
 
     // --- Compute target voxel (same formula as predict.comp) ----------------
     vec3 self_position = position_voxel_id[self_particle_id].xyz;
+#ifdef DYNAMIC_ORIGIN
+    // V13 dynamic load balancing (build variant initialize_voxelization_dynamic_origin): the slab's grid is anchored at the cut,
+    // so a moved cut changes only the grid origin in x. The host keeps its float32 bits in the status buffer's
+    // last word (status_reserved_7); the plain build reads the specialization constant as before.
+    vec3 own_origin    = vec3(uintBitsToFloat(status_reserved_7), OWN_ORIGIN_Y, OWN_ORIGIN_Z);
+#else
     vec3 own_origin    = vec3(OWN_ORIGIN_X, OWN_ORIGIN_Y, OWN_ORIGIN_Z);
+#endif
     ivec3 voxel_coord  = ivec3(floor((self_position - own_origin) / SMOOTHING_LENGTH));
 
     // V13_INIT_SEAM_CLAMP: one column into a ghost column = within float32

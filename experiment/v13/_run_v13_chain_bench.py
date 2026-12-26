@@ -113,6 +113,24 @@ def parse_args() -> argparse.Namespace:
                         "--phase-trace; needs --depth <= 2.")
     p.add_argument("--step-trace-calibrate-ms", type=float, default=500.0,
                    help="period of the step trace's clock-calibration thread (ms)")
+    p.add_argument("--balance", choices=("off", "npf", "np"), default="off",
+                   help="V13 dynamic load balancing of a two-slab chain (utils/balance_v13.py): after every "
+                        "periodic defrag the cut moves to where --weights would place it for the current "
+                        "fluid (npf) or all particles (np). off (default): the static cut of v7.")
+    p.add_argument("--balance-min-columns", type=int, default=1,
+                   help="move the cut only when it is at least this many voxel columns off")
+    p.add_argument("--balance-max-columns", type=int, default=4,
+                   help="move the cut by at most this many voxel columns per defrag boundary")
+    p.add_argument("--balance-pool-share", type=float, default=1.0,
+                   help="with --balance: each slab's own pool as a share of the case's pool (1.0 = either "
+                        "slab may hold every particle)")
+    p.add_argument("--balance-force", default=None, metavar="SHIFTS",
+                   help="test switch: comma-separated cut shifts (voxel columns, signed) applied at successive "
+                        "defrag boundaries instead of the load's target, then repeated")
+    p.add_argument("--dump-final", default=None, metavar="FILE.npz",
+                   help="tag every particle with its row in the case and write the end state sorted by that "
+                        "id (analysis/state_dump_v13.py; set V13_TRANSPORT_EXTENSION=1 when particles cross "
+                        "the cut). One or two slabs.")
     p.add_argument("--step-trace-detail", choices=("phases", "full"), default="phases",
                    help="phases (default): phase starts / ends, both ghost_send ends and every transfer "
                         "tick; full: also the per-kernel ticks inside the phases")
@@ -230,7 +248,7 @@ def main() -> int:
     from experiment.v13 import weight_calibration
     from experiment.v13.utils.case_loader_v13 import load_case_v13
     from experiment.v13.utils.orchestrator_v13 import ChainOrchestratorV13
-    from experiment.v13.utils.partition_v13 import compute_chain_partition
+    from experiment.v13.utils.partition_v13 import compute_balanced_pair_partition, compute_chain_partition
     from experiment.v13.utils.simulator_v13 import SphSimulatorV13, band_overlap_record, configured_v13_switches
     from experiment.v13.utils.vulkan_context_v13 import VulkanContextV13
 
@@ -305,7 +323,16 @@ def main() -> int:
                   + (f"the {discrete} discrete GPU(s) of {device_count} Vulkan devices" if discrete > 0
                      else f"all {device_count} Vulkan devices (none is discrete)"))
 
-    chain = compute_chain_partition(global_case, weights, pool_safety)
+    if args.balance != "off":
+        if slab_count != 2:
+            sys.exit("--balance is implemented for two slabs")
+        if not 0.5 < args.balance_pool_share <= 1.0:
+            sys.exit("--balance-pool-share must be in (0.5, 1]")
+        chain = compute_balanced_pair_partition(
+            global_case, weights,
+            own_pool_size=int(global_case.capacities.own_pool_size * args.balance_pool_share))
+    else:
+        chain = compute_chain_partition(global_case, weights, pool_safety)
     if calibration is not None and [int(cut) for cut in chain.cuts] != calibration["cuts"]:
         raise SystemExit(f"cuts {list(chain.cuts)} differ from the calibration's {calibration['cuts']}")
 
@@ -318,6 +345,11 @@ def main() -> int:
     print("[chain_v13] v13 switches: " + " ".join(f"{name}={value}" for name, value in configured_v13_switches().items()))
 
     contexts, sims = [], []
+    if args.dump_final:
+        if slab_count > 2:
+            sys.exit("--dump-final is implemented for one or two slabs")
+        from experiment.v13.analysis import state_dump_v13
+        state_dump_v13.install(SphSimulatorV13)
     step_tracer = None
     extra_device_extensions = None
     if args.phase_trace:
@@ -346,6 +378,8 @@ def main() -> int:
             sims.append(SphSimulatorV13(ctx, chain.slabs[index],
                                        sync_scheme=args.sync_scheme))
 
+        if args.dump_final:
+            state_dump_v13.assign(sims, global_case, int(chain.cuts[0]) if slab_count == 2 else None)
         step_tracer = (StepTracer(sims, calibrate_ms=args.step_trace_calibrate_ms,
                                   detail=args.step_trace_detail)
                        if args.step_trace else None)
@@ -415,6 +449,18 @@ def main() -> int:
         with ChainOrchestratorV13(sims, defrag_cadence=defrag_cadence) as orch:
             orch_ref.append(orch)
             orch.bootstrap_all()
+            balancer = None
+            if args.balance != "off":
+                from experiment.v13.utils.balance_v13 import PairBalancer
+                forced = ([int(shift) for shift in args.balance_force.split(",")]
+                          if args.balance_force else None)
+                balancer = PairBalancer(global_case, chain, sims, weights, mode=args.balance,
+                                        min_columns=args.balance_min_columns,
+                                        max_columns=args.balance_max_columns, forced_shifts=forced)
+                orch.after_defrag = balancer.on_defrag_boundary
+                print(f"[balance] mode={args.balance} min_columns={args.balance_min_columns} "
+                      f"max_columns={args.balance_max_columns} pool_share={args.balance_pool_share} "
+                      f"forced={forced} initial cut {chain.cuts[0]}", flush=True)
             tracer = None
             if args.phase_trace:
                 # After bootstrap: the timers' slot maps are frozen by now.
@@ -455,6 +501,15 @@ def main() -> int:
                       f"{result['steady_s']:.2f}s = "
                       f"{result['steady_fps']:.1f} fps")
 
+            if args.dump_final:
+                dumped = state_dump_v13.dump(sims, global_case, args.dump_final)
+                print(f"[chain_v13] end state -> {args.dump_final}: {dumped['particles']:,} particles, "
+                      f"per slab {dumped['per_slab']}", flush=True)
+            if balancer is not None:
+                summary = balancer.summary()
+                print("[balance] summary: " + " ".join(
+                    f"{key}={value:.4g}" if isinstance(value, float) else f"{key}={value}"
+                    for key, value in summary.items()), flush=True)
             for sim in sims:
                 sim.submit_defrag_and_wait()
             total = 0

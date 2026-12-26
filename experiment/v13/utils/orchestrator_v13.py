@@ -695,6 +695,7 @@ class ChainOrchestratorV13:
             record["defrag_report"] = self._collect_defrag_report()
             for sim in self.sims:
                 sim.submit_defrag_and_wait()
+            self._after_defrag(self._frame_count)
         return record
 
     def _collect_defrag_report(self) -> list[dict]:
@@ -739,6 +740,14 @@ class ChainOrchestratorV13:
             raise ValueError("requires max_steps (no time budget)")
         while self._frame_count < max_steps:
             self.step()
+
+    def _after_defrag(self, frame_n: int) -> None:
+        """V13 dynamic load balancing hook (utils/balance_v13.py): called after every periodic defrag, with
+        every sim drained and its own particles packed in voxel-id order. ``after_defrag`` is an attribute a
+        runner sets; unset (the default) nothing happens and the loops are v7's."""
+        after_defrag = getattr(self, "after_defrag", None)
+        if after_defrag is not None:
+            after_defrag(frame_n)
 
     def dump_stall_autopsy(self, frame_n: int) -> str:
         """Host-side-only diagnostic snapshot (safe on a stalled device:
@@ -825,6 +834,7 @@ class ChainOrchestratorV13:
                     on_defrag(n, report)
                 for sim in self.sims:
                     sim.submit_defrag_and_wait()
+                self._after_defrag(n)
         while next_wait < max_steps:
             self._wait_frame(next_wait, stall_timeout_s)
             next_wait += 1
@@ -965,6 +975,7 @@ class ChainOrchestratorV13:
                     on_defrag(target, report)
                 for sim in self.sims:
                     sim.submit_defrag_and_wait()
+                self._after_defrag(target)
             if target >= max_steps:
                 break
             boundary += self.defrag_cadence
@@ -1058,6 +1069,7 @@ class ChainOrchestratorV13:
                     on_defrag(n, report)
                 for sim in self.sims:
                     sim.submit_defrag_and_wait()
+                self._after_defrag(n)
         for frame_n in range(max(0, max_steps - depth), max_steps):
             self._wait_frame(frame_n, stall_timeout_s)
         t_end = time.perf_counter()

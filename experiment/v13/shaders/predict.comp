@@ -104,7 +104,14 @@ void main() {
     // Determine new voxel_id.
     // Spatial coord is 0-based; convert via OWN_ORIGIN + SMOOTHING_LENGTH lattice.
     // ========================================================================
+#ifdef DYNAMIC_ORIGIN
+    // V13 dynamic load balancing (build variant predict_dynamic_origin): the slab's grid is anchored at the cut,
+    // so a moved cut changes only the grid origin in x. The host keeps its float32 bits in the status buffer's
+    // last word (status_reserved_7); the plain build reads the specialization constant as before.
+    vec3  own_origin = vec3(uintBitsToFloat(status_reserved_7), OWN_ORIGIN_Y, OWN_ORIGIN_Z);
+#else
     vec3  own_origin = vec3(OWN_ORIGIN_X, OWN_ORIGIN_Y, OWN_ORIGIN_Z);
+#endif
     ivec3 new_voxel_coord  = ivec3(floor((new_position - own_origin) / SMOOTHING_LENGTH));
 
     // Case C: drifted out of domain → kill (open boundary).

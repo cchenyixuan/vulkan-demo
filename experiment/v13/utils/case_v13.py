@@ -267,5 +267,10 @@ class CaseV13:
     # V13_BAND_OVERLAP=auto decides from it once for the whole chain
     # (simulator_v13.band_overlap_chain_verdict).
     chain_own_particle_counts: tuple[int, ...] = ()
+    # V13 dynamic load balancing (partition_v13.compute_balanced_pair_partition): the slab's grid is anchored at
+    # the cut and spans the whole domain width, so a moved cut changes only grid.origin_x. The simulator then
+    # loads the DYNAMIC_ORIGIN variants of predict / initialize_voxelization, which read the origin's x from the
+    # status buffer (SphSimulatorV13.write_dynamic_origin_x) instead of specialization constant 7.
+    dynamic_origin: bool = False
 
 
