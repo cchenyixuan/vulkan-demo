@@ -1370,9 +1370,11 @@ def compute_balanced_pair_partition(
     if len(weights) != 2:
         raise NotImplementedError("dynamic load balancing is implemented for two slabs (an interior slab has two "
                                   "moving seams; its grid cannot be anchored at both)")
-    if global_case.numerics.wall_boundary != "simple":
-        raise NotImplementedError("dynamic load balancing supports wall_boundary simple only (the adami wall pass "
-                                  "is not rerun after a moved cut)")
+    # wall_boundary adami needs nothing of its own here: the pair gets the adami chain's three ghost layers and
+    # bands (chain_ghost_layers, configured_band_widths) from the chain builder, the walls' (rho0, p_w) travel in
+    # density_pressure with the moved block, and wall_dummy_velocity is rewritten by every frame's wall pass
+    # before force reads it - the state after a moved cut is the state after a periodic defrag, which permutes
+    # the same nine fields.
     if not global_case.numerics.use_prefix_sum_defrag:
         raise ValueError("dynamic load balancing needs numerics.defrag_order = prefix (the moved columns must be "
                          "a contiguous pid range)")

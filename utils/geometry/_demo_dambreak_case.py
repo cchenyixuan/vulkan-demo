@@ -74,7 +74,8 @@ def main() -> int:
                              "viscosity alpha = 0.1 of the DualSPHysics case, alpha h c / 10 with their h")
     parser.add_argument("--cfl", type=float, default=0.15)
     parser.add_argument("--wall-boundary", choices=("simple", "adami"), default="simple",
-                        help="numerics.wall_boundary of the case (adami: one card, or a chain without --balance)")
+                        help="numerics.wall_boundary of the case (simple walls leak in this case: 0.1 - 2.8 %% of "
+                             "the water by 0.45 s, more at smaller dx; adami keeps every particle)")
     parser.add_argument("--pool-margin", type=float, default=1.1)
     arguments = parser.parse_args()
 
