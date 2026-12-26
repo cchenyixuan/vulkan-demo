@@ -113,10 +113,11 @@ def parse_args() -> argparse.Namespace:
                         "--phase-trace; needs --depth <= 2.")
     p.add_argument("--step-trace-calibrate-ms", type=float, default=500.0,
                    help="period of the step trace's clock-calibration thread (ms)")
-    p.add_argument("--balance", choices=("off", "npf", "np"), default="off",
+    p.add_argument("--balance", choices=("off", "npf", "np", "time"), default="off",
                    help="V13 dynamic load balancing of a two-slab chain (utils/balance_v13.py): after every "
                         "periodic defrag the cut moves to where --weights would place it for the current "
-                        "fluid (npf) or all particles (np). off (default): the static cut of v7.")
+                        "fluid (npf) or all particles (np), or (time) by the two cards' measured waiting time "
+                        "in the last step (attaches the --anatomy timers). off (default): the static cut of v7.")
     p.add_argument("--balance-min-columns", type=int, default=1,
                    help="move the cut only when it is at least this many voxel columns off")
     p.add_argument("--balance-max-columns", type=int, default=4,
@@ -385,14 +386,16 @@ def main() -> int:
                        if args.step_trace else None)
         anatomy_timers = []
         phase_timers = []
-        if args.anatomy or args.phase_trace:
+        timed_balance = args.balance == "time"          # V13: the balancer reads the cards' phase times
+        balancer_ref: list = []
+        if args.anatomy or args.phase_trace or timed_balance:
             from experiment.v13.utils.bench_v13 import (
                 BenchTimer, compute_durations, split_parity_ticks)
             for index, sim in enumerate(sims):
                 bench = BenchTimer(sim.ctx, label=f"s{index}")
                 sim.bench = bench
                 phase_timers.append(bench)
-                if args.anatomy:
+                if args.anatomy or timed_balance:
                     bench_transfer = BenchTimer(
                         sim.ctx, label=f"s{index}_transfer",
                         queue_family_index=sim.ctx.transfer_queue_family_index)
@@ -410,6 +413,7 @@ def main() -> int:
             if anatomy_timers:
                 # Pipeline is drained here; the query pools hold the LAST
                 # executed frame's ticks — one full-frame anatomy per sim.
+                slab_timing = []
                 for index, (bench, bench_transfer) in enumerate(anatomy_timers):
                     ticks = bench.read_frame(include_defrag=False)
                     ticks.update(bench_transfer.read_frame(include_defrag=False))
@@ -437,11 +441,20 @@ def main() -> int:
                             "upload_leading_dma_us", "upload_trailing_dma_us",
                             "upload_leading_to_c_gap_us",
                             "upload_trailing_to_c_gap_us")
+                    slab_timing.append({
+                        "busy_ms": sum(durations.get(key, 0.0)
+                                       for key in ("phase_a_us", "phase_b_us", "phase_c_us")) / 1000.0,
+                        "wait_ms": sum(durations.get(key, 0.0)
+                                       for key in ("a_to_b_gap_us", "b_to_c_gap_us", "c_to_a_gap_us")) / 1000.0})
+                    if not args.anatomy:
+                        continue
                     parts = " ".join(
                         f"{key.replace('_us', '')}={durations[key]:.0f}"
                         for key in keys if key in durations)
                     print(f"[anatomy] f{frame_n} s{index}: {parts}", flush=True)
-                loop = orch_ref[0].loop_trace_stats() if orch_ref else {}
+                if timed_balance and balancer_ref:
+                    balancer_ref[0].observe_timing(frame_n, slab_timing)
+                loop = orch_ref[0].loop_trace_stats() if (orch_ref and args.anatomy) else {}
                 if loop:
                     print(f"[loop] f{frame_n}: " + " ".join(f"{k}={v}" for k, v in loop.items()), flush=True)
 
@@ -457,6 +470,7 @@ def main() -> int:
                 balancer = PairBalancer(global_case, chain, sims, weights, mode=args.balance,
                                         min_columns=args.balance_min_columns,
                                         max_columns=args.balance_max_columns, forced_shifts=forced)
+                balancer_ref.append(balancer)
                 orch.after_defrag = balancer.on_defrag_boundary
                 print(f"[balance] mode={args.balance} min_columns={args.balance_min_columns} "
                       f"max_columns={args.balance_max_columns} pool_share={args.balance_pool_share} "

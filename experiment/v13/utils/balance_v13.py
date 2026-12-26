@@ -20,6 +20,14 @@ the next frame is the next step of the same run; only the pid order, hence the s
 
 Modes: ``npf`` balances the fluid particles (walls subtracted), ``np`` all particles. ``weights`` are the slabs'
 shares (equal for two equal cards).
+
+``time`` balances the measured load instead of a particle count: the runner hands in, before each check, the last
+step's compute time and waiting time of both cards (``observe_timing``; GPU timestamps of utils/bench_v13). The
+card with the shorter compute time waits for the other one; half the difference of the two compute times is the
+work per step to hand to it. The work is turned into columns with the donor's measured cost per fluid particle, and
+the number of columns whose cost comes nearest is moved (none when less than half a column is missing). ``weights``
+are not used: unequal cards balance by themselves. The waiting times are logged, not used: in the one sampled step
+(the last before the queues drain) both cards often show none although their compute times differ.
 """
 from __future__ import annotations
 
@@ -34,7 +42,7 @@ from experiment.v13.utils.partition_v13 import (
     nearest_cut,
 )
 
-BALANCE_MODES = ("npf", "np")
+BALANCE_MODES = ("npf", "np", "time")
 POOL_FILL_LIMIT = 0.97          # a receiver is never filled beyond this share of its own pool (install tail)
 
 
@@ -88,6 +96,7 @@ class PairBalancer:
         self.forced_shifts = [int(shift) for shift in forced_shifts] if forced_shifts else None
         self.events: list[dict] = []
         self.checks = 0
+        self._timing = None          # mode time: (frame, per slab {busy_ms, wait_ms}) of the last step before a check
 
     # ---------------------------------------------------------------- reading the current distribution
 
@@ -128,6 +137,45 @@ class PairBalancer:
             return per_column
         return np.maximum(per_column - self.wall_per_column, 0)
 
+    # ---------------------------------------------------------------- mode time
+
+    def observe_timing(self, frame_n: int, per_slab: list) -> None:
+        """The last executed step's timing of both cards, read by the runner at the defrag boundary before the
+        defrag: per slab {"busy_ms": phase A + B + C, "wait_ms": the gaps between its phases}."""
+        if len(per_slab) != 2:
+            raise ValueError("observe_timing needs the two slabs' timing")
+        self._timing = (int(frame_n), [dict(entry) for entry in per_slab])
+
+    def _time_shift(self, frame_n: int, load: np.ndarray) -> tuple[int, dict]:
+        """The cut shift the measured waiting asks for, and what it was computed from.
+
+        work = (compute_1 - compute_0) / 2 is the compute time per step to hand to card 0 (negative: to card 1):
+        in a steady chain the card that computes less waits that difference for the other one. The donor's
+        columns next to the cut cost (its compute time / its fluid particles) x their fluid particles each; the
+        shift is the number of columns whose summed cost is nearest the work."""
+        if self._timing is None or self._timing[0] != frame_n:
+            raise RuntimeError(f"balance mode time: no timing observed for the check at frame {frame_n}")
+        timing = self._timing[1]
+        busy = [float(entry["busy_ms"]) for entry in timing]
+        wait = [float(entry["wait_ms"]) for entry in timing]
+        work = (busy[1] - busy[0]) / 2.0
+        detail = {"busy_ms": busy, "wait_ms": wait, "work_ms": work, "column_cost_ms": 0.0}
+        if work == 0.0:
+            return 0, detail
+        donor = 1 if work > 0.0 else 0                  # the busier card gives the columns next to the cut
+        donor_load = float(load[self.cut:].sum() if donor == 1 else load[:self.cut].sum())
+        if donor_load <= 0.0:
+            return 0, detail
+        cost_per_particle = busy[donor] / donor_load
+        if donor == 1:
+            columns = load[self.cut:self.cut + self.max_columns]
+        else:
+            columns = load[max(0, self.cut - self.max_columns):self.cut][::-1]
+        costs = np.concatenate([[0.0], np.cumsum(columns.astype(np.float64) * cost_per_particle)])
+        count = int(np.argmin(np.abs(costs - abs(work))))
+        detail["column_cost_ms"] = float(costs[1]) if len(costs) > 1 else 0.0
+        return (count if donor == 1 else -count), detail
+
     # ---------------------------------------------------------------- one check
 
     def on_defrag_boundary(self, frame_n: int) -> dict:
@@ -136,8 +184,14 @@ class PairBalancer:
         self.checks += 1
         state = self.distribution()
         load = self.load(state["per_column"])
-        wanted = target_cut(load, self.weights, self.minimum_own_columns)
-        shift = max(-self.max_columns, min(self.max_columns, wanted - self.cut))
+        timing_detail = None
+        if self.mode == "time":
+            shift, timing_detail = self._time_shift(frame_n, load)
+            wanted = max(self.minimum_own_columns, min(self.cut + shift, self.grid_nx - self.minimum_own_columns))
+            shift = wanted - self.cut
+        else:
+            wanted = target_cut(load, self.weights, self.minimum_own_columns)
+            shift = max(-self.max_columns, min(self.max_columns, wanted - self.cut))
         if self.forced_shifts is not None:
             shift = self.forced_shifts[(self.checks - 1) % len(self.forced_shifts)]
             low, high = self.minimum_own_columns, self.grid_nx - self.minimum_own_columns
@@ -146,6 +200,8 @@ class PairBalancer:
         record = {"frame": int(frame_n), "cut_before": self.cut, "cut_wanted": int(wanted), "shift": 0,
                   "alive_before": list(state["alive"]), "left_share_before": share_before,
                   "outside_domain": state["outside"]}
+        if timing_detail is not None:
+            record.update(timing_detail)
         if abs(shift) >= self.min_columns:
             shift = self._fit_to_pool(shift, state)
         if abs(shift) >= self.min_columns:
@@ -154,7 +210,7 @@ class PairBalancer:
         record["cut_after"] = self.cut
         record["milliseconds"] = (time.perf_counter() - started) * 1e3
         self.events.append(record)
-        if self.verbose and (record["shift"] or self.checks <= 2):
+        if self.verbose:
             print(self.describe(record), flush=True)
         return record
 
@@ -244,11 +300,18 @@ class PairBalancer:
             text += f", no move, alive {record['alive_before'][0]:,} / {record['alive_before'][1]:,}"
         if record["outside_domain"]:
             text += f"; {record['outside_domain']:,} particles outside the domain in x"
+        if "work_ms" in record:
+            text += (f"; last step: compute {record['busy_ms'][0]:.2f} / {record['busy_ms'][1]:.2f} ms, waiting "
+                     f"{record['wait_ms'][0]:.2f} / {record['wait_ms'][1]:.2f} ms -> {record['work_ms']:+.2f} ms to card 0, "
+                     f"first column {record['column_cost_ms']:.2f} ms")
         return text
 
     def summary(self) -> dict:
         moves = [record for record in self.events if record["shift"]]
-        return {"mode": self.mode, "checks": self.checks, "moves": len(moves),
+        timed = [record for record in self.events if "wait_ms" in record]
+        waiting = ({"wait_ms_mean_0": float(np.mean([record["wait_ms"][0] for record in timed])),
+                    "wait_ms_mean_1": float(np.mean([record["wait_ms"][1] for record in timed]))} if timed else {})
+        return {"mode": self.mode, "checks": self.checks, "moves": len(moves), **waiting,
                 "columns_moved": sum(abs(record["shift"]) for record in moves),
                 "particles_moved": sum(record["moved_particles"] for record in moves),
                 "milliseconds_in_checks": sum(record["milliseconds"] for record in self.events),
