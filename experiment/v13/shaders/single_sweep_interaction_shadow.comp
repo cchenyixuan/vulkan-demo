@@ -1,0 +1,129 @@
+#version 460
+#extension GL_GOOGLE_include_directive : enable
+#include "common.glsl"
+#include "helpers.glsl"
+#include "sweep_shadow.glsl"
+
+// ============================================================================
+// single_sweep_interaction_shadow.comp - the sweep of the one-sweep scheme over
+// the sorted neighbour copy (v17, V13_SWEEP_SHADOW=1): the same sums as
+// single_sweep_interaction.comp, read from sweep_shadow.glsl's two arrays.
+//
+// Thread k handles entry k of the copy, i.e. the particles in voxel order. For
+// each of the 3 x 3 (x, z) rows around its voxel it walks one run of the copy,
+// the voxels (y - 1, y, y + 1) of that row: candidates in memory order, the
+// velocity and density of an accepted pair from the entry of the same index.
+// A neighbour's pressure is computed from its density (the equation of state
+// with gamma = 7 by multiplications) instead of being read.
+//
+// Output: acceleration[particle id] = (a, drho/dt), as the list kernel writes.
+// FORCE_MODE / NEIGHBOR_X_RANGE as there: with PIPELINE_MODE_INTERIOR the band
+// next to a seam is left to the list kernel (ghost voxels have no copy, and a
+// particle outside the band never reads one).
+// ============================================================================
+
+layout(local_size_x_id = 51, local_size_y = 1, local_size_z = 1) in;
+
+layout(constant_id = 119) const float ARTIFICIAL_VISCOSITY = 0.1;     // alpha
+
+float pressure_of_density(float density, float rest_density, float eos_constant) {
+    float ratio = density / rest_density;
+    if (POWER_PARAMETER != 7.0) {
+        return eos_constant * (pow(ratio, POWER_PARAMETER) - 1.0);
+    }
+    float ratio_squared = ratio * ratio;
+    float ratio_fourth  = ratio_squared * ratio_squared;
+    return eos_constant * (ratio_fourth * ratio_squared * ratio - 1.0);
+}
+
+void main() {
+    uint self_index = gl_GlobalInvocationID.x;
+    // the step counter of single_sweep_update.comp (see single_sweep_interaction.comp)
+    if (self_index == 0u) {
+        reserved_pool_health_1 = frame_stamp;
+    }
+    if (self_index >= shadow_block_sum[shadow_block_count()]) return;
+
+    ShadowPosition self_record = shadow_position[self_index];
+    if (self_record.tag == SHADOW_TAG_EMPTY) return;
+    uint self_particle_id = self_record.tag & ~SHADOW_BOUNDARY_BIT;
+    bool self_is_boundary = (self_record.tag & SHADOW_BOUNDARY_BIT) != 0u;
+    vec3 self_position    = self_record.position;
+
+    uint self_voxel_id = uint(round(position_voxel_id[self_particle_id].w));
+    if (self_voxel_id == VOXEL_ID_DEAD) return;
+    ivec3 self_voxel_coord = own_coord_of(self_voxel_id);
+    bool self_in_boundary_band = in_boundary_band(self_voxel_coord);
+    if (FORCE_MODE == PIPELINE_MODE_INTERIOR &&  self_in_boundary_band) return;
+    if (FORCE_MODE == PIPELINE_MODE_BOUNDARY && !self_in_boundary_band) return;
+
+    MaterialParameters self_params = material_parameters[material[self_particle_id]];
+    float rest_density  = self_params.rest_density;
+    float eos_constant  = self_params.eos_constant;
+    float particle_mass = velocity_mass[self_particle_id].w;          // one mass for fluid and boundary
+
+    vec4  self_velocity_density = shadow_velocity_density[self_index];
+    vec3  self_velocity = self_velocity_density.xyz;
+    float self_density  = density_from_stored(self_velocity_density.w);
+    float self_pressure = pressure_of_density(self_density, rest_density, eos_constant);
+
+    float kernel_h       = 0.5 * SMOOTHING_LENGTH;
+    float radius_squared = SMOOTHING_LENGTH * SMOOTHING_LENGTH;
+    float eta_squared    = 0.01 * kernel_h * kernel_h;
+    float gradient_coefficient = (DIMENSION == 3u)
+        ? -105.0 / (16.0 * 3.14159265358979 * kernel_h * kernel_h * kernel_h * kernel_h * kernel_h)
+        : -35.0 / (4.0 * 3.14159265358979 * kernel_h * kernel_h * kernel_h * kernel_h);
+    float viscosity_factor = ARTIFICIAL_VISCOSITY * SPEED_OF_SOUND * kernel_h;
+
+    vec3  acceleration_sum = vec3(0.0);
+    float density_rate     = 0.0;
+
+    int first_y = max(self_voxel_coord.y - 1, 0);
+    int last_y  = min(self_voxel_coord.y + 1, int(GRID_DIMENSION_Y) - 1);
+    int neighbor_z_range = int(NEIGHBOR_Z_RANGE);
+    for (int delta_x = -1; delta_x <= 1; delta_x++) {
+        for (int delta_z = -neighbor_z_range; delta_z <= neighbor_z_range; delta_z++) {
+            ivec3 row_coord = ivec3(self_voxel_coord.x + delta_x, first_y, self_voxel_coord.z + delta_z);
+            if (!in_own_grid(row_coord)) continue;
+            uint first_voxel = own_voxel_id_of(row_coord);
+            if (!is_own_voxel(first_voxel)) continue;       // a ghost column: no copy (never reached outside the band)
+            uint last_voxel = first_voxel + uint(last_y - first_y);
+            uint run_end    = voxel_base_offset[last_voxel] + inside_particle_count[last_voxel];
+
+            for (uint other_index = voxel_base_offset[first_voxel]; other_index < run_end; other_index++) {
+                ShadowPosition other_record = shadow_position[other_index];
+                vec3  position_difference = self_position - other_record.position;           // r_ij
+                float distance_squared    = dot(position_difference, position_difference);
+                if (distance_squared >= radius_squared || distance_squared < 1e-24) continue;
+                if (self_is_boundary && (other_record.tag & SHADOW_BOUNDARY_BIT) != 0u) continue;
+
+                float one_minus_half_q = 1.0 - 0.5 * sqrt(distance_squared) / kernel_h;
+                vec3  kernel_gradient  = (gradient_coefficient * one_minus_half_q * one_minus_half_q
+                                          * one_minus_half_q) * position_difference;
+
+                vec4  other_velocity_density = shadow_velocity_density[other_index];
+                vec3  velocity_difference    = self_velocity - other_velocity_density.xyz;   // v_ij
+                float other_density          = density_from_stored(other_velocity_density.w);
+
+                density_rate += particle_mass * dot(velocity_difference, kernel_gradient)
+                              * (self_density / other_density);
+                if (self_is_boundary) continue;
+
+                float pair_term = (self_pressure + pressure_of_density(other_density, rest_density, eos_constant))
+                                / (self_density * other_density);
+                float approach  = dot(position_difference, velocity_difference);
+                if (approach < 0.0) {
+                    pair_term -= viscosity_factor * approach / (distance_squared + eta_squared)
+                               / (0.5 * (self_density + other_density));
+                }
+                acceleration_sum -= (particle_mass * pair_term) * kernel_gradient;
+            }
+        }
+    }
+
+    if (self_is_boundary) {
+        acceleration[self_particle_id] = vec4(0.0, 0.0, 0.0, density_rate);
+        return;
+    }
+    acceleration[self_particle_id] = vec4(acceleration_sum + vec3(GRAVITY_X, GRAVITY_Y, GRAVITY_Z), density_rate);
+}

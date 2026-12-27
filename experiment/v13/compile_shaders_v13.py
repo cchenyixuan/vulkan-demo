@@ -74,6 +74,8 @@ SHADER_VARIANTS = (
      ("DEEP_WALL_SKIP", "ADAMI_NO_WALL_DIFFUSION", "ADAMI_WALL_SELF_SKIP")),
     # E39 B3: a workgroup segment of force_deep_interior_scratch (spec constant 115 = its first thread)
     ("force_segment", "force.comp", ("FORCE_SEGMENT",)),
+    # v17: the sorted-copy build of the fused kernel with the deep-wall skip
+    ("correction_density_shadow_deep_wall_skip", "correction_density_shadow.comp", ("DEEP_WALL_SKIP",)),
 )
 
 

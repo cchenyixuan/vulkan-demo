@@ -525,6 +525,12 @@ def compute_durations(ticks: dict[str, float]) -> dict[str, float]:
     if (v := diff_us("b_deep_wall_marker_end", "b_start")) is not None:
         out["deep_wall_marker_us"] = v
         correction_interior_start = "b_deep_wall_marker_end"
+    # v17 (V13_SWEEP_SHADOW): the prefix scan and the fill of the sorted neighbour copy come before the first sweep
+    if (v := diff_us("b_shadow_scan_end", correction_interior_start)) is not None:
+        out["shadow_scan_us"] = v
+    if (v := diff_us("b_shadow_fill_end", "b_shadow_scan_end")) is not None:
+        out["shadow_fill_us"] = v
+        correction_interior_start = "b_shadow_fill_end"
     if (v := diff_us("b_correction_interior_end", correction_interior_start)) is not None:
         out["correction_interior_us"] = v
     # Path A+ P5: density_deep_interior added to Phase B. phase_b_us is the
@@ -543,10 +549,14 @@ def compute_durations(ticks: dict[str, float]) -> dict[str, float]:
     # E37 wall_boundary adami: the wall pass between density_deep_interior and force_deep_interior_scratch.
     force_deep_interior_start = density_interior_end
     if diff_us(density_interior_end, "b_start") is None:
-        force_deep_interior_start = "b_start"       # one-sweep scheme: the sweep is the only kernel of phase B
+        force_deep_interior_start = correction_interior_start   # one-sweep scheme: no first sweep before it
     if (v := diff_us("b_wall_extrapolate_end", density_interior_end)) is not None:
         out["wall_extrapolate_us"] = v
         force_deep_interior_start = last_b_label = "b_wall_extrapolate_end"
+    # v17 (V13_SWEEP_SHADOW, two sweeps): the copy's refresh between the sweeps
+    if (v := diff_us("b_shadow_refresh_end", force_deep_interior_start)) is not None:
+        out["shadow_refresh_us"] = v
+        force_deep_interior_start = last_b_label = "b_shadow_refresh_end"
     # V3.3 cascading force: force_deep_interior_scratch appended to Phase B.
     if (v := diff_us("b_force_deep_interior_end", force_deep_interior_start)) is not None:
         out["force_deep_interior_us"] = v

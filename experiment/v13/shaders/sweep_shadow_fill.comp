@@ -1,0 +1,42 @@
+#version 460
+#extension GL_GOOGLE_include_directive : enable
+#include "common.glsl"
+#include "helpers.glsl"
+#include "sweep_shadow.glsl"
+
+// ============================================================================
+// sweep_shadow_fill.comp - copy what the sweep reads of every own particle into
+// the two arrays of sweep_shadow.glsl, in voxel order (v17). One thread per
+// (own voxel, lane); a thread copies the list slots lane, lane + LANES, ... of
+// its voxel to voxel_base_offset[voxel] + slot. Runs after update_voxel (the
+// lists) and sweep_shadow_scan (the offsets) of the same step.
+// ============================================================================
+
+layout(local_size_x_id = 51, local_size_y = 1, local_size_z = 1) in;
+
+layout(constant_id = 121) const uint SHADOW_FILL_LANES = 8u;
+
+void main() {
+    uint thread_id = gl_GlobalInvocationID.x;
+    uint voxel_ordinal = thread_id / SHADOW_FILL_LANES;
+    if (voxel_ordinal >= shadow_own_voxel_count()) return;
+    uint voxel_id = shadow_first_own_voxel() + voxel_ordinal;
+    uint particle_count = inside_particle_count[voxel_id];
+    uint lane = thread_id % SHADOW_FILL_LANES;
+    if (lane >= particle_count) return;
+    uint base = voxel_base_offset[voxel_id];
+    for (uint slot = lane; slot < particle_count; slot += SHADOW_FILL_LANES) {
+        uint particle_id = inside_particle_index[voxel_id * MAX_PARTICLES_PER_VOXEL + slot];
+        if (particle_id == INSIDE_SLOT_EMPTY) {
+            // a hole inside a list (none in a healthy run): an entry no particle is within reach of
+            shadow_position[base + slot]         = ShadowPosition(vec3(1.0e30), SHADOW_TAG_EMPTY);
+            shadow_velocity_density[base + slot] = vec4(0.0, 0.0, 0.0, 1.0);
+            continue;
+        }
+        bool is_boundary = material_parameters[material[particle_id]].kind == MATERIAL_BOUNDARY;
+        shadow_position[base + slot] = ShadowPosition(
+            position_voxel_id[particle_id].xyz, particle_id | (is_boundary ? SHADOW_BOUNDARY_BIT : 0u));
+        shadow_velocity_density[base + slot] = vec4(
+            velocity_mass[particle_id].xyz, density_pressure[particle_id].x);       // density as stored
+    }
+}

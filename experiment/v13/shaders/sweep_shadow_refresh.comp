@@ -1,0 +1,33 @@
+#version 460
+#extension GL_GOOGLE_include_directive : enable
+#include "common.glsl"
+#include "helpers.glsl"
+#include "wall_boundary.glsl"
+#include "sweep_shadow.glsl"
+
+// ============================================================================
+// sweep_shadow_refresh.comp - between the two sweeps of the paper's step (v17,
+// V13_SWEEP_SHADOW=1): bring the sorted neighbour copy to what force reads.
+// One thread per entry: (rho_{n+1}, P_{n+1}) of its particle into
+// shadow_density_pressure - from the transient slot in phase B, where the first
+// sweep (and the adami wall pass) wrote them, FORCE_DENSITY_SOURCE as in
+// force.comp - and, for an adami wall, its dummy velocity into the entry's
+// velocity (force takes a wall neighbour's viscous velocity from there; the
+// stored wall velocity was only needed by the first sweep).
+// ============================================================================
+
+layout(local_size_x_id = 51, local_size_y = 1, local_size_z = 1) in;
+
+void main() {
+    uint entry_index = gl_GlobalInvocationID.x;
+    if (entry_index >= shadow_block_sum[shadow_block_count()]) return;
+    uint tag = shadow_position[entry_index].tag;
+    if (tag == SHADOW_TAG_EMPTY) return;
+    uint particle_id = tag & ~SHADOW_BOUNDARY_BIT;
+    shadow_density_pressure[entry_index] = (FORCE_DENSITY_SOURCE == FORCE_DENSITY_SOURCE_SCRATCH)
+        ? density_pressure_scratch[particle_id]
+        : density_pressure[particle_id];
+    if (WALL_ADAMI && (tag & SHADOW_BOUNDARY_BIT) != 0u) {
+        shadow_velocity_density[entry_index].xyz = wall_dummy_velocity[particle_id].xyz;
+    }
+}

@@ -1,0 +1,55 @@
+#version 460
+#extension GL_GOOGLE_include_directive : enable
+#include "common.glsl"
+#include "helpers.glsl"
+#include "sweep_shadow.glsl"
+
+// ============================================================================
+// sweep_shadow_scan.comp - voxel_base_offset[v] = the number of particles in
+// the own voxels before v, on the device, every step (v17). Three dispatches,
+// a barrier after each:
+//   pass 0  one thread per block of SHADOW_SCAN_BLOCK own voxels: the block's
+//           particle count -> shadow_block_sum[block]
+//   pass 1  one thread: the exclusive running sum over the blocks, in place;
+//           the total goes to the entry after the last block
+//   pass 2  one thread per block: the running sum inside the block ->
+//           voxel_base_offset[v]
+// The same table the host scan of utils/defrag_prefix.py uploads before a
+// defrag (which overwrites it then; this kernel rewrites it the step after).
+// ============================================================================
+
+layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
+
+layout(constant_id = 120) const uint SHADOW_SCAN_PASS = 0u;
+
+void main() {
+    uint block = gl_GlobalInvocationID.x;
+    uint block_count = shadow_block_count();
+    if (SHADOW_SCAN_PASS == 1u) {
+        if (block != 0u) return;
+        uint running = 0u;
+        for (uint block_index = 0u; block_index < block_count; block_index++) {
+            uint block_particles = shadow_block_sum[block_index];
+            shadow_block_sum[block_index] = running;
+            running += block_particles;
+        }
+        shadow_block_sum[block_count] = running;
+        return;
+    }
+    if (block >= block_count) return;
+    uint first_voxel = shadow_first_own_voxel() + block * SHADOW_SCAN_BLOCK;
+    uint end_voxel   = min(first_voxel + SHADOW_SCAN_BLOCK, shadow_first_own_voxel() + shadow_own_voxel_count());
+    if (SHADOW_SCAN_PASS == 0u) {
+        uint block_particles = 0u;
+        for (uint voxel_id = first_voxel; voxel_id < end_voxel; voxel_id++) {
+            block_particles += inside_particle_count[voxel_id];
+        }
+        shadow_block_sum[block] = block_particles;
+        return;
+    }
+    uint running = shadow_block_sum[block];
+    for (uint voxel_id = first_voxel; voxel_id < end_voxel; voxel_id++) {
+        voxel_base_offset[voxel_id] = running;
+        running += inside_particle_count[voxel_id];
+    }
+}

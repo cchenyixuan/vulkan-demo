@@ -457,6 +457,7 @@ def main() -> int:
                     if previous_c_end is not None and "a_start" in ticks:
                         durations["c_to_a_gap_us"] = (ticks["a_start"] - previous_c_end) / 1000.0
                     keys = ("phase_a_us", "predict_us", "update_voxel_us", "phase_b_us", "phase_c_us",
+                            "shadow_scan_us", "shadow_fill_us", "shadow_refresh_us",
                             "correction_interior_us", "density_deep_interior_us",
                             "correction_density_interior_us",       # E39 B1 (fused)
                             "wall_extrapolate_us",

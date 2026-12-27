@@ -107,6 +107,12 @@ _CASCADE_FORCE = os.environ.get("V13_CASCADE_FORCE", "1") == "1"   # default ON 
 # neighbour sweep and one exchange per step, one ghost layer, dynamic boundary particles. Off: nothing changes.
 _SINGLE_SWEEP = os.environ.get("V13_SINGLE_SWEEP", "0") == "1"
 _SINGLE_SWEEP_MODULES = {"predict": "single_sweep_update", "force": "single_sweep_interaction"}
+# v17: V13_SWEEP_SHADOW=1 (with V13_SINGLE_SWEEP=1): the sweep outside the band reads a copy of position / velocity /
+# density sorted by voxel, rebuilt on the device every step (shaders/sweep_shadow.glsl).
+_SWEEP_SHADOW = os.environ.get("V13_SWEEP_SHADOW", "0") == "1"
+_SWEEP_SHADOW_SCAN_BLOCK = 1024         # sweep_shadow.glsl SHADOW_SCAN_BLOCK
+_SWEEP_SHADOW_SCAN_LOCAL_SIZE = 64      # sweep_shadow_scan.comp local_size_x
+_SWEEP_SHADOW_FILL_LANES = 8            # sweep_shadow_fill.comp SHADOW_FILL_LANES (spec 121)
 _BAND_VOXEL_DISPATCH = os.environ.get("V13_BAND_VOXEL_DISPATCH", "1") == "1"   # default ON since the 2026-09-17 freeze
 # V3.8: lanes per band voxel for the band-dispatch pipelines (spec const 58); 0 = one thread per slot.
 # Default 64 since E6b (the release set; v6_opt.md "phase C").
@@ -855,6 +861,21 @@ class SphSimulatorV13:
         # V13_BAND_WIDTHS: boundary band widths (own voxel columns) of correction / density / force, read once
         # here; every spec 82 and band dispatch of this sim uses these values.
         self.band_widths = self._configured_band_widths()
+        if _SWEEP_SHADOW and not _SINGLE_SWEEP:
+            masses = {round(material.rest_density * material.volume, 12) for material in self.case.materials}
+            problems = []
+            if len(masses) > 1:
+                problems.append(f"one particle mass for all materials (found {sorted(masses)})")
+            if not (_CASCADE_FORCE and _BAND_VOXEL_DISPATCH) or _BAND_COMPACT or _BAND_OVERLAP != "0":
+                problems.append("V13_CASCADE_FORCE=1, V13_BAND_VOXEL_DISPATCH=1, V13_BAND_COMPACT_DISPATCH=0, "
+                                "V13_BAND_OVERLAP=0")
+            if not self._fused_correction_density_active():
+                problems.append("the fused correction + density kernel (V13_FUSED_CORRECTION_DENSITY=1)")
+            if self.case.numerics.wall_density_diffusion != "rest":
+                problems.append("numerics.wall_density_diffusion: rest (the wall options' builds of the "
+                                "first sweep have no sorted-copy build)")
+            if problems:
+                raise ValueError("V13_SWEEP_SHADOW=1 needs: " + "; ".join(problems))
         if _SINGLE_SWEEP:
             # one sweep: its band is the two columns next to a seam (column 0 reads the ghost column, column 1
             # reads column 0, whose list is complete only after the migrants are installed in phase C)
@@ -980,9 +1001,40 @@ class SphSimulatorV13:
               f"T={case.capacities.trailing_ghost_pool_size}, wall_boundary={self.wall_boundary}, "
               f"defrag_order={'prefix' if case.numerics.use_prefix_sum_defrag else 'atomic'})")
 
+    def _shadow_own_voxel_count(self) -> int:
+        ghost_grid = self.case.ghost_grid
+        return (self.case.grid.total_voxel_count() - ghost_grid.leading_ghost_voxel_count
+                - ghost_grid.trailing_ghost_voxel_count)
+
+    def _record_sweep_shadow(self, cmd, per_p: int) -> None:
+        """v17: this step's sorted neighbour copy (prefix scan of the own voxels' counts, then the fill), and the
+        sweep over it for every particle outside the band; counted as the whole force_deep dispatch."""
+        self._record_sweep_shadow_build(cmd)
+        self._bind_pipeline_and_sets(cmd, "force_deep_interior_shadow")
+        vkCmdDispatch(cmd, per_p, 1, 1)
+        self._force_deep_recorded_groups = self.__dict__.get("_force_deep_recorded_groups", 0) + per_p
+
+    def _record_sweep_shadow_build(self, cmd) -> None:
+        """v17: this step's sorted neighbour copy - the prefix scan of the own voxels' counts, then the fill."""
+        own_voxels = self._shadow_own_voxel_count()
+        blocks = (own_voxels + _SWEEP_SHADOW_SCAN_BLOCK - 1) // _SWEEP_SHADOW_SCAN_BLOCK
+        scan_groups = (blocks + _SWEEP_SHADOW_SCAN_LOCAL_SIZE - 1) // _SWEEP_SHADOW_SCAN_LOCAL_SIZE
+        for scan_pass, groups in ((0, scan_groups), (1, 1), (2, scan_groups)):
+            self._bind_pipeline_and_sets(cmd, f"sweep_shadow_scan_{scan_pass}")
+            vkCmdDispatch(cmd, groups, 1, 1)
+            self._record_compute_barrier(cmd)
+        self._bench_tick(cmd, "b_shadow_scan_end")
+        workgroup = self.case.capacities.workgroup_size
+        self._bind_pipeline_and_sets(cmd, "sweep_shadow_fill")
+        vkCmdDispatch(cmd, (own_voxels * _SWEEP_SHADOW_FILL_LANES + workgroup - 1) // workgroup, 1, 1)
+        self._record_compute_barrier(cmd)
+        self._bench_tick(cmd, "b_shadow_fill_end")
+
     def _check_single_sweep(self) -> None:
         """V13_SINGLE_SWEEP=1: the settings its recordings rely on."""
         problems = []
+        if _SWEEP_SHADOW and configured_delta_density():
+            problems.append("V13_SWEEP_SHADOW=1 keeps absolute densities in its copy (needs V13_DELTA_DENSITY=0)")
         if self.wall_boundary != "simple":
             problems.append("numerics.wall_boundary must be simple (the scheme has its own boundary particles)")
         if not (_CASCADE_FORCE and _BAND_VOXEL_DISPATCH) or _BAND_COMPACT:
@@ -1311,7 +1363,14 @@ class SphSimulatorV13:
             # V13_BAND_COMPACT_DISPATCH: indirect dispatch sizes + list column starts
             _BufferSpec("band_compact_meta",            3, 9, 128,
                         BSU | TRANSFER | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT),
-        ] + deep_wall_specs
+        ] + deep_wall_specs + ([
+            # v17 (V13_SWEEP_SHADOW): the sorted neighbour copy and the block sums of its prefix scan
+            _BufferSpec("shadow_position",              1, 9,  16 * pool_capacity, BSU | TRANSFER),
+            _BufferSpec("shadow_velocity_density",      1, 10, 16 * pool_capacity, BSU | TRANSFER),
+            _BufferSpec("shadow_block_sum",             1, 11,
+                        4 * (voxel_capacity // _SWEEP_SHADOW_SCAN_BLOCK + 2), BSU | TRANSFER),
+            _BufferSpec("shadow_density_pressure",      1, 12,  8 * pool_capacity, BSU | TRANSFER),
+        ] if _SWEEP_SHADOW else [])
 
     def _allocate_buffer(
         self,
@@ -1827,6 +1886,12 @@ class SphSimulatorV13:
             # E39 B3: force.comp's FORCE_SEGMENT variant only on a slab whose V13_BAND_OVERLAP plan has a force_deep
             # segment that does not start at workgroup 0 (likewise for a pre-B3 V13_SPV_DIR)
             *(("force_segment",) if self._force_deep_segment_first_groups() else ()),
+            *(("sweep_shadow_scan", "sweep_shadow_fill") if _SWEEP_SHADOW else ()),
+            *(("single_sweep_interaction_shadow",) if _SWEEP_SHADOW and _SINGLE_SWEEP else ()),
+            *(("correction_density_shadow", "force_shadow", "sweep_shadow_refresh")
+              if _SWEEP_SHADOW and not _SINGLE_SWEEP else ()),
+            *(("correction_density_shadow_deep_wall_skip",)
+              if _SWEEP_SHADOW and not _SINGLE_SWEEP and self._deep_wall_skip_active() else ()),
         ):
             # V13 dynamic load balancing: the DYNAMIC_ORIGIN variants under the plain keys (pipelines and
             # recordings are unchanged; a slab without it loads v7's byte-identical modules)
@@ -2503,6 +2568,33 @@ class SphSimulatorV13:
             shader=self.shader_modules["force"],
             entries=self._global_entries() + self._force_mode_entries(1, density_source=1),
         )
+        if _SWEEP_SHADOW:
+            for scan_pass in (0, 1, 2):
+                pipelines[f"sweep_shadow_scan_{scan_pass}"] = self._create_pipeline(
+                    shader=self.shader_modules["sweep_shadow_scan"],
+                    entries=self._global_entries() + [(120, 'I', scan_pass)])
+            pipelines["sweep_shadow_fill"] = self._create_pipeline(
+                shader=self.shader_modules["sweep_shadow_fill"],
+                entries=self._global_entries() + [(121, 'I', _SWEEP_SHADOW_FILL_LANES)])
+            if _SINGLE_SWEEP:
+                pipelines["force_deep_interior_shadow"] = self._create_pipeline(
+                    shader=self.shader_modules["single_sweep_interaction_shadow"],
+                    entries=self._global_entries() + self._force_mode_entries(1))
+            else:
+                # the paper's two sweeps over the copy, outside the band: the fused kernel (its deep-wall-skip
+                # build where the list pipeline uses one), the refresh between them, force reading scratch
+                skips = "correction_density_interior" in self._fused_deep_wall_skip_pipeline_keys()
+                pipelines["correction_density_interior_shadow"] = self._create_pipeline(
+                    shader=self.shader_modules["correction_density_shadow_deep_wall_skip" if skips
+                                               else "correction_density_shadow"],
+                    entries=(self._global_entries() + self._correction_mode_entries(1)
+                             + (self._deep_wall_skip_entries() if skips else [])))
+                pipelines["sweep_shadow_refresh"] = self._create_pipeline(
+                    shader=self.shader_modules["sweep_shadow_refresh"],
+                    entries=self._global_entries() + [(56, 'I', 1)])
+                pipelines["force_deep_interior_shadow"] = self._create_pipeline(
+                    shader=self.shader_modules["force_shadow"],
+                    entries=self._global_entries() + self._force_mode_entries(1, density_source=1))
         # E39 B3: on a slab that resolves V13_BAND_OVERLAP on, every force_deep segment that does not start at
         # workgroup 0 gets force.comp's FORCE_SEGMENT variant with the same spec constants + 115 = its first thread.
         for first_group in self._force_deep_segment_first_groups():
@@ -4320,7 +4412,10 @@ class SphSimulatorV13:
         if _SINGLE_SWEEP:
             # the one sweep over every particle outside the band (the force_deep_interior pipeline holds
             # single_sweep_interaction.comp); the band follows in phase C, after the ghost column arrived
-            self._record_force_deep_segment(cmd, 0, per_p)
+            if _SWEEP_SHADOW:
+                self._record_sweep_shadow(cmd, per_p)
+            else:
+                self._record_force_deep_segment(cmd, 0, per_p)
             self._record_compute_barrier(cmd)
             self._bench_tick(cmd, "b_force_deep_interior_end")
             vkEndCommandBuffer(cmd)
@@ -4331,7 +4426,10 @@ class SphSimulatorV13:
             # E39 B1: correction_interior + density_deep_interior in one traversal (one band width, so the same
             # particles; a particle's density reads only its own L, computed in the same invocation). Exit
             # barrier: phase C's band pass and force read L / scratch.
-            self._bind_pipeline_and_sets(cmd, "correction_density_interior")
+            if _SWEEP_SHADOW:
+                self._record_sweep_shadow_build(cmd)       # v17: the same kernel over the sorted copy
+            self._bind_pipeline_and_sets(cmd, "correction_density_interior_shadow" if _SWEEP_SHADOW
+                                         else "correction_density_interior")
             vkCmdDispatch(cmd, per_p, 1, 1)
             self._record_compute_barrier(cmd)
             self._bench_tick(cmd, "b_correction_density_interior_end")
@@ -4380,7 +4478,18 @@ class SphSimulatorV13:
             self._record_wall_extrapolate(cmd, "scratch", tick="b_wall_extrapolate_end",
                                           scope="interior" if self._wall_pass_split else "all")
             # bind force_deep_interior_scratch + dispatch per_p (E39 B3: counted as the segment (0, all))
-            self._record_force_deep_segment(cmd, 0, per_p)
+            if _SWEEP_SHADOW:
+                # v17: the copy takes this step's density / pressure (and adami dummy velocities), then force
+                # over the copy
+                self._bind_pipeline_and_sets(cmd, "sweep_shadow_refresh")
+                vkCmdDispatch(cmd, per_p, 1, 1)
+                self._record_compute_barrier(cmd)
+                self._bench_tick(cmd, "b_shadow_refresh_end")
+                self._bind_pipeline_and_sets(cmd, "force_deep_interior_shadow")
+                vkCmdDispatch(cmd, per_p, 1, 1)
+                self._force_deep_recorded_groups = self.__dict__.get("_force_deep_recorded_groups", 0) + per_p
+            else:
+                self._record_force_deep_segment(cmd, 0, per_p)
             self._record_compute_barrier(cmd)
             self._bench_tick(cmd, "b_force_deep_interior_end")
 
