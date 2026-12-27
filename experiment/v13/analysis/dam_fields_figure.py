@@ -16,8 +16,9 @@ Output:
                                the zoom windows outlined
     <out>_seam_surface.{png,pdf}, <out>_seam_bottom.{png,pdf}
                                the same fields in a window around the cut, at the free surface and at the bottom wall:
-                               EVERY particle of the one-spacing-thick slice around the mid-plane drawn (fluid circles,
-                               wall squares), every panel with its own colour scale
+                               the mid-plane's cut through the particles, one cell per particle with the particle's own
+                               value (every pixel takes the particle nearest to it in three dimensions; nothing is
+                               averaged; white = no particle within 1.25 spacings), every panel with its own colour scale
     <out>_check.json           per step: time, cut, particles per card, field ranges, and the seam test below
 
 Seam test (per field): the mean of the field over the fluid particles of each voxel column (the slice |y - y_mid| <
@@ -52,6 +53,8 @@ FLUID_GROUP = 0
 REST_DENSITY = 1000.0
 GRAVITY = 9.81
 NODE_CHUNK = 20000
+PIXELS_PER_SPACING = 16                                  # resolution of the zooms' plane cut
+EMPTY_RADIUS = 1.25                                      # spacings; a cubic lattice has at most 0.87 to its nearest particle
 FIELDS = (                                               # key, colour map, label, symmetric about zero
     ("speed", "viridis", r"$|\mathbf{v}|/\sqrt{gH}$", False),
     ("pressure", "cividis", r"$p/(\rho_0 g H)$", False),
@@ -281,10 +284,38 @@ def overview(frames: list, case: dict, prefix: str, windows: dict) -> None:
     plt.close(figure)
 
 
+def plane_cut(frame: dict, case: dict, y_plane: float, window: tuple) -> np.ndarray:
+    """The cut of the particle set by the plane y = y_plane inside the window: every pixel belongs to the particle
+    that is nearest to it in three dimensions (the plane's cut through the particles' Voronoi cells). Returned is
+    the particle index per pixel, -1 where no particle lies within EMPTY_RADIUS spacings.
+
+    A three-dimensional particle set cannot be shown by the particles of a thin slice: with a slice one spacing
+    thick, a particle that sits just outside the slice leaves a gap in the picture although the fluid is full there
+    (measured on the 4.44 mm run: gaps up to 1.6 dx in the slice, where the nearest particle in three dimensions is
+    0.6 - 0.7 dx away, half a spacing off the plane)."""
+    spacing = case["spacing"]
+    x_low, x_high, z_low, z_high = window
+    position = frame["position"]
+    margin = (EMPTY_RADIUS + 1.0) * spacing
+    candidates = np.flatnonzero((np.abs(position[:, 1] - y_plane) < margin)
+                                & (position[:, 0] > x_low - margin) & (position[:, 0] < x_high + margin)
+                                & (position[:, 2] > z_low - margin) & (position[:, 2] < z_high + margin))
+    step = spacing / PIXELS_PER_SPACING
+    grid_x, grid_z = np.meshgrid(np.arange(x_low + 0.5 * step, x_high, step), np.arange(z_low + 0.5 * step, z_high, step))
+    nodes = np.column_stack([grid_x.ravel(), np.full(grid_x.size, y_plane), grid_z.ravel()])
+    distance, index = cKDTree(position[candidates].astype(np.float64)).query(
+        nodes, distance_upper_bound=EMPTY_RADIUS * spacing)
+    owner = np.full(nodes.shape[0], -1, dtype=np.int64)
+    found = np.isfinite(distance)
+    owner[found] = candidates[index[found]]
+    return owner.reshape(grid_x.shape)
+
+
 def seam_zooms(frames: list, case: dict, prefix: str, window_name: str, windows: list) -> dict:
-    """Every particle of the slice |y - y_mid| < dx / 2 in the window around the cut; own colour scale per panel.
-    Axes in kernel radii h: x from the cut, z from the window's reference height (the free surface at the cut, or
-    the tank's floor)."""
+    """The plane's cut through the particles in the window around the cut between the cards (see plane_cut): one
+    cell per particle with the particle's own value, nothing averaged, cell borders drawn, walls grey, white where
+    no particle lies within EMPTY_RADIUS spacings; own colour scale per panel. Axes in kernel radii h: x from the
+    cut, z from the window's reference height (the free surface at the cut, or the tank's floor)."""
     spacing, support = case["spacing"], case["support"]
     rows, columns = len(FIELDS), len(frames)
     figure_width, left, gap_x, gap_y, top_margin, bottom_margin = 7.4, 0.62, 0.50, 0.26, 0.42, 0.36
@@ -294,40 +325,41 @@ def seam_zooms(frames: list, case: dict, prefix: str, window_name: str, windows:
     figure = plt.figure(figsize=(figure_width, figure_height))
     for column_index, (entry, (x_low, x_high, z_low, z_high)) in enumerate(zip(frames, windows)):
         frame = entry["frame"]
-        position = frame["position"]
         reference = entry["surface"] if window_name == "surface" else case["interior_lower"][2]
-        inside = ((np.abs(position[:, 1] - entry["fields"]["y_plane"]) < 0.5 * spacing)
-                  & (position[:, 0] > x_low - spacing) & (position[:, 0] < x_high + spacing)
-                  & (position[:, 2] > z_low - spacing) & (position[:, 2] < z_high + spacing))
-        fluid = inside & (frame["material"] == FLUID_GROUP)
-        wall = inside & (frame["material"] != FLUID_GROUP)
-        values = particle_values(frame, fluid, case)
-        fluid_x = (position[fluid, 0] - entry["cut"]) / support
-        fluid_z = (position[fluid, 2] - reference) / support
-        wall_x = (position[wall, 0] - entry["cut"]) / support
-        wall_z = (position[wall, 2] - reference) / support
+        owner = plane_cut(frame, case, entry["fields"]["y_plane"], (x_low, x_high, z_low, z_high))
+        owned = owner >= 0
+        fluid_pixel = owned & (frame["material"][np.maximum(owner, 0)] == FLUID_GROUP)
+        wall_pixel = owned & ~fluid_pixel
+        shown = np.unique(owner[fluid_pixel])                       # the fluid particles the plane cuts, each once
+        pixel_to_shown = np.searchsorted(shown, owner[fluid_pixel])
+        values = particle_values(frame, shown, case)
+        border = np.zeros(owner.shape, dtype=bool)                  # pixels at which the owning particle changes
+        border[1:, :] |= owner[1:, :] != owner[:-1, :]
+        border[:, 1:] |= owner[:, 1:] != owner[:, :-1]
+        border &= owned
         limits_x = ((x_low - entry["cut"]) / support, (x_high - entry["cut"]) / support)
         limits_z = ((z_low - reference) / support, (z_high - reference) / support)
-        visible = ((fluid_x > limits_x[0]) & (fluid_x < limits_x[1]) & (fluid_z > limits_z[0]) & (fluid_z < limits_z[1]))
-        marker_area = (0.80 * spacing / support * panel * 72.0 / (limits_x[1] - limits_x[0])) ** 2
         for row_index, (name, colour_map_name, label, symmetric) in enumerate(FIELDS):
             x0 = left + column_index * (panel + gap_x)
             y0 = figure_height - top_margin - (row_index + 1) * panel - row_index * gap_y
             axis = figure.add_axes((x0 / figure_width, y0 / figure_height, panel / figure_width, panel / figure_height))
             value = values[name]
-            raw_low, raw_high = float(value[visible].min()), float(value[visible].max())
-            low, high = (float(bound) for bound in np.percentile(value[visible], (1.0, 99.0)))
+            raw_low, raw_high = float(value.min()), float(value.max())
+            low, high = (float(bound) for bound in np.percentile(value, (1.0, 99.0)))
             if symmetric:
                 high = max(abs(low), abs(high), 1e-9)
                 low = -high
             elif high - low < 1e-9:
                 high = low + 1e-9
-            clipped = 100.0 * float(((value[visible] < low) | (value[visible] > high)).mean())
+            clipped = 100.0 * float(((value < low) | (value > high)).mean())
             normalisation = Normalize(low, high)
             colour_map = plt.get_cmap(colour_map_name)
-            axis.scatter(wall_x, wall_z, s=marker_area, marker="s", c=WALL_GREY, linewidths=0, zorder=2)
-            axis.scatter(fluid_x, fluid_z, s=marker_area, marker="o", c=value, cmap=colour_map, norm=normalisation,
-                         linewidths=0, zorder=3)
+            picture = np.ones(owner.shape + (4,))                    # white where no particle is near
+            picture[fluid_pixel] = colour_map(normalisation(value[pixel_to_shown]))
+            picture[wall_pixel] = to_rgba(WALL_GREY)
+            picture[border, :3] = 0.6 * picture[border, :3] + 0.4   # cell borders: 40 % towards white
+            axis.imshow(picture, origin="lower", extent=(*limits_x, *limits_z), interpolation="antialiased",
+                        aspect="equal", zorder=2)
             draw_cut(axis, 0.0, limits_z[0], limits_z[1])
             axis.set_xlim(*limits_x)
             axis.set_ylim(*limits_z)
@@ -360,7 +392,11 @@ def seam_zooms(frames: list, case: dict, prefix: str, window_name: str, windows:
             bar.yaxis.set_major_locator(matplotlib.ticker.MaxNLocator(4))
             recorded.setdefault(str(entry["step"]), {})[name] = {
                 "window_m": [float(x_low), float(x_high), float(z_low), float(z_high)],
-                "fluid_particles_drawn": int(visible.sum()), "wall_particles_in_slice": int(wall.sum()),
+                "fluid_particles_cut_by_the_plane": int(shown.size),
+                "wall_particles_cut_by_the_plane": int(np.unique(owner[wall_pixel]).size),
+                "fluid_particles_per_spacing_squared": float(shown.size * spacing ** 2
+                                                             / (fluid_pixel.sum() * (spacing / PIXELS_PER_SPACING) ** 2)),
+                "white_means_no_particle_within_spacings": EMPTY_RADIUS,
                 "raw_minimum": raw_low, "raw_maximum": raw_high, "scale": [low, high],
                 "percent_outside_scale": clipped}
     for extension in ("png", "pdf"):
