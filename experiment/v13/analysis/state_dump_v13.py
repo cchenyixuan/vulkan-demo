@@ -34,7 +34,10 @@ def slab_global_ids(global_case, cut) -> list[np.ndarray]:
     columns = np.floor((global_case.initial.positions[:, 0] - global_case.grid.origin_x)
                        / global_case.physics.smoothing_length).astype(np.int64)
     np.clip(columns, 0, grid_nx - 1, out=columns)
-    return [np.flatnonzero(columns < cut), np.flatnonzero(columns >= cut)]
+    # one cut (an int, two slabs) or the chain's list of cuts (N slabs)
+    boundaries = [0] + ([int(cut)] if np.isscalar(cut) else [int(value) for value in cut]) + [grid_nx]
+    return [np.flatnonzero((columns >= first) & (columns < last))
+            for first, last in zip(boundaries[:-1], boundaries[1:])]
 
 
 def install(simulator_class) -> None:

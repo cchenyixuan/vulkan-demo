@@ -119,6 +119,9 @@ _FAKE_BAND_COLUMN = int(os.environ.get("V13_FAKE_BAND_TEST", "0"))
 # Diagnostic (V13_GHOST_LAYERS = 2 cost split): which band kernels recompute the
 # inner ghost column as self. Default both (the seam fix); see _ghost_self_layer.
 _DIAG_GHOST_SELF_KERNELS = configured_ghost_self_kernels()
+# common.glsl DynamicGridBuffer (V13 N-slab balancing): float origin x, uint live columns, uint[2] boundary
+# column, uint[2] ghost column, int[2] voxel-id offset to the receiver
+_DYNAMIC_GRID_BYTES = 32
 # V3.5 fast submit (2026-09-15): pre-built cffi submit batches + raw cffi
 # entry points instead of python-vulkan's per-call struct building. Same
 # semaphore ops, one vkQueueSubmit2 per queue per frame. Off by default.
@@ -1264,6 +1267,9 @@ class SphSimulatorV13:
             # binding 1: V5 pool-health watermark (4 uint = 16 B). Reclaims the
             # former unused overflow_log ring. See common.glsl PoolHealthBuffer.
             _BufferSpec("pool_health",                  3, 1,  16,                      BSU | TRANSFER),
+            # V13 N-slab balancing: the values of common.glsl's DynamicGridBuffer (write_dynamic_grid)
+            *((_BufferSpec("dynamic_grid", 3, 14, _DYNAMIC_GRID_BYTES, BSU | TRANSFER),)
+              if self.dynamic_grid else ()),
             # V5 cleanup: bindings 2-6 (inlet_template / dispatch_indirect /
             # ghost_out_packet / ghost_in_staging / diagnostic) removed — they
             # were declared in V1/V2 but never read or written by any kernel.
@@ -1390,7 +1396,7 @@ class SphSimulatorV13:
             pid_first = (case.capacities.leading_ghost_pool_size
                          + case.capacities.own_pool_size + 1)
             # Trailing vid range = [total - trailing + 1, total]
-            vid_first = case.grid.total_voxel_count() - ghost_voxel_count + 1
+            vid_first = self.live_total_voxel_count() - ghost_voxel_count + 1
             send_count_offset = _OFFSET_GHOST_SEND_TRAILING
             recv_count_offset = _OFFSET_GHOST_RECV_TRAILING
         else:
@@ -1805,6 +1811,9 @@ class SphSimulatorV13:
                     and shader_name in ("correction_density", "correction_density_deep_wall_skip")):
                 file_name = shader_name + {"none": "_no_wall_diffusion",
                                            "pressure": "_wall_diffusion_pressure"}[wall_diffusion]
+            if self.dynamic_grid:
+                # V13 N-slab balancing: every compute module's -DDYNAMIC_GRID build under the plain key
+                file_name += "_dynamic_grid"
             spv_path = shader_dir / f"{file_name}.comp.spv"
             if not spv_path.exists():
                 raise FileNotFoundError(
@@ -3501,6 +3510,8 @@ class SphSimulatorV13:
             self._zero_buffer(buf)
         if self.dynamic_origin:          # after the upload: it zeroes global_status
             self.write_dynamic_origin_x(self.case.grid.origin_x)
+        if self.dynamic_grid:            # before the bootstrap's initialize_voxelization reads it
+            self._staging_upload_at(self.buffers["dynamic_grid"], 0, self.dynamic_grid_payload())
         print(f"[SimV13] uploaded initial state ({len(initial)} payload buffers)")
 
     # ========================================================================
@@ -3746,7 +3757,7 @@ class SphSimulatorV13:
                                   dtype=np.float32)[:pool_capacity * 4].reshape(pool_capacity, 4)
         voxel_ids = np.rint(positions[own_first:own_first + row_count, 3]).astype(np.int64)
         first_own_voxel = self.case.ghost_grid.leading_ghost_voxel_count + 1
-        last_own_voxel = (self.case.grid.total_voxel_count()
+        last_own_voxel = (self.live_total_voxel_count()
                           - self.case.ghost_grid.trailing_ghost_voxel_count)
         outside = int(((voxel_ids < first_own_voxel) | (voxel_ids > last_own_voxel)).sum())
         if (status["alive_particle_count"] != row_count
@@ -3770,6 +3781,57 @@ class SphSimulatorV13:
     def dynamic_origin(self) -> bool:
         """The slab's grid is anchored at the cut (CaseV13.dynamic_origin); read from the case, as _wall_adami."""
         return bool(getattr(self.case, "dynamic_origin", False))
+
+    @property
+    def dynamic_grid(self) -> bool:
+        """The slab's column count and seam columns are run-time values (CaseV13.live_grid_dimension_x)."""
+        return getattr(self.case, "live_grid_dimension_x", None) is not None
+
+    def live_total_voxel_count(self) -> int:
+        """Voxels of the grid in use: the trailing ghost voxels are its last ones. With a fixed grid the same
+        as case.grid.total_voxel_count(), which for a dynamic grid is the capacity of the voxel tables."""
+        grid = self.case.grid
+        columns = self.case.live_grid_dimension_x if self.dynamic_grid else grid.grid_dimension_x
+        return int(columns) * grid.grid_dimension_y * grid.grid_dimension_z
+
+    def dynamic_grid_payload(self) -> bytes:
+        """common.glsl's DynamicGridBuffer from the case: origin x, live columns, then per ghost direction
+        (leading, trailing) the boundary column, the ghost column and the voxel-id offset to the receiver."""
+        case = self.case
+        boundary, ghost, offset = [0, 0], [0, 0], [0, 0]
+        for index, spec in enumerate((case.transport.leading, case.transport.trailing)):
+            if spec is not None:
+                boundary[index] = int(spec.boundary_voxel_x_local)
+                ghost[index] = int(spec.ghost_voxel_x_local)
+                offset[index] = int(spec.ghost_voxel_id_offset_to_receiver)
+        if not 0 < case.live_grid_dimension_x <= case.grid.grid_dimension_x:
+            raise ValueError(f"live columns {case.live_grid_dimension_x} for a voxel table of "
+                             f"{case.grid.grid_dimension_x} columns")
+        payload = struct.pack("<fI2I2I2i", float(case.grid.origin_x), int(case.live_grid_dimension_x),
+                              *boundary, *ghost, *offset)
+        assert len(payload) == _DYNAMIC_GRID_BYTES
+        return payload
+
+    def write_dynamic_grid(self) -> None:
+        """After the case's grid origin, live column count or seam constants changed (balance_v13): upload
+        them, and redo what the host derived from them - the device offsets of the trailing ghost voxel
+        records in the transport segments, hence the transfer command buffers. The pipeline must be drained."""
+        if not self.dynamic_grid:
+            raise RuntimeError("write_dynamic_grid: this slab was not built with a dynamic grid")
+        self._staging_upload_at(self.buffers["dynamic_grid"], 0, self.dynamic_grid_payload())
+        for direction in list(self._transport_segments):
+            segments, total = self._compute_transport_segments(direction)
+            if total != self._transport_total_bytes[direction]:
+                raise RuntimeError(f"write_dynamic_grid: {direction} staging {total} != "
+                                   f"{self._transport_total_bytes[direction]} bytes")
+            self._transport_segments[direction] = segments
+        if self.transfer_readback_cmds:          # the step command buffers exist: record the transfers again
+            if self.step_trace_parity:
+                raise RuntimeError("write_dynamic_grid: not with the step trace's parity command buffers")
+            for direction in self._transport_segments:
+                self.transfer_readback_cmds[direction] = self._record_transfer_readback_cmd(direction)
+                self.transfer_upload_cmds[direction] = self._record_transfer_upload_cmd(direction)
+            self._fast_submit_prepare()
 
     def write_dynamic_origin_x(self, origin_x: float) -> None:
         """The grid origin's x the DYNAMIC_ORIGIN kernels read (float32 bits in status word 39); also kept in

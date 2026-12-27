@@ -36,9 +36,13 @@ import numpy as np
 def own_voxel_range(case) -> tuple[int, int, int]:
     """(first, last, total): the 1-based ids of the own voxels, helpers.glsl ``is_own_voxel``:
     ``LEADING_GHOST_VOXEL_COUNT < voxel_id <= extended_voxel_count() - TRAILING_GHOST_VOXEL_COUNT``."""
-    total_voxel_count = int(case.grid.total_voxel_count())
+    total_voxel_count = int(case.grid.total_voxel_count())        # the voxel tables' size
     first_own_voxel = int(case.ghost_grid.leading_ghost_voxel_count) + 1
-    last_own_voxel = total_voxel_count - int(case.ghost_grid.trailing_ghost_voxel_count)
+    # V13 N-slab balancing: with a run-time grid the trailing ghost voxels end the LIVE grid
+    live_columns = getattr(case, "live_grid_dimension_x", None)
+    live_voxel_count = (total_voxel_count if live_columns is None
+                        else int(live_columns) * case.grid.grid_dimension_y * case.grid.grid_dimension_z)
+    last_own_voxel = live_voxel_count - int(case.ghost_grid.trailing_ghost_voxel_count)
     return first_own_voxel, last_own_voxel, total_voxel_count
 
 

@@ -89,10 +89,18 @@
 #include "helpers.glsl"
 
 layout(constant_id = 90) const uint GHOST_DIRECTION                   = 0u;
+#ifdef DYNAMIC_GRID
+// the *_dynamic_grid builds: the seam's columns and the voxel-id offset follow the cuts (common.glsl)
+#define BOUNDARY_VOXEL_X_LOCAL dynamic_boundary_voxel_x[GHOST_DIRECTION]
+#define GHOST_VOXEL_X_LOCAL dynamic_ghost_voxel_x[GHOST_DIRECTION]
+#define GHOST_VOXEL_ID_OFFSET_TO_RECEIVER dynamic_ghost_voxel_id_offset[GHOST_DIRECTION]
+layout(constant_id = 93) const int  GHOST_PID_OFFSET_TO_RECEIVER      = 0;
+#else
 layout(constant_id = 91) const uint BOUNDARY_VOXEL_X_LOCAL            = 0u;
 layout(constant_id = 92) const uint GHOST_VOXEL_X_LOCAL               = 0u;
 layout(constant_id = 93) const int  GHOST_PID_OFFSET_TO_RECEIVER      = 0;
 layout(constant_id = 94) const int  GHOST_VOXEL_ID_OFFSET_TO_RECEIVER = 0;
+#endif
 layout(constant_id = 109) const uint GHOST_SEND_LANES                 = 32u;
 
 layout(local_size_x_id = 110) in;

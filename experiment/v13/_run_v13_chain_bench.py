@@ -118,6 +118,11 @@ def parse_args() -> argparse.Namespace:
                         "periodic defrag the cut moves to where --weights would place it for the current "
                         "fluid (npf) or all particles (np), or (time) by the two cards' measured waiting time "
                         "in the last step (attaches the --anatomy timers). off (default): the static cut of v7.")
+    p.add_argument("--dynamic-grid", action="store_true",
+                   help="the N-slab run-time grid path (claude/v13_dynamic_balance_plan.md section 8): every "
+                        "slab anchored at its leading cut, column count and seam columns read at run time "
+                        "(the *_dynamic_grid modules). Implied by --balance with more than two slabs; with two "
+                        "slabs it replaces the anchored pair; with --balance off the cuts stay (a test).")
     p.add_argument("--balance-min-columns", type=int, default=1,
                    help="move the cut only when it is at least this many voxel columns off")
     p.add_argument("--balance-max-columns", type=int, default=4,
@@ -252,7 +257,8 @@ def main() -> int:
     from experiment.v13 import weight_calibration
     from experiment.v13.utils.case_loader_v13 import load_case_v13
     from experiment.v13.utils.orchestrator_v13 import ChainOrchestratorV13
-    from experiment.v13.utils.partition_v13 import compute_balanced_pair_partition, compute_chain_partition
+    from experiment.v13.utils.partition_v13 import (compute_balanced_chain_partition, compute_balanced_pair_partition,
+                                                    compute_chain_partition)
     from experiment.v13.utils.simulator_v13 import SphSimulatorV13, band_overlap_record, configured_v13_switches
     from experiment.v13.utils.vulkan_context_v13 import VulkanContextV13
 
@@ -327,9 +333,14 @@ def main() -> int:
                   + (f"the {discrete} discrete GPU(s) of {device_count} Vulkan devices" if discrete > 0
                      else f"all {device_count} Vulkan devices (none is discrete)"))
 
-    if args.balance != "off":
-        if slab_count != 2:
-            sys.exit("--balance is implemented for two slabs")
+    dynamic_grid = args.dynamic_grid or (args.balance != "off" and slab_count > 2)
+    if dynamic_grid:
+        if args.balance in ("np", "time"):
+            sys.exit("--dynamic-grid: --balance npf or off (np / time are the two-slab anchored path's)")
+        if args.balance_pool_share != 1.0:
+            sys.exit("--dynamic-grid: --balance-pool-share is not implemented (every slab gets the case's pool)")
+        chain = compute_balanced_chain_partition(global_case, weights)
+    elif args.balance != "off":
         if not 0.5 < args.balance_pool_share <= 1.0:
             sys.exit("--balance-pool-share must be in (0.5, 1]")
         chain = compute_balanced_pair_partition(
@@ -350,8 +361,6 @@ def main() -> int:
 
     contexts, sims = [], []
     if args.dump_final:
-        if slab_count > 2:
-            sys.exit("--dump-final is implemented for one or two slabs")
         from experiment.v13.analysis import state_dump_v13
         state_dump_v13.install(SphSimulatorV13)
     step_tracer = None
@@ -383,7 +392,7 @@ def main() -> int:
                                        sync_scheme=args.sync_scheme))
 
         if args.dump_final:
-            state_dump_v13.assign(sims, global_case, int(chain.cuts[0]) if slab_count == 2 else None)
+            state_dump_v13.assign(sims, global_case, [int(cut) for cut in chain.cuts] if slab_count > 1 else None)
         step_tracer = (StepTracer(sims, calibrate_ms=args.step_trace_calibrate_ms,
                                   detail=args.step_trace_detail)
                        if args.step_trace else None)

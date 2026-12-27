@@ -74,6 +74,24 @@ SHADER_VARIANTS = (
 )
 
 
+DYNAMIC_GRID_SUFFIX = "_dynamic_grid"
+
+
+def dynamic_grid_builds() -> list:
+    """(output name, source, macros) of the -DDYNAMIC_GRID build of every compute module: each *.comp and each
+    entry of SHADER_VARIANTS except the two DYNAMIC_ORIGIN ones (the two-slab anchored scheme's; the dynamic
+    grid buffer carries the origin itself)."""
+    builds = []
+    for source in sorted(glob.glob(os.path.join(V13_SHADER_DIR, "*.comp"))):
+        name = os.path.basename(source)
+        if not name.startswith("_"):
+            builds.append((name[:-len(".comp")] + DYNAMIC_GRID_SUFFIX, name, ("DYNAMIC_GRID",)))
+    for variant_name, source_name, macros in SHADER_VARIANTS:
+        if "DYNAMIC_ORIGIN" not in macros:
+            builds.append((variant_name + DYNAMIC_GRID_SUFFIX, source_name, tuple(macros) + ("DYNAMIC_GRID",)))
+    return builds
+
+
 def glslc_command(source: str, output: str, macros=()) -> list:
     """The glslc invocation of every build (this script and the SPIR-V
     freshness check of _test_seam_layout.py)."""
@@ -118,6 +136,12 @@ def compile_v13_shaders() -> None:
         print(f"[v4] {variant_name} ({source_name} -D{' -D'.join(macros)})")
         _run_glslc(os.path.join(V13_SHADER_DIR, source_name), output, macros)
         n_compiled += 1
+    # V13 N-slab dynamic load balancing: every compute module once more with -DDYNAMIC_GRID
+    for variant_name, source_name, macros in dynamic_grid_builds():
+        output = os.path.join(V13_SPV_DIR, f"{variant_name}.comp.spv")
+        _run_glslc(os.path.join(V13_SHADER_DIR, source_name), output, macros)
+        n_compiled += 1
+    print(f"[v4] {len(dynamic_grid_builds())} *_dynamic_grid builds")
 
     # Render shaders (.vert / .frag) live in shaders/render/
     render_sources = sorted(

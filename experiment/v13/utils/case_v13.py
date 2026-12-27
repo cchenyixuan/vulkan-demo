@@ -284,5 +284,11 @@ class CaseV13:
     # loads the DYNAMIC_ORIGIN variants of predict / initialize_voxelization, which read the origin's x from the
     # status buffer (SphSimulatorV13.write_dynamic_origin_x) instead of specialization constant 7.
     dynamic_origin: bool = False
+    # V13 N-slab dynamic load balancing (partition_v13.compute_balanced_chain_partition): the slab's grid is
+    # anchored at its leading cut, grid.grid_dimension_x is the CAPACITY of the voxel tables and this the
+    # number of columns in use (ghost columns included). The *_dynamic_grid modules read it, the origin's x and
+    # the seam constants 91 / 92 / 94 from the dynamic grid buffer (SphSimulatorV13.write_dynamic_grid).
+    # None: a fixed grid.
+    live_grid_dimension_x: Optional[int] = None
 
 

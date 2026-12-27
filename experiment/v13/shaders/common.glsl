@@ -73,7 +73,22 @@ layout(constant_id = 5) const float CFL_NUMBER         = 0.15;    // information
 layout(constant_id = 6) const float TIMESTEP           = 4.5e-6;  // dt = CFL · H / c0 = 0.15 · 0.009 / 300
 
 // --- Own grid origin (world-space corner of voxel [0,0,0] on this GPU) ---
+#ifdef DYNAMIC_GRID
+// V13 N-slab dynamic load balancing (the *_dynamic_grid builds, claude/v13_dynamic_balance_plan.md section 8):
+// a slab's grid is anchored at its leading cut, so a moved cut changes the origin in x, the number of columns
+// and where the trailing seam sits. These values live in this buffer (simulator_v13.write_dynamic_grid); the
+// plain builds keep specialization constants 7, 11 (here) and 91, 92, 94 (ghost_send).
+layout(std430, set = 3, binding = 14) readonly buffer DynamicGridBuffer {
+    float dynamic_own_origin_x;              // world x of local column 0
+    uint  dynamic_grid_dimension_x;          // live columns of this slab, ghost columns included
+    uint  dynamic_boundary_voxel_x[2];       // by GHOST_DIRECTION: the own column next to the seam
+    uint  dynamic_ghost_voxel_x[2];          //                     the ghost column next to it
+    int   dynamic_ghost_voxel_id_offset[2];  //                     receiver voxel id - sender voxel id
+};
+#define OWN_ORIGIN_X dynamic_own_origin_x
+#else
 layout(constant_id = 7) const float OWN_ORIGIN_X = -1.758406;
+#endif
 layout(constant_id = 8) const float OWN_ORIGIN_Y = -1.758406;
 layout(constant_id = 9) const float OWN_ORIGIN_Z =  0.0;
 
@@ -83,13 +98,21 @@ layout(constant_id = 9) const float OWN_ORIGIN_Z =  0.0;
 layout(constant_id = 10) const bool STRICT_BIT_EXACT = false;
 
 // --- Own grid dimensions (in voxels) ---
+#ifdef DYNAMIC_GRID
+#define GRID_DIMENSION_X dynamic_grid_dimension_x
+#else
 layout(constant_id = 11) const uint GRID_DIMENSION_X = 128u;
+#endif
 layout(constant_id = 12) const uint GRID_DIMENSION_Y = 128u;
 layout(constant_id = 13) const uint GRID_DIMENSION_Z = 1u;        // 1 in 2D
 
 // Total number of voxels in the own grid. Spec-constant-derived constant
 // (folded at pipeline creation). Used by per-voxel kernels for bounds checks.
+#ifdef DYNAMIC_GRID
+#define TOTAL_VOXEL_COUNT (GRID_DIMENSION_X * GRID_DIMENSION_Y * GRID_DIMENSION_Z)
+#else
 const uint TOTAL_VOXEL_COUNT = GRID_DIMENSION_X * GRID_DIMENSION_Y * GRID_DIMENSION_Z;
+#endif
 
 // --- Correction (KCG) regularization ---
 // ξ is added to the diagonal of M before the inversion. M ≈ 1.13 I in a full support, so every corrected

@@ -20,6 +20,7 @@ V5 v1.0: 2 GPUs only, static partition (V3+ generalizes to N + dynamic).
 from __future__ import annotations
 
 import copy
+import dataclasses
 import math
 import os
 import sys
@@ -1427,6 +1428,89 @@ def compute_balanced_pair_partition(
           f"each (anchored at the cut), particles {geometry[0].own_particle_count:,} / "
           f"{geometry[1].own_particle_count:,}, own pool {pool:,} per slab, ghost_layers={ghost_layers}")
     return ChainPartition(slabs=slabs, geometry=geometry, cuts=[cut], links=links)
+
+
+def dynamic_grid_values(global_case: CaseV13, geometry: list, slab_index: int) -> dict:
+    """The run-time grid values of slab ``slab_index`` for the chain's current column ranges ``geometry`` (the
+    formulas of _build_chain_slab_case): origin x, live columns, and per peer direction the boundary column,
+    the ghost column and the voxel-id offset to the receiver."""
+    own = geometry[slab_index]
+    voxel_per_x = global_case.grid.grid_dimension_y * global_case.grid.grid_dimension_z
+    values = {
+        "origin_x": (global_case.grid.origin_x
+                     + (own.own_global_first_column - own.leading_thickness) * global_case.physics.smoothing_length),
+        "live_grid_dimension_x": own.extended_column_count, "leading": None, "trailing": None}
+    if own.has_leading_peer:
+        values["leading"] = (own.leading_thickness, own.leading_thickness - 1,
+                             derive_link_voxel_id_offset(own, geometry[slab_index - 1], "leading", voxel_per_x))
+    if own.has_trailing_peer:
+        values["trailing"] = (own.leading_thickness + own.own_column_count - 1,
+                              own.leading_thickness + own.own_column_count,
+                              derive_link_voxel_id_offset(own, geometry[slab_index + 1], "trailing", voxel_per_x))
+    return values
+
+
+def apply_dynamic_grid_values(case: CaseV13, values: dict) -> None:
+    """Put dynamic_grid_values into a slab's case (the simulator then uploads them: write_dynamic_grid)."""
+    case.grid.origin_x = float(values["origin_x"])
+    case.live_grid_dimension_x = int(values["live_grid_dimension_x"])
+    for direction in ("leading", "trailing"):
+        spec = getattr(case.transport, direction)
+        if (spec is None) != (values[direction] is None):
+            raise ValueError(f"{direction}: the slab's peers changed")
+        if spec is not None:
+            boundary, ghost, offset = values[direction]
+            setattr(case.transport, direction, dataclasses.replace(
+                spec, boundary_voxel_x_local=int(boundary), ghost_voxel_x_local=int(ghost),
+                ghost_voxel_id_offset_to_receiver=int(offset)))
+
+
+def compute_balanced_chain_partition(
+    global_case: CaseV13,
+    weights: list[float],
+    *,
+    own_pool_size: Optional[int] = None,
+    minimum_own_columns: int = MINIMUM_OWN_COLUMNS_HARD,
+) -> ChainPartition:
+    """The N-slab partition for dynamic load balancing with run-time grids (claude/v13_dynamic_balance_plan.md
+    section 8). Every slab is built for its real column range, as compute_chain_partition does, and anchored at
+    its leading cut; then its voxel tables get the capacity of the whole domain plus ghost columns, and the
+    real column count becomes CaseV13.live_grid_dimension_x. Every slab gets ``own_pool_size`` own slots
+    (default: the global pool)."""
+    _assert_degenerate_global(global_case)
+    if not global_case.numerics.use_prefix_sum_defrag:
+        raise ValueError("dynamic load balancing needs numerics.defrag_order = prefix (the moved columns must be "
+                         "a contiguous pid range)")
+    if not configured_init_seam_clamp():
+        raise ValueError("dynamic load balancing needs V13_INIT_SEAM_CLAMP=1 (a particle within float32 rounding "
+                         "of the moved seam)")
+    chain = compute_chain_partition(global_case, weights, None, minimum_own_columns=minimum_own_columns)
+    grid_nx = global_case.grid.grid_dimension_x
+    global_pool = global_case.capacities.own_pool_size
+    workgroup = global_case.capacities.workgroup_size
+    pool = global_pool if own_pool_size is None else min(
+        global_pool, ((int(own_pool_size) + workgroup - 1) // workgroup) * workgroup)
+    for index, (case, slab_geometry) in enumerate(zip(chain.slabs, chain.geometry)):
+        if slab_geometry.own_particle_count > pool:
+            raise ValueError(f"slab {index} starts with {slab_geometry.own_particle_count:,} particles for an own "
+                             f"pool of {pool:,}")
+        if pool != case.capacities.own_pool_size:
+            raise NotImplementedError("own_pool_size below the global pool: the ghost pid offsets of the links "
+                                      "are derived from the pool layout; not written yet")
+        expected = dynamic_grid_values(global_case, chain.geometry, index)
+        built = {"origin_x": case.grid.origin_x, "live_grid_dimension_x": case.grid.grid_dimension_x}
+        for direction in ("leading", "trailing"):
+            spec = getattr(case.transport, direction)
+            built[direction] = None if spec is None else (spec.boundary_voxel_x_local, spec.ghost_voxel_x_local,
+                                                          spec.ghost_voxel_id_offset_to_receiver)
+        if built != expected:
+            raise AssertionError(f"slab {index}: dynamic grid values {expected} != the built case's {built}")
+        case.live_grid_dimension_x = case.grid.grid_dimension_x
+        case.grid.grid_dimension_x = grid_nx + 2 * slab_geometry.ghost_layers       # capacity of the voxel tables
+    print(f"[partition_v13] balanced chain N={len(weights)}: run-time grids (live columns "
+          + ", ".join(str(case.live_grid_dimension_x) for case in chain.slabs)
+          + f"; voxel tables {chain.slabs[0].grid.grid_dimension_x} columns each), own pool {pool:,} per slab")
+    return chain
 
 
 def isolate_slab(global_case: CaseV13, chain: ChainPartition,
