@@ -1176,6 +1176,7 @@ def compute_chain_partition(
     pool_safety: Optional[float] = None,
     *,
     minimum_own_columns: int = MINIMUM_OWN_COLUMNS_HARD,
+    uniform_own_pool: Optional[int] = None,
 ) -> ChainPartition:
     """Split a degenerate global case into an N-slab 1D chain.
 
@@ -1206,7 +1207,13 @@ def compute_chain_partition(
         first, last = boundaries[index], boundaries[index + 1] - 1
         own_particles = _filter_particles_by_x_range(
             global_case, first, last + 1).positions.shape[0]
-        if pool_safety is None:
+        if uniform_own_pool is not None:
+            # V13 N-slab balancing: every slab the same own pool (a slab's share changes at run time)
+            own_pool = min(global_pool, ((int(uniform_own_pool) + workgroup - 1) // workgroup) * workgroup)
+            if own_particles > own_pool:
+                raise ValueError(f"slab {index} starts with {own_particles:,} particles for an own pool of "
+                                 f"{own_pool:,}")
+        elif pool_safety is None:
             own_pool = global_pool
         else:
             if pool_safety <= 1.0:
@@ -1470,7 +1477,7 @@ def compute_balanced_chain_partition(
     weights: list[float],
     *,
     own_pool_size: Optional[int] = None,
-    minimum_own_columns: int = MINIMUM_OWN_COLUMNS_HARD,
+    minimum_own_columns: int = MINIMUM_OWN_COLUMNS_BALANCED,
 ) -> ChainPartition:
     """The N-slab partition for dynamic load balancing with run-time grids (claude/v13_dynamic_balance_plan.md
     section 8). Every slab is built for its real column range, as compute_chain_partition does, and anchored at
@@ -1484,19 +1491,16 @@ def compute_balanced_chain_partition(
     if not configured_init_seam_clamp():
         raise ValueError("dynamic load balancing needs V13_INIT_SEAM_CLAMP=1 (a particle within float32 rounding "
                          "of the moved seam)")
-    chain = compute_chain_partition(global_case, weights, None, minimum_own_columns=minimum_own_columns)
+    chain = compute_chain_partition(global_case, weights, None, minimum_own_columns=minimum_own_columns,
+                                    uniform_own_pool=own_pool_size)
     grid_nx = global_case.grid.grid_dimension_x
     global_pool = global_case.capacities.own_pool_size
     workgroup = global_case.capacities.workgroup_size
     pool = global_pool if own_pool_size is None else min(
         global_pool, ((int(own_pool_size) + workgroup - 1) // workgroup) * workgroup)
     for index, (case, slab_geometry) in enumerate(zip(chain.slabs, chain.geometry)):
-        if slab_geometry.own_particle_count > pool:
-            raise ValueError(f"slab {index} starts with {slab_geometry.own_particle_count:,} particles for an own "
-                             f"pool of {pool:,}")
         if pool != case.capacities.own_pool_size:
-            raise NotImplementedError("own_pool_size below the global pool: the ghost pid offsets of the links "
-                                      "are derived from the pool layout; not written yet")
+            raise AssertionError(f"slab {index}: own pool {case.capacities.own_pool_size:,}, expected {pool:,}")
         expected = dynamic_grid_values(global_case, chain.geometry, index)
         built = {"origin_x": case.grid.origin_x, "live_grid_dimension_x": case.grid.grid_dimension_x}
         for direction in ("leading", "trailing"):

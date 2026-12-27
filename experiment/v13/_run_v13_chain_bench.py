@@ -118,6 +118,9 @@ def parse_args() -> argparse.Namespace:
                         "periodic defrag the cut moves to where --weights would place it for the current "
                         "fluid (npf) or all particles (np), or (time) by the two cards' measured waiting time "
                         "in the last step (attaches the --anatomy timers). off (default): the static cut of v7.")
+    p.add_argument("--minimum-own-columns", type=int, default=None,
+                   help="static chain (no --balance, no --dynamic-grid): the least number of own voxel columns "
+                        "of a slab when the cuts are placed (default: the partition's, 3)")
     p.add_argument("--dynamic-grid", action="store_true",
                    help="the N-slab run-time grid path (claude/v13_dynamic_balance_plan.md section 8): every "
                         "slab anchored at its leading cut, column count and seam columns read at run time "
@@ -257,8 +260,8 @@ def main() -> int:
     from experiment.v13 import weight_calibration
     from experiment.v13.utils.case_loader_v13 import load_case_v13
     from experiment.v13.utils.orchestrator_v13 import ChainOrchestratorV13
-    from experiment.v13.utils.partition_v13 import (compute_balanced_chain_partition, compute_balanced_pair_partition,
-                                                    compute_chain_partition)
+    from experiment.v13.utils.partition_v13 import (MINIMUM_OWN_COLUMNS_BALANCED, compute_balanced_chain_partition,
+                                                    compute_balanced_pair_partition, compute_chain_partition)
     from experiment.v13.utils.simulator_v13 import SphSimulatorV13, band_overlap_record, configured_v13_switches
     from experiment.v13.utils.vulkan_context_v13 import VulkanContextV13
 
@@ -337,15 +340,20 @@ def main() -> int:
     if dynamic_grid:
         if args.balance in ("np", "time"):
             sys.exit("--dynamic-grid: --balance npf or off (np / time are the two-slab anchored path's)")
-        if args.balance_pool_share != 1.0:
-            sys.exit("--dynamic-grid: --balance-pool-share is not implemented (every slab gets the case's pool)")
-        chain = compute_balanced_chain_partition(global_case, weights)
+        if not 0.0 < args.balance_pool_share <= 1.0:
+            sys.exit("--balance-pool-share must be in (0, 1]")
+        chain = compute_balanced_chain_partition(
+            global_case, weights,
+            own_pool_size=int(global_case.capacities.own_pool_size * args.balance_pool_share))
     elif args.balance != "off":
         if not 0.5 < args.balance_pool_share <= 1.0:
             sys.exit("--balance-pool-share must be in (0.5, 1]")
         chain = compute_balanced_pair_partition(
             global_case, weights,
             own_pool_size=int(global_case.capacities.own_pool_size * args.balance_pool_share))
+    elif args.minimum_own_columns is not None:
+        chain = compute_chain_partition(global_case, weights, pool_safety,
+                                        minimum_own_columns=args.minimum_own_columns)
     else:
         chain = compute_chain_partition(global_case, weights, pool_safety)
     if calibration is not None and [int(cut) for cut in chain.cuts] != calibration["cuts"]:
@@ -482,17 +490,28 @@ def main() -> int:
             orch.bootstrap_all()
             balancer = None
             if args.balance != "off":
-                from experiment.v13.utils.balance_v13 import PairBalancer
-                forced = ([int(shift) for shift in args.balance_force.split(",")]
-                          if args.balance_force else None)
-                balancer = PairBalancer(global_case, chain, sims, weights, mode=args.balance,
-                                        min_columns=args.balance_min_columns,
-                                        max_columns=args.balance_max_columns, forced_shifts=forced)
+                from experiment.v13.utils.balance_v13 import ChainBalancer, PairBalancer
+                if dynamic_grid:
+                    # one check = one shift per cut, 'a:b:c'; a single number moves every cut by it
+                    forced = ([[int(shift) for shift in entry.split(":")] if ":" in entry
+                               else [int(entry)] * len(chain.cuts)
+                               for entry in args.balance_force.split(",")] if args.balance_force else None)
+                    balancer = ChainBalancer(global_case, chain, sims, weights, mode=args.balance,
+                                             min_columns=args.balance_min_columns,
+                                             max_columns=args.balance_max_columns, forced_shifts=forced,
+                                             minimum_own_columns=MINIMUM_OWN_COLUMNS_BALANCED)
+                else:
+                    forced = ([int(shift) for shift in args.balance_force.split(",")]
+                              if args.balance_force else None)
+                    balancer = PairBalancer(global_case, chain, sims, weights, mode=args.balance,
+                                            min_columns=args.balance_min_columns,
+                                            max_columns=args.balance_max_columns, forced_shifts=forced)
                 balancer_ref.append(balancer)
                 orch.after_defrag = balancer.on_defrag_boundary
                 print(f"[balance] mode={args.balance} min_columns={args.balance_min_columns} "
                       f"max_columns={args.balance_max_columns} pool_share={args.balance_pool_share} "
-                      f"forced={forced} initial cut {chain.cuts[0]}", flush=True)
+                      f"forced={forced} initial cuts {[int(cut) for cut in chain.cuts]}"
+                      + (" (run-time grids)" if dynamic_grid else " (anchored pair)"), flush=True)
             tracer = None
             if args.phase_trace:
                 # After bootstrap: the timers' slot maps are frozen by now.

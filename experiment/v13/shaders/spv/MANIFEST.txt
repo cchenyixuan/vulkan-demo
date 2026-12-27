@@ -60,3 +60,37 @@ each plain and with DEEP_WALL_SKIP. The default (rest) loads the modules listed 
 7fd8c0fda039f1a24abdeb20174c0343e0176b2d6e934dbf62e9787aecd7c8b4    90620  correction_density_deep_wall_skip_wall_diffusion_pressure.comp.spv  (correction_density.comp -DDEEP_WALL_SKIP -DADAMI_WALL_DIFFUSION_PRESSURE)
 130c8b4ecf132fc1313c157a1913ed93331712d1957e1a6e8b78b048e7c62314    58604  correction_density_no_wall_diffusion.comp.spv  (correction_density.comp -DADAMI_NO_WALL_DIFFUSION)
 39facb4d68e96e1dacaa0828a2b463a55da6d39c999279d088bbbd33d83c5d0e    59020  correction_density_wall_diffusion_pressure.comp.spv  (correction_density.comp -DADAMI_WALL_DIFFUSION_PRESSURE)
+
+note (2026-12-27, N-slab dynamic load balancing, branch v13-dynamic-balance): every compute module once more with
+-DDYNAMIC_GRID (<name>_dynamic_grid): the grid origin in x, the column count and ghost_send's seam constants
+(specialization constants 7, 11, 91, 92, 94) are read from common.glsl's DynamicGridBuffer (set 3, binding 14).
+Loaded only by a slab of partition_v13.compute_balanced_chain_partition (--dynamic-grid, or --balance with more
+than two slabs). common.glsl, ghost_send.comp and ghost_send_lanes.comp change behind #ifdef; the modules listed
+before keep their bytes (recompiled and compared).
+82abc18f989cf178763579322a5b19b768db8edc1d6caa40dae5425acfbc9525     4144  append_departed_dynamic_grid.comp.spv  (append_departed.comp -DDYNAMIC_GRID)
+8769407781e2421a3ccb6b8fbe42f66801c755c03cee275a9ae909854ad91680    11456  band_compact_dynamic_grid.comp.spv  (band_compact.comp -DDYNAMIC_GRID)
+a4264e32a8f1610c380f732064a7997dbcc360c30a79b3ae6e16ae9fb653c99e     2676  bootstrap_half_kick_dynamic_grid.comp.spv  (bootstrap_half_kick.comp -DDYNAMIC_GRID)
+7115077c8f6f2ea2fb292755b64ae916629986abd528461bc9688886bb5fe073    55532  correction_deep_wall_skip_dynamic_grid.comp.spv  (correction.comp -DDEEP_WALL_SKIP -DDYNAMIC_GRID)
+dd959c021cd6a74395a00558e04d2ab449749d910f20c85935027638716fe711    91288  correction_density_deep_wall_skip_dynamic_grid.comp.spv  (correction_density.comp -DDEEP_WALL_SKIP -DDYNAMIC_GRID)
+3991ca40a9db5651e891f34df792f976e1505ca1c04d369e712c52c244985c0b    92024  correction_density_deep_wall_skip_no_wall_diffusion_dynamic_grid.comp.spv  (correction_density.comp -DDEEP_WALL_SKIP -DADAMI_NO_WALL_DIFFUSION -DDYNAMIC_GRID)
+8939adcaabf803bbf9f6afb15d8c2a7383680bfa7f3f1461091fce24f81f849d    92440  correction_density_deep_wall_skip_wall_diffusion_pressure_dynamic_grid.comp.spv  (correction_density.comp -DDEEP_WALL_SKIP -DADAMI_WALL_DIFFUSION_PRESSURE -DDYNAMIC_GRID)
+7f3984899a7772b5d3e3c77496694ae9b3beaa54ac13f99ad0f6f36553697f1d    58720  correction_density_dynamic_grid.comp.spv  (correction_density.comp -DDYNAMIC_GRID)
+201c5954e9601ba52d9b1b790ce2b78bbcddca3dc6d462035268b3ae332b2c84    59456  correction_density_no_wall_diffusion_dynamic_grid.comp.spv  (correction_density.comp -DADAMI_NO_WALL_DIFFUSION -DDYNAMIC_GRID)
+10b2ceebc4e5b5ce328c497544ef28db55d80f6c3d8cac80a66bd5c4bae23bef    59872  correction_density_wall_diffusion_pressure_dynamic_grid.comp.spv  (correction_density.comp -DADAMI_WALL_DIFFUSION_PRESSURE -DDYNAMIC_GRID)
+7f45a8ca08d4218398e843d3e74bddd68cd44f4b10b03a3336363e906c5472e0    38356  correction_dynamic_grid.comp.spv  (correction.comp -DDYNAMIC_GRID)
+3b090adb72a27c78e7bfdbb9802416a5a2f7035b35070d4a77b0aa418f858d07     5516  deep_wall_marker_dynamic_grid.comp.spv  (deep_wall_marker.comp -DDYNAMIC_GRID)
+3dcd185c5ed01094ca0bd9a77a6d192f790852598bc2e1b1da9ae5f48db263d9     6360  defrag_dynamic_grid.comp.spv  (defrag.comp -DDYNAMIC_GRID)
+bbec2b2f640c5e071aeb806a6b7dfc443f2e51e8a0e7d2da712c5fe7032577ba    57584  density_deep_wall_skip_dynamic_grid.comp.spv  (density.comp -DDEEP_WALL_SKIP -DDYNAMIC_GRID)
+6d26abab1a49a04c0e26c0e7074309dc026cde9eda17b74604fda5216fa608c9    39696  density_dynamic_grid.comp.spv  (density.comp -DDYNAMIC_GRID)
+50e9e5f6fb22a5996b208b8c53a60bf709c005ace3a804d32382f68cfe7a098b     1888  density_scratch_copy_dynamic_grid.comp.spv  (density_scratch_copy.comp -DDYNAMIC_GRID)
+113342c7143eb1d3ffe338ebd827600c200b84a3768d20218fe82757e866afcd     5476  expand_ghost_lists_dynamic_grid.comp.spv  (expand_ghost_lists.comp -DDYNAMIC_GRID)
+4227f31aca3db10c8bd39340740db4d4bb69f9adcfbc7e3773b0cb2ac7ef909b    47628  force_dynamic_grid.comp.spv  (force.comp -DDYNAMIC_GRID)
+6db67aca45d665960b10c8f4c65f4caf3e78f12de75f03045ec06857c23c36a0    47680  force_segment_dynamic_grid.comp.spv  (force.comp -DFORCE_SEGMENT -DDYNAMIC_GRID)
+3d1073a30f51ca9e101266dcd6a5913a6afa6b4cedee78e8e7eec0d25ce329a5    19640  ghost_send_dynamic_grid.comp.spv  (ghost_send.comp -DDYNAMIC_GRID)
+f64bf45d8398f303cb19f4849d9317f5ff1ccab8389561467f09d84e145277f2    22272  ghost_send_lanes_dynamic_grid.comp.spv  (ghost_send_lanes.comp -DDYNAMIC_GRID)
+7332f79ba978bc57b298b7b6c0486a807d1f052e90daad26bceb200bbf4531ba     7152  initialize_voxelization_dynamic_grid.comp.spv  (initialize_voxelization.comp -DDYNAMIC_GRID)
+beb8b11100e57c1d9f64825d7667931eb5bafec194b572959dde5df75acf25aa     7992  install_migrations_dynamic_grid.comp.spv  (install_migrations.comp -DDYNAMIC_GRID)
+fad2132ccf509abec9b73470ef48037969b80afce819da0ae8b4518e29ebd663     6820  predict_dynamic_grid.comp.spv  (predict.comp -DDYNAMIC_GRID)
+b00a573b6a11d557a94e51bd1ab55b4f281f37effad496873ff476bd5703dad7     5324  update_voxel_dynamic_grid.comp.spv  (update_voxel.comp -DDYNAMIC_GRID)
+f49b69c1fece87d06212fb9add5b833f56ecf4bda0fa60c754e2f1e4a5311e6e    25432  wall_extrapolate_band_dynamic_grid.comp.spv  (wall_extrapolate_band.comp -DDYNAMIC_GRID)
+41cb0e8861250f2466805a2a0de67265dbf0c9326ec16526bf93b80560fa67ed     8624  wall_extrapolate_dynamic_grid.comp.spv  (wall_extrapolate.comp -DDYNAMIC_GRID)
