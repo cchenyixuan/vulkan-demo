@@ -470,13 +470,16 @@ def main() -> int:
                 for key in ("fps", "steady_fps"):
                     if key in result:
                         result[key] = result[key] / frames_per_step
-                copied = [(worker.label, worker.halo_copy_bytes / max(1, worker.halo_frame_count),
-                           (worker.total_copy_bytes - worker.halo_copy_bytes)
-                           / max(1, worker.copy_frame_count - worker.halo_frame_count)) for worker in orch.workers]
                 print("[chain_v7] V7_HALO_BASELINE=1: single-layer halo, two exchanges per step (two frames per "
-                      "step; the numbers below are steps). Host copy per step and link, bytes: "
-                      + ", ".join(f"{label} first {first:,.0f} + second {second:,.0f}"
-                                  for label, second, first in copied), flush=True)
+                      "step; the numbers below are steps)", flush=True)
+                for worker in orch.workers:
+                    second_copy = worker.halo_copy_bytes / max(1, worker.halo_frame_count)
+                    first_copy = ((worker.total_copy_bytes - worker.halo_copy_bytes)
+                                  / max(1, worker.copy_frame_count - worker.halo_frame_count))
+                    first_dma, second_dma = worker.source.halo_dma_bytes(worker.source_direction)
+                    print(f"[halo link {worker.label}] bytes/step: host_copy first {first_copy / 1024:.1f} KiB + "
+                          f"second {second_copy / 1024:.1f} KiB; dma first {first_dma / 1024:.1f} KiB + second "
+                          f"{second_dma / 1024:.1f} KiB", flush=True)
             print(f"[chain_v7] TOTAL: {result['frame_count']} steps in "
                   f"{result['elapsed_s']:.2f}s = {result['fps']:.1f} fps")
             if "steady_fps" in result:

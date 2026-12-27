@@ -856,6 +856,8 @@ class SphSimulatorV7:
                 (not _GHOST_SEND_LANES, "V7_GHOST_SEND_LANES > 0"),
                 (case.capacities.departed_pool_size <= 0, "V7_KEEP_DEPARTED=1"),
                 (not _CASCADE_FORCE or not _BAND_VOXEL_DISPATCH, "V7_CASCADE_FORCE=1 and V7_BAND_VOXEL_DISPATCH=1"),
+                # the B3 layout splits the interior force between phase B and phase C of ONE frame
+                (_BAND_OVERLAP != "0", "V7_BAND_OVERLAP=0"),
                 (self._wall_pass_split, "wall_boundary simple (adami walls at the seam read the neighbour's new "
                                         "pressure and are read by its force: a third exchange, not written)"),
             ) if wrong]
@@ -3094,6 +3096,13 @@ class SphSimulatorV7:
         this frame's ghost_send dispatches (both directions share the pool)."""
         vkCmdFillBuffer(
             cmd, self.buffers["global_status"].handle, _OFFSET_DEPARTED_COUNT, 4, 0)
+
+    def halo_dma_bytes(self, direction: str) -> tuple[int, int]:
+        """V7_HALO_BASELINE: bytes one readback (= one upload) of this direction moves in the first and in the
+        second exchange of a step (region sizes, not live counts; the outer replica region is not moved)."""
+        first = sum(seg.size for seg in self._transport_segments[direction] if seg.region != "outer")
+        second = sum(seg.size for seg in self.halo_transport_segments(direction, sending=True))
+        return first, second
 
     def _halo_entry_count(self) -> int:
         """V7_HALO_BASELINE: entries of the per-ghost-slot buffers (halo_slot_index: the leading pool first)."""
