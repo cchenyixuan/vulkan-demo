@@ -492,6 +492,7 @@ def main() -> int:
             if args.balance != "off":
                 from experiment.v13.utils.balance_v13 import ChainBalancer, PairBalancer
                 if dynamic_grid:
+                    orch.parallel_defrag = True     # N-slab path: the per-slab host work on one thread per slab
                     # one check = one shift per cut, 'a:b:c'; a single number moves every cut by it
                     forced = ([[int(shift) for shift in entry.split(":")] if ":" in entry
                                else [int(entry)] * len(chain.cuts)

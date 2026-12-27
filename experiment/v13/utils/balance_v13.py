@@ -36,6 +36,7 @@ import time
 import numpy as np
 
 from experiment.v13.utils.case_v13 import KIND_FLUID
+from experiment.v13.utils.parallel_v13 import run_on_threads
 from experiment.v13.utils.partition_v13 import (
     MINIMUM_OWN_COLUMNS_BALANCED,
     apply_dynamic_grid_values,
@@ -46,6 +47,7 @@ from experiment.v13.utils.partition_v13 import (
 
 BALANCE_MODES = ("npf", "np", "time")
 POOL_FILL_LIMIT = 0.97          # a receiver is never filled beyond this share of its own pool (install tail)
+POOL_COMFORT = 0.80             # ChainBalancer: a slab predicted above this share of its pool gives up columns
 
 
 def initial_column_histograms(global_case) -> tuple[np.ndarray, np.ndarray]:
@@ -399,8 +401,9 @@ class ChainBalancer:
         count."""
         per_column = np.zeros(self.grid_nx, dtype=np.int64)
         own_local, alive = [], []
+        all_counts = run_on_threads([sim.readback_voxel_counts for sim in self.sims])
         for slab_index, (sim, geometry) in enumerate(zip(self.sims, self.chain.geometry)):
-            counts = sim.readback_voxel_counts()
+            counts = all_counts[slab_index]
             table_columns = int(sim.case.grid.grid_dimension_x)
             if counts.shape[0] != table_columns * self.voxels_per_column + 1:
                 raise RuntimeError(f"slab {slab_index}: {counts.shape[0]} voxel slots, expected "
@@ -451,6 +454,12 @@ class ChainBalancer:
                         if abs(target - cut) >= self.min_columns else cut
                         for cut, target in zip(self.cuts, wanted)]
         new_cuts = fit_chain_cuts(new_cuts, self.grid_nx, self.minimum_own_columns)
+        relieved = self._relieve_pools(new_cuts, state)
+        if relieved != new_cuts:
+            # the relief may not exceed the per-event limit either; what is left over comes at the next check
+            new_cuts = fit_chain_cuts([cut + max(-self.max_columns, min(self.max_columns, target - cut))
+                                       for cut, target in zip(self.cuts, relieved)],
+                                      self.grid_nx, self.minimum_own_columns)
         new_cuts = self._fit_to_pools(new_cuts, state)
         shares_before = self.shares(load, self.cuts)
         record = {"frame": int(frame_n), "cuts_before": list(self.cuts), "cuts_wanted": [int(cut) for cut in wanted],
@@ -465,6 +474,34 @@ class ChainBalancer:
         if self.verbose:
             print(self.describe(record), flush=True)
         return record
+
+    def _relieve_pools(self, cuts, state: dict) -> list[int]:
+        """Cuts under which no slab holds more than POOL_COMFORT of its own pool, as far as that can be had:
+        the fullest slab above the mark gives one column at a time to the neighbour that stays emptier, until
+        none is above it or the neighbours would pass it themselves. Counts are all particles per column."""
+        cuts = list(cuts)
+        per_column = state["per_column"]
+        comfort = [POOL_COMFORT * sim.case.capacities.own_pool_size for sim in self.sims]
+        last = len(self.sims) - 1
+        for _ in range(4 * self.grid_nx):
+            bounds = [0] + cuts + [self.grid_nx]
+            counts = [int(per_column[first:end].sum()) for first, end in zip(bounds[:-1], bounds[1:])]
+            fill = [count / room for count, room in zip(counts, comfort)]
+            worst = max(range(len(fill)), key=fill.__getitem__)
+            if fill[worst] <= 1.0 or bounds[worst + 1] - bounds[worst] <= self.minimum_own_columns:
+                break
+            options = []        # (the neighbour's fill after it took the column, cut index, direction)
+            if worst > 0:
+                options.append(((counts[worst - 1] + int(per_column[bounds[worst]])) / comfort[worst - 1],
+                                worst - 1, +1))
+            if worst < last:
+                options.append(((counts[worst + 1] + int(per_column[bounds[worst + 1] - 1])) / comfort[worst + 1],
+                                worst, -1))
+            neighbour_fill, cut_index, direction = min(options)
+            if neighbour_fill >= fill[worst]:
+                break               # it would only move the problem
+            cuts[cut_index] += direction
+        return cuts
 
     def _blocks(self, new_cuts, state: dict) -> list[dict]:
         """One block per moved cut: donor, receiver, the donor's pid range (first pid relative to its own range)."""
@@ -510,23 +547,34 @@ class ChainBalancer:
         timing = {}
         blocks = self._blocks(new_cuts, state)
         clock = time.perf_counter()
-        for block in blocks:        # every block is read before anything is changed
-            donor_sim = self.sims[block["donor"]]
-            block["payloads"] = donor_sim.readback_particle_range(donor_sim.own_first_pid() + block["first"],
-                                                                 block["count"])
-            self._check_block(block)
+        def read_blocks_of(donor: int):         # every block is read before anything is changed
+            donor_sim = self.sims[donor]
+            for block in blocks:
+                if block["donor"] == donor:
+                    block["payloads"] = donor_sim.readback_particle_range(
+                        donor_sim.own_first_pid() + block["first"], block["count"])
+                    self._check_block(block)
+
+        run_on_threads([lambda donor=donor: read_blocks_of(donor)
+                        for donor in sorted({block["donor"] for block in blocks})])
         timing["readback_ms"] = (time.perf_counter() - clock) * 1e3
         clock = time.perf_counter()
         alive_after = list(state["alive"])
         append_at = list(state["alive"])
+        operations = {slab_index: [] for slab_index in range(len(self.sims))}       # per slab, in order
         for block in blocks:
             donor_sim, receiver_sim = self.sims[block["donor"]], self.sims[block["receiver"]]
-            donor_sim.zero_particle_range(donor_sim.own_first_pid() + block["first"], block["count"])
-            receiver_sim.upload_particle_range(receiver_sim.own_first_pid() + append_at[block["receiver"]],
-                                               block["payloads"])
+            operations[block["donor"]].append(
+                lambda sim=donor_sim, block=block: sim.zero_particle_range(
+                    sim.own_first_pid() + block["first"], block["count"]))
+            operations[block["receiver"]].append(
+                lambda sim=receiver_sim, block=block, at=append_at[block["receiver"]]: sim.upload_particle_range(
+                    sim.own_first_pid() + at, block["payloads"]))
             append_at[block["receiver"]] += block["count"]
             alive_after[block["donor"]] -= block["count"]
             alive_after[block["receiver"]] += block["count"]
+        run_on_threads([lambda work=work: [operation() for operation in work]
+                        for work in operations.values() if work])
         timing["upload_ms"] = (time.perf_counter() - clock) * 1e3
 
         clock = time.perf_counter()
@@ -537,7 +585,9 @@ class ChainBalancer:
             geometry.own_global_first_column, geometry.own_global_last_column = first, last - 1
         seam_clamped = {}
         touched = {block["donor"] for block in blocks} | {block["receiver"] for block in blocks}
-        for slab_index, (sim, geometry) in enumerate(zip(self.sims, self.chain.geometry)):
+
+        def regrid(slab_index: int) -> None:
+            sim, geometry = self.sims[slab_index], self.chain.geometry[slab_index]
             values = dynamic_grid_values(self.global_case, self.chain.geometry, slab_index)
             current = sim.dynamic_grid_payload()
             apply_dynamic_grid_values(sim.case, values)
@@ -546,6 +596,9 @@ class ChainBalancer:
             if slab_index in touched or old_ranges[slab_index] != (geometry.own_global_first_column,
                                                                     geometry.own_global_last_column):
                 seam_clamped[slab_index] = sim.revoxelize(alive_after[slab_index])["seam_clamped"]
+
+        run_on_threads([lambda slab_index=slab_index: regrid(slab_index)
+                        for slab_index in range(len(self.sims))])
         timing["revoxelize_ms"] = (time.perf_counter() - clock) * 1e3
         shifts = [new - old for old, new in zip(self.cuts, new_cuts)]
         self.cuts = list(new_cuts)

@@ -23,6 +23,8 @@ from __future__ import annotations
 
 import os
 import time
+
+from experiment.v13.utils.parallel_v13 import run_on_threads
 from typing import TYPE_CHECKING, Any, Optional
 
 from experiment.v13.utils.transport_v13 import GhostMigrationWorker, connect_dest_guard_relays
@@ -741,6 +743,15 @@ class ChainOrchestratorV13:
         while self._frame_count < max_steps:
             self.step()
 
+    def _defrag_all(self) -> None:
+        """The periodic defrag of every sim: one after the other (the default, as in v7), or - attribute
+        ``parallel_defrag``, set by the runner on the N-slab balancing path - on one thread per sim."""
+        if getattr(self, "parallel_defrag", False):
+            run_on_threads([sim.submit_defrag_and_wait for sim in self.sims])
+        else:
+            for sim in self.sims:
+                sim.submit_defrag_and_wait()
+
     def _after_defrag(self, frame_n: int) -> None:
         """V13 dynamic load balancing hook (utils/balance_v13.py): called after every periodic defrag, with
         every sim drained and its own particles packed in voxel-id order. ``after_defrag`` is an attribute a
@@ -832,8 +843,7 @@ class ChainOrchestratorV13:
                 report = self._collect_defrag_report()
                 if on_defrag is not None:
                     on_defrag(n, report)
-                for sim in self.sims:
-                    sim.submit_defrag_and_wait()
+                self._defrag_all()
                 self._after_defrag(n)
         while next_wait < max_steps:
             self._wait_frame(next_wait, stall_timeout_s)
@@ -973,8 +983,7 @@ class ChainOrchestratorV13:
                 report = self._collect_defrag_report()
                 if on_defrag is not None:
                     on_defrag(target, report)
-                for sim in self.sims:
-                    sim.submit_defrag_and_wait()
+                self._defrag_all()
                 self._after_defrag(target)
             if target >= max_steps:
                 break
@@ -1067,8 +1076,7 @@ class ChainOrchestratorV13:
                 report = self._collect_defrag_report()
                 if on_defrag is not None:
                     on_defrag(n, report)
-                for sim in self.sims:
-                    sim.submit_defrag_and_wait()
+                self._defrag_all()
                 self._after_defrag(n)
         for frame_n in range(max(0, max_steps - depth), max_steps):
             self._wait_frame(frame_n, stall_timeout_s)
