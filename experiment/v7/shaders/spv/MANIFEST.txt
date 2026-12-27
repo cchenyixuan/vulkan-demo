@@ -117,6 +117,13 @@ against the solver before this round (commit ad415314): 187 files byte-identical
 scope: the tracked compute SPIR-V (spv/render/*.spv from shaders/render are not tracked) and every *.comp / *.glsl source of experiment/v7/shaders; regenerate with any shader change.
 
 sha256                                                             bytes  file  (source)
+note (2026-12-27, dynamic load balancing, branch v14-crossing-balance): predict.comp and
+initialize_voxelization.comp gain #ifdef DYNAMIC_ORIGIN code (the grid origin's x from DynamicOriginBuffer, set 3
+binding 14, instead of specialization constant 7) and one build each, predict_dynamic_origin and
+initialize_voxelization_dynamic_origin, loaded only by a slab of partition_v7.compute_balanced_pair_partition. The
+two sources change; their five existing builds (predict, predict_micropolar, predict_position_compensation,
+predict_shift_correction, initialize_voxelization) and every other module keep their bytes (recompiled and
+compared).
 7823e926e76ae19ac340ee12864e1e8e4ff6e0a08fe68b3298edd54a0b08d870     3720  append_departed.comp.spv  (append_departed.comp)
 e22c63cb3b498b7ac784a62cd0ad10af0a33f85db222dba9165448e2d9a8f25a    10936  band_compact.comp.spv  (band_compact.comp)
 ec24be0f2d0b48f85b35d4177190b1ca5d6da008114f43798c1db18d98a0aabe     2676  bootstrap_half_kick.comp.spv  (bootstrap_half_kick.comp)
@@ -294,9 +301,11 @@ a56b82f64bb5f929aa5b8c8275caae3c8dbd37547c6b523e5138b9e5cb8a739b   123052  force
 60e3eb2eba09588073f7a61d062537c6a7a303929fb73287d21acdf64a602c03    21668  ghost_send_lanes.comp.spv  (ghost_send_lanes.comp)
 451aecda66cbd15ae43e966eba6149f48325c81a19c8aaebd41a8bb47a3f7e51    22592  ghost_send_lanes_micropolar.comp.spv  (ghost_send_lanes.comp)
 62f42d33a26a70871521e30aa448dd3f620342e912120cc2e3d3bc4a6e3bdafa     6704  initialize_voxelization.comp.spv  (initialize_voxelization.comp)
+b9c25e757993fd77a573fb9cfb5ca56ed3035fcf8aacdc6b117733ee03342c51     6852  initialize_voxelization_dynamic_origin.comp.spv  (initialize_voxelization.comp)
 88b442d4059c5d3745df14a4db94bbba9eb06621bdb931e4cb8f6235088cd24b     7600  install_migrations.comp.spv  (install_migrations.comp)
 6b89401f58926fc9acdfcfb889155931acc066a30dd3339c91edc5717f6bfeb6     7816  install_migrations_micropolar.comp.spv  (install_migrations.comp)
 099b129f66ea93c40d2a3751a1aa809d74c4f5b6c0f0759a9f7fb9f5c725442b     6392  predict.comp.spv  (predict.comp)
+93b74c7f5dc6ef4ef9e5eb864357fa39b4559b35957cd8649caa29412c754993     6556  predict_dynamic_origin.comp.spv  (predict.comp)
 bc1f579b8cb3f8723fdf3e6e4a3739bccc291a7c52e48210737cebd04349deb9     6976  predict_micropolar.comp.spv  (predict.comp)
 3ddab156140ad00b5cf64afa1bae58c0def054953649bf5043aa67f7559cbc93     6944  predict_position_compensation.comp.spv  (predict.comp)
 d620ea1a13af2ef30b46c3cc58462f435cfbb0636246a1d14cedff84403f2f27     7144  predict_shift_correction.comp.spv  (predict.comp)
@@ -333,11 +342,11 @@ source a684e0fb1dbd5fe3ae17e3f435cecd6b8ee0ebbb7ffe3d00e411a23a885f0254    65326
 source edfebd4f5d19625d66372f710d00c53dfda60dfc6aa7eac76c4416349b7de3dc    24820 ghost_send.comp
 source ef913896b0c4e57405622fd6a7f5f8e5dfdcd1b42ade24b1fce932538c381125    30083 ghost_send_lanes.comp
 source 4cdef0c6e622f376ca62bd7625570b4459ee56b9ec78154a1ab6955b85757b50    18932 helpers.glsl
-source bd0a262e3b90552cd9138e4bfb8af9902a99e260be8cc192aa7d937cf1598b0d     5958 initialize_voxelization.comp
+source 25ad29ddd85b5e1954ca4e62e45803bf3fa4a663f6e3b43a8835a16e2b1e47d9     6600 initialize_voxelization.comp
 source 48a6f07e98a4cc4a74bd05766efa26ff1d6b17bb99010d5d1aefe93cce3b576a    12620 install_migrations.comp
 source eabbf6c18c3ce8654ee741e7e5b0194627d33b860fe87e3b95b4f00dde8b9bb7    12356 micropolar.glsl
 source 8056434f763b80f70503e15253805417924e056c5be902afb315f0121c0646d2     5655 micropolar_internal_parts.glsl
-source 04a2430fcf3d57a7c5eb69043b92b2126e68a844e59b790a63dcdd9fa05fddac    10722 predict.comp
+source a35bfd459f5d2cd46a4f445c4f7cea4b7d093956d1f0595da4f49df128e20856    11346 predict.comp
 source ac52ed2e9d94e41986f398b79e60d11ecfeccbb59bd2087a5cb4b9f8f5c66d11     8643 shift_correction.glsl
 source 2004aa3f2c8a469080048e274251e196c63760b810df512083e57739412552bb     6996 update_voxel.comp
 source 5bfb9ed6563b991a222dafd39468f87a7c21d69fe477e72834ad5968f1a16e14     3923 volume_constraint_reduction.comp

@@ -542,6 +542,58 @@ def layout_for_grid(source: WallSource, grid) -> WallStoreLayout:
                                        "largest_voxel_wall_count": int(counts.max()) if counts.size else 0})
 
 
+ANCHORED_FLAG_PAD_COLUMNS = 2      # columns beyond the domain whose near-wall flags anchored_layout still knows
+
+
+def padded_near_wall_flags(source: WallSource, global_grid) -> np.ndarray:
+    """near_wall_flags on the global grid widened by ANCHORED_FLAG_PAD_COLUMNS columns on both sides in x: the
+    empty column next to the domain's end still lies within h of the end wall, as a slab grid reaching beyond the
+    domain would mark it."""
+    import copy
+    padded = copy.copy(global_grid)
+    padded.origin_x = float(global_grid.origin_x) - ANCHORED_FLAG_PAD_COLUMNS * float(source.smoothing_length)
+    padded.grid_dimension_x = int(global_grid.grid_dimension_x) + 2 * ANCHORED_FLAG_PAD_COLUMNS
+    return near_wall_flags(source, padded)
+
+
+def anchored_layout(global_layout: WallStoreLayout, global_grid, local_column_count: int,
+                    first_global_column: int, padded_flags: Optional[np.ndarray] = None) -> WallStoreLayout:
+    """Dynamic load balancing: the wall store of a slab whose grid is anchored at the cut. The slab keeps the
+    whole case's records (``global_layout`` = layout_for_grid on the undivided grid, in global voxel order); its
+    two per-voxel tables are the global ones seen through a window: local column c is global column
+    c + first_global_column. The voxel id is x-slowest, so the window is one contiguous slice; columns outside
+    the domain are empty (no wall, no near-wall flag). A moved cut changes first_global_column only, i.e. the
+    two tables and nothing else. padded_flags (padded_near_wall_flags): the flags then also cover the
+    ANCHORED_FLAG_PAD_COLUMNS columns beyond each end of the domain."""
+    per_column = int(global_grid.grid_dimension_y) * int(global_grid.grid_dimension_z)
+    global_total = int(global_grid.grid_dimension_x) * per_column
+    local_total = int(local_column_count) * per_column
+    shift = int(first_global_column) * per_column
+    global_offsets = np.asarray(global_layout.voxel_offsets, dtype=np.uint32)
+    global_flags = np.asarray(global_layout.near_wall_flags, dtype=np.uint32)
+    if global_offsets.shape[0] != global_total + 2 or global_flags.shape[0] != global_total + 1:
+        raise ValueError("anchored_layout: the global layout does not belong to the global grid")
+    # offsets[v] = the walls of the voxels below v: constant below voxel 1 and above the last one
+    offsets = global_offsets[np.clip(np.arange(local_total + 2, dtype=np.int64) + shift, 0, global_total + 1)]
+    voxels = np.arange(local_total + 1, dtype=np.int64) + shift
+    inside = (np.arange(local_total + 1) >= 1) & (voxels >= 1) & (voxels <= global_total)
+    flags = np.where(inside, global_flags[np.clip(voxels, 0, global_total)], 0).astype(np.uint32)
+    if padded_flags is not None:
+        padded_total = global_total + 2 * ANCHORED_FLAG_PAD_COLUMNS * per_column
+        if np.asarray(padded_flags).shape[0] != padded_total + 1:
+            raise ValueError("anchored_layout: padded_flags does not belong to the padded global grid")
+        padded_voxels = voxels + ANCHORED_FLAG_PAD_COLUMNS * per_column
+        inside = (np.arange(local_total + 1) >= 1) & (padded_voxels >= 1) & (padded_voxels <= padded_total)
+        flags = np.where(inside, np.asarray(padded_flags, dtype=np.uint32)[np.clip(padded_voxels, 0, padded_total)],
+                         0).astype(np.uint32)
+    return WallStoreLayout(record_rows=global_layout.record_rows, records=global_layout.records,
+                           voxel_offsets=offsets.astype(np.uint32), near_wall_flags=flags,
+                           near_wall_voxel_count=int(flags.sum()),
+                           statistics={**global_layout.statistics, "voxels": int(local_total),
+                                       "near_wall_voxels": int(flags.sum()),
+                                       "first_global_column": int(first_global_column)})
+
+
 def describe_wall_source(source: WallSource) -> str:
     if source.mirror is not None:
         return (f"wall store (general geometry): {source.count:,} wall particles kept of {source.loaded_count:,} "

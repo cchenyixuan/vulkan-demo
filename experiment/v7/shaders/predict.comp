@@ -70,6 +70,15 @@ void kill_particle(uint particle_id) {
     velocity_mass[particle_id]     = vec4(0.0);
 }
 
+#ifdef DYNAMIC_ORIGIN
+// dynamic load balancing (build variant predict_dynamic_origin): the slab's grid is anchored at the cut, so a moved cut
+// changes only the grid origin in x. The host keeps it here (SphSimulatorV7.write_dynamic_origin_x); the plain
+// build has no such binding and reads specialization constant 7 as before.
+layout(std430, set = 3, binding = 14) readonly buffer DynamicOriginBuffer {
+    vec4 dynamic_origin;          // x = the grid origin's x; the other components are not read
+};
+#endif
+
 void main() {
     // Frame-stamp instrumentation: exactly one thread bumps the per-frame
     // counter (predict is dispatched once per frame, first in phase A).
@@ -143,7 +152,11 @@ void main() {
     // Determine new voxel_id.
     // Spatial coord is 0-based; convert via OWN_ORIGIN + SMOOTHING_LENGTH lattice.
     // ========================================================================
+#ifdef DYNAMIC_ORIGIN
+    vec3  own_origin = vec3(dynamic_origin.x, OWN_ORIGIN_Y, OWN_ORIGIN_Z);
+#else
     vec3  own_origin = vec3(OWN_ORIGIN_X, OWN_ORIGIN_Y, OWN_ORIGIN_Z);
+#endif
     ivec3 new_voxel_coord  = ivec3(floor((new_position - own_origin) / SMOOTHING_LENGTH));
 
     // Case C: drifted out of domain → kill (open boundary).

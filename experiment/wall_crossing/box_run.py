@@ -247,6 +247,15 @@ def main() -> int:
     parser.add_argument("--stop-file", default="",
                         help="at the first line record after this file exists the run ends like a converged one, its "
                              "checkpoint written, end_reason stop_file (empty: off)")
+    # dynamic load balancing (two devices; experiment/v7/utils/balance_v7.py)
+    parser.add_argument("--balance", choices=("off", "npf"), default="off",
+                        help="two slabs: after every periodic defrag the cut moves to where equal weights would "
+                             "place it for the current fluid (off: the static cut)")
+    parser.add_argument("--balance-max-columns", type=int, default=4,
+                        help="with --balance: move the cut by at most this many voxel columns per defrag boundary")
+    parser.add_argument("--balance-force", default="", metavar="SHIFTS",
+                        help="test switch: comma-separated cut shifts (voxel columns, signed) applied at successive "
+                             "defrag boundaries instead of the load's target, then repeated")
     arguments = parser.parse_args()
     if arguments.density_budget:
         sys.exit("[box_run] --density-budget was removed with the wall store; use the git tag crossing-pool")
@@ -609,7 +618,12 @@ def main() -> int:
             outcome = run_chain(case, device_map, total_steps, cadence, on_sample,
                                 expected_uuids=arguments.uuid or None,
                                 application_name="wall_crossing_box_run", on_ready=on_ready, restart=restart,
-                                depth=arguments.depth)
+                                depth=arguments.depth, balance=arguments.balance,
+                                balance_options=({"max_columns": arguments.balance_max_columns,
+                                                  "forced_shifts": [int(shift) for shift in
+                                                                    arguments.balance_force.split(",")]
+                                                  if arguments.balance_force else None}
+                                                 if arguments.balance != "off" else None))
         except Converged as converged:
             # report section 15: a converged level ends here, its checkpoint written; the rest as a complete run
             print(f"[box_run] {arguments.name}: {converged}", flush=True)

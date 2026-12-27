@@ -50,6 +50,15 @@ void kill_particle(uint particle_id) {
     velocity_mass[particle_id]     = vec4(0.0);
 }
 
+#ifdef DYNAMIC_ORIGIN
+// dynamic load balancing (build variant initialize_voxelization_dynamic_origin): the slab's grid is anchored at the cut, so a moved cut
+// changes only the grid origin in x. The host keeps it here (SphSimulatorV7.write_dynamic_origin_x); the plain
+// build has no such binding and reads specialization constant 7 as before.
+layout(std430, set = 3, binding = 14) readonly buffer DynamicOriginBuffer {
+    vec4 dynamic_origin;          // x = the grid origin's x; the other components are not read
+};
+#endif
+
 void main() {
     uint self_particle_id = gl_GlobalInvocationID.x + own_first_pid();
     if (self_particle_id > own_last_pid()) return;
@@ -65,7 +74,11 @@ void main() {
 
     // --- Compute target voxel (same formula as predict.comp) ----------------
     vec3 self_position = position_voxel_id[self_particle_id].xyz;
+#ifdef DYNAMIC_ORIGIN
+    vec3 own_origin    = vec3(dynamic_origin.x, OWN_ORIGIN_Y, OWN_ORIGIN_Z);
+#else
     vec3 own_origin    = vec3(OWN_ORIGIN_X, OWN_ORIGIN_Y, OWN_ORIGIN_Z);
+#endif
     ivec3 voxel_coord  = ivec3(floor((self_position - own_origin) / SMOOTHING_LENGTH));
 
     // V7_INIT_SEAM_CLAMP: one column into a ghost column = within float32

@@ -241,6 +241,10 @@ WALL_VOLUME_VARIANTS = tuple(
 # is the same SPIR-V as before.
 SHADER_VARIANTS = (
     ("correction_deep_wall_skip", "correction.comp", ("DEEP_WALL_SKIP",)),
+    # dynamic load balancing (utils/balance_v7.py): the grid origin in x read from DynamicOriginBuffer (set 3
+    # binding 14) instead of specialization constant 7
+    ("predict_dynamic_origin", "predict.comp", ("DYNAMIC_ORIGIN",)),
+    ("initialize_voxelization_dynamic_origin", "initialize_voxelization.comp", ("DYNAMIC_ORIGIN",)),
     ("density_deep_wall_skip", "density.comp", ("DEEP_WALL_SKIP",)),
     # E39 B1: the fused correction + density kernel with B4's deep-wall skip
     ("correction_density_deep_wall_skip", "correction_density.comp", ("DEEP_WALL_SKIP",)),

@@ -336,5 +336,12 @@ class CaseV7:
     # within h of the fluid box here; every slab case of a chain shares it and uploads the walls of its own
     # extended grid. None for simple / adami (their walls stay in the particle pool).
     wall_source: Optional[WallSource] = None
+    # dynamic load balancing (partition_v7.compute_balanced_pair_partition): the slab's grid is anchored at the
+    # cut and as wide as the whole domain, so a moved cut changes only grid.origin_x. The simulator then loads
+    # the DYNAMIC_ORIGIN variants of predict / initialize_voxelization, which read the origin's x from a buffer
+    # (SphSimulatorV7.write_dynamic_origin_x). balance_global_grid: the undivided case's grid (the wall store's
+    # window, wall_store_v7.anchored_layout).
+    dynamic_origin: bool = False
+    balance_global_grid: Optional[GridLayout] = None
 
 

@@ -1379,3 +1379,107 @@ def isolate_slab(global_case: CaseV7, chain: ChainPartition,
     )
     return _build_chain_slab_case(global_case, isolated, None, None,
                                   ghost_pool_per_direction=0)
+
+
+# ============================================================================
+# Dynamic load balancing: the anchored two-slab partition (ported from the v13 worktree)
+#
+# Both slabs get a grid as wide as the whole domain (+ the ghost columns), placed
+# so that the cut sits at a fixed local column:
+#   slab 0: local x = global x - cut + NX        (seam column at local NX - 1)
+#   slab 1: local x = global x - cut + ghost     (seam column at local ghost)
+# The columns beyond the domain are empty voxels. Every specialization constant
+# of the seam (boundary / ghost column, offsets to the receiver, band ranges) is
+# then independent of the cut; a moved cut changes only grid.origin_x, which the
+# DYNAMIC_ORIGIN kernels read at run time (CaseV7.dynamic_origin). Built with the
+# chain builder on pretended own ranges [cut - NX, cut - 1] and [cut, cut + NX - 1]:
+# the particle filter clamps column indices to the domain, so each slab gets
+# exactly the particles left / right of the cut.
+# ============================================================================
+
+MINIMUM_OWN_COLUMNS_BALANCED = 8       # 2 x the widest boundary band (force) on the real own columns
+
+
+def balanced_origin_x(global_case: CaseV7, cut: int, slab_index: int, ghost_layers: int) -> float:
+    """grid.origin_x of slab 0 / 1 of the anchored pair for cut column ``cut``: _build_chain_slab_case's
+    expression on the pretended own range, so a partition built at ``cut`` and one moved there agree."""
+    h = global_case.physics.smoothing_length
+    if slab_index == 0:
+        first_column, leading_thickness = cut - global_case.grid.grid_dimension_x, 0
+    elif slab_index == 1:
+        first_column, leading_thickness = cut, ghost_layers
+    else:
+        raise ValueError("the anchored partition has two slabs")
+    return global_case.grid.origin_x + (first_column - leading_thickness) * h
+
+
+def compute_balanced_pair_partition(
+    global_case: CaseV7,
+    weights: list[float],
+    *,
+    own_pool_size: Optional[int] = None,
+    minimum_own_columns: int = MINIMUM_OWN_COLUMNS_BALANCED,
+) -> ChainPartition:
+    """The anchored two-slab partition for dynamic load balancing (see the block comment above).
+
+    ``weights`` place the initial cut as compute_chain_partition does. Every slab gets ``own_pool_size`` own
+    slots (default: the global pool, i.e. either slab may come to hold everything). ``chain.cuts[0]`` is the
+    cut; ``chain.geometry`` holds the pretended own ranges (balance_v7.PairBalancer keeps both current).
+    simple, adami and crossing walls alike: the pool's walls travel with the moved block (adami: their
+    (rho0, p_w) too; the dummy velocity is rewritten every frame); crossing keeps its walls in the wall store,
+    whose per-voxel tables follow the cut (wall_store_v7.anchored_layout)."""
+    _assert_degenerate_global(global_case)
+    if len(weights) != 2:
+        raise NotImplementedError("dynamic load balancing is implemented for two slabs (an interior slab has two "
+                                  "moving seams; its grid cannot be anchored at both)")
+    if not global_case.numerics.use_prefix_sum_defrag:
+        raise ValueError("dynamic load balancing needs numerics.defrag_order = prefix (the moved columns must be "
+                         "a contiguous pid range)")
+    if not configured_init_seam_clamp():
+        raise ValueError("dynamic load balancing needs V7_INIT_SEAM_CLAMP=1 (a particle within float32 rounding "
+                         "of the moved seam)")
+    grid_nx = global_case.grid.grid_dimension_x
+    ghost_layers = chain_ghost_layers(global_case, 2)
+    cut = compute_chain_cuts(global_case, weights, minimum_own_columns)[0]
+
+    global_pool = global_case.capacities.own_pool_size
+    workgroup = global_case.capacities.workgroup_size
+    pool = global_pool if own_pool_size is None else min(
+        global_pool, ((int(own_pool_size) + workgroup - 1) // workgroup) * workgroup)
+    ranges = ((cut - grid_nx, cut - 1), (cut, cut + grid_nx - 1))
+    geometry = []
+    for index, (first, last) in enumerate(ranges):
+        own_particles = _filter_particles_by_x_range(global_case, first, last + 1).positions.shape[0]
+        if own_particles > pool:
+            raise ValueError(f"slab {index} starts with {own_particles:,} particles for an own pool of {pool:,}")
+        geometry.append(SlabGeometry(
+            slot_index=index, own_global_first_column=first, own_global_last_column=last,
+            has_leading_peer=index == 1, has_trailing_peer=index == 0,
+            own_pool_size=pool, own_particle_count=int(own_particles), ghost_layers=ghost_layers))
+
+    ghost_pool_per_direction, replica_region_size = _ghost_pool_layout(global_case, ghost_layers)
+    chain_own_particle_counts = tuple(slab_geometry.own_particle_count for slab_geometry in geometry)
+    slabs, links = [], []
+    for index, slab_geometry in enumerate(geometry):
+        case = _build_chain_slab_case(
+            global_case, slab_geometry,
+            geometry[0] if index == 1 else None, geometry[1] if index == 0 else None,
+            ghost_pool_per_direction, replica_region_size=replica_region_size,
+            departed_pool_size=_departed_pool_size(global_case, 1),
+            chain_own_particle_counts=chain_own_particle_counts)
+        expected_origin = balanced_origin_x(global_case, cut, index, ghost_layers)
+        if case.grid.origin_x != expected_origin:
+            raise AssertionError(f"anchored origin of slab {index}: {case.grid.origin_x!r} != {expected_origin!r}")
+        case.dynamic_origin = True
+        case.balance_global_grid = global_case.grid
+        slabs.append(case)
+        direction = "trailing" if index == 0 else "leading"
+        spec = getattr(case.transport, direction)
+        links.append(LinkSpec(
+            sender_index=index, receiver_index=1 - index, direction=direction,
+            ghost_pid_offset_to_receiver=spec.ghost_pid_offset_to_receiver,
+            ghost_voxel_id_offset_to_receiver=spec.ghost_voxel_id_offset_to_receiver))
+    print(f"[partition_v7] balanced pair: cut {cut} of {grid_nx} columns, grids {grid_nx + ghost_layers} columns "
+          f"each (anchored at the cut), particles {geometry[0].own_particle_count:,} / "
+          f"{geometry[1].own_particle_count:,}, own pool {pool:,} per slab, ghost_layers={ghost_layers}")
+    return ChainPartition(slabs=slabs, geometry=geometry, cuts=[cut], links=links)
