@@ -77,28 +77,48 @@ def main() -> int:
                         help="numerics.wall_boundary of the case (simple walls leak in this case: 0.1 - 2.8 %% of "
                              "the water by 0.45 s, more at smaller dx; adami keeps every particle)")
     parser.add_argument("--pool-margin", type=float, default=1.1)
+    parser.add_argument("--kernel-radius-cells", type=float, default=float(CELLS_PER_VOXEL),
+                        help="kernel radius h in units of dx (default 4, the 3-D cases' ratio). The particles "
+                             "do not change (walls stay 4 layers); only h and the voxel grid do. 3.4641 = "
+                             "2 sqrt(3): the radius of DualSPHysics' packaged case (coefh 1)")
+    parser.add_argument("--no-kernel-gradient-correction", action="store_true",
+                        help="numerics.use_kcg_correction: false (the correction matrix is the identity)")
+    parser.add_argument("--no-density-diffusion", action="store_true",
+                        help="numerics.use_density_diffusion: false (plain continuity equation)")
+    parser.add_argument("--no-particle-shifting", action="store_true", help="numerics.use_pst: false")
+    parser.add_argument("--wall-layers", type=int, default=WALL_LAYERS,
+                        help="particle layers of the tank walls and of the obstacle's shell (default 4 = the "
+                             "kernel radius of the 3-D cases; 1 = dynamic boundary particles as in "
+                             "DualSPHysics, for the one-sweep scheme of v16)")
+    parser.add_argument("--wall-height", type=float, default=None,
+                        help="top of the tank walls when lower than --height (the voxel grid still reaches "
+                             "--height); DualSPHysics' packaged case has walls of 0.4 m")
+    parser.add_argument("--naive-volume", action="store_true",
+                        help="physics.calibrate_volume: false - particle volume dx^3, mass rho0 dx^3")
     parser.add_argument("--initial-state", choices=("uniform", "hydrostatic"), default="uniform",
                         help="uniform (default): the water starts at its rest density, p = 0 under gravity; "
                              "hydrostatic: at the density of its hydrostatic pressure (physics.initial_state)")
     arguments = parser.parse_args()
 
     dx = arguments.dx
+    wall_layers = arguments.wall_layers
     tank = (cells_multiple_of_four(1.6, dx), cells_multiple_of_four(0.67, dx),
             cells_multiple_of_four(arguments.height, dx))
     water = (cells(0.4, dx), tank[1], cells(0.3, dx))
     obstacle_low = (cells(0.9, dx), cells(0.24, dx), 0)
     obstacle_high = (obstacle_low[0] + cells(0.12, dx), obstacle_low[1] + cells(0.12, dx), cells(0.45, dx))
-    if min(obstacle_high[axis] - obstacle_low[axis] for axis in range(3)) <= 2 * WALL_LAYERS:
+    if min(obstacle_high[axis] - obstacle_low[axis] for axis in range(3)) <= 2 * wall_layers:
         obstacle_inner_low = obstacle_inner_high = (0, 0, 0)         # too small for a hollow core: solid
     else:
-        obstacle_inner_low = (obstacle_low[0] + WALL_LAYERS, obstacle_low[1] + WALL_LAYERS, 0)
-        obstacle_inner_high = (obstacle_high[0] - WALL_LAYERS, obstacle_high[1] - WALL_LAYERS,
-                               obstacle_high[2] - WALL_LAYERS)
+        obstacle_inner_low = (obstacle_low[0] + wall_layers, obstacle_low[1] + wall_layers, 0)
+        obstacle_inner_high = (obstacle_high[0] - wall_layers, obstacle_high[1] - wall_layers,
+                               obstacle_high[2] - wall_layers)
 
     fluid_cells = box_indices((0, 0, 0), water)
-    # tank walls: the lattice box grown by WALL_LAYERS on five sides (open top) minus the interior
-    wall_cells = [shell_indices((-WALL_LAYERS, -WALL_LAYERS, -WALL_LAYERS),
-                                (tank[0] + WALL_LAYERS, tank[1] + WALL_LAYERS, tank[2]),
+    # tank walls: the lattice box grown by wall_layers on five sides (open top) minus the interior
+    wall_top = tank[2] if arguments.wall_height is None else min(tank[2], cells(arguments.wall_height, dx))
+    wall_cells = [shell_indices((-wall_layers, -wall_layers, -wall_layers),
+                                (tank[0] + wall_layers, tank[1] + wall_layers, wall_top),
                                 (0, 0, 0), tank),
                   shell_indices(obstacle_low, obstacle_high, obstacle_inner_low, obstacle_inner_high)]
     wall_cells = np.concatenate(wall_cells)
@@ -111,10 +131,18 @@ def main() -> int:
     np.save(out / "fluid.npy", centres(fluid_cells))
     np.save(out / "wall.npy", centres(wall_cells))
 
-    h = CELLS_PER_VOXEL * dx
-    lattice_low = np.array([-WALL_LAYERS, -WALL_LAYERS, -WALL_LAYERS]) * dx
-    voxels = [(tank[0] + 2 * WALL_LAYERS) // CELLS_PER_VOXEL, (tank[1] + 2 * WALL_LAYERS) // CELLS_PER_VOXEL,
-              (tank[2] + WALL_LAYERS) // CELLS_PER_VOXEL]
+    lattice_low = np.array([-wall_layers, -wall_layers, -wall_layers]) * dx
+    lattice_cells = (tank[0] + 2 * wall_layers, tank[1] + 2 * wall_layers, tank[2] + wall_layers)
+    if arguments.kernel_radius_cells == CELLS_PER_VOXEL and wall_layers == WALL_LAYERS:
+        h = CELLS_PER_VOXEL * dx
+        voxels = [count // CELLS_PER_VOXEL for count in lattice_cells]
+    else:
+        if arguments.kernel_radius_cells < 2.0 or (wall_layers == WALL_LAYERS
+                                                   and arguments.kernel_radius_cells > WALL_LAYERS):
+            parser.error("--kernel-radius-cells must lie in [2, 4]: the walls are 4 layers thick")
+        # voxels of side h no longer end on lattice planes: enough of them to cover the lattice box
+        h = arguments.kernel_radius_cells * dx
+        voxels = [int(np.ceil(count / arguments.kernel_radius_cells - 1.0e-9)) for count in lattice_cells]
     # the loader: origin = frame minimum - h / 2, voxels = round(extent / h) + 1
     frame_low = lattice_low + 0.5 * h
     frame_high = frame_low + (np.array(voxels) - 1) * h
@@ -133,9 +161,9 @@ def main() -> int:
                           else chr(10) + f"  initial_state: {arguments.initial_state}")
     (out / "case.yaml").write_text(f"""# 3-D dam break with the obstacle (SPHERIC test 2 tank), generated by
 #   {command}
-# lattice spacing dx = {dx:g} m, h = 4 dx; tank interior {tank[0]} x {tank[1]} x {tank[2]} cells, water column
+# lattice spacing dx = {dx:g} m, h = {arguments.kernel_radius_cells:g} dx; tank interior {tank[0]} x {tank[1]} x {tank[2]} cells, water column
 # {water[0]} x {water[1]} x {water[2]} = {fluid_cells.shape[0]:,} particles, walls + obstacle shell {wall_cells.shape[0]:,}
-# ({WALL_LAYERS} layers); voxel grid {voxels[0]} x {voxels[1]} x {voxels[2]}. The particle files (.npy) are not tracked.
+# ({wall_layers} layers); voxel grid {voxels[0]} x {voxels[1]} x {voxels[2]}. The particle files (.npy) are not tracked.
 schema_version: 2
 
 time:
@@ -148,22 +176,22 @@ physics:
   h: {h:.9f}
   particle_radius: {dx / 2:.9f}
   lattice: grid
-  calibrate_volume: true
+  calibrate_volume: {str(not arguments.naive_volume).lower()}
   speed_of_sound: {arguments.speed_of_sound}
   power: 7
   cfl: {arguments.cfl}
   gravity: [0.0, 0.0, -9.81]{initial_state_line}
 
 numerics:
-  use_density_diffusion: true
+  use_density_diffusion: {str(not arguments.no_density_diffusion).lower()}
   delta_coefficient: 0.1
-  use_kcg_correction: true
+  use_kcg_correction: {str(not arguments.no_kernel_gradient_correction).lower()}
   regularization:
     xi: 0.001
     det_threshold: 1.0e-4
     frobenius_max: 10.0
   epsilon_squared_factor: 0.0025
-  use_pst: true
+  use_pst: {str(not arguments.no_particle_shifting).lower()}
   pst_main: 0.1
   pst_anti: 0.0005
   defrag_enabled: true

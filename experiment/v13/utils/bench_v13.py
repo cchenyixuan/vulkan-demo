@@ -542,6 +542,8 @@ def compute_durations(ticks: dict[str, float]) -> dict[str, float]:
         density_interior_end = last_b_label = "b_correction_density_interior_end"
     # E37 wall_boundary adami: the wall pass between density_deep_interior and force_deep_interior_scratch.
     force_deep_interior_start = density_interior_end
+    if diff_us(density_interior_end, "b_start") is None:
+        force_deep_interior_start = "b_start"       # one-sweep scheme: the sweep is the only kernel of phase B
     if (v := diff_us("b_wall_extrapolate_end", density_interior_end)) is not None:
         out["wall_extrapolate_us"] = v
         force_deep_interior_start = last_b_label = "b_wall_extrapolate_end"

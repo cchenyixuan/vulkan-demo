@@ -102,6 +102,11 @@ _CASCADE_FORCE = os.environ.get("V13_CASCADE_FORCE", "1") == "1"   # default ON 
 # one thread per (band voxel, slot) instead of one per own pool slot with
 # early return (spec const 57; see common.glsl / helpers.glsl). Off by
 # default until validated.
+# v16 (comparison only): V13_SINGLE_SWEEP=1 runs the one-sweep scheme - DualSPHysics' Verlet step and particle
+# interaction (single_sweep_update.comp, single_sweep_interaction.comp) - through this solver's step: one
+# neighbour sweep and one exchange per step, one ghost layer, dynamic boundary particles. Off: nothing changes.
+_SINGLE_SWEEP = os.environ.get("V13_SINGLE_SWEEP", "0") == "1"
+_SINGLE_SWEEP_MODULES = {"predict": "single_sweep_update", "force": "single_sweep_interaction"}
 _BAND_VOXEL_DISPATCH = os.environ.get("V13_BAND_VOXEL_DISPATCH", "1") == "1"   # default ON since the 2026-09-17 freeze
 # V3.8: lanes per band voxel for the band-dispatch pipelines (spec const 58); 0 = one thread per slot.
 # Default 64 since E6b (the release set; v6_opt.md "phase C").
@@ -850,6 +855,11 @@ class SphSimulatorV13:
         # V13_BAND_WIDTHS: boundary band widths (own voxel columns) of correction / density / force, read once
         # here; every spec 82 and band dispatch of this sim uses these values.
         self.band_widths = self._configured_band_widths()
+        if _SINGLE_SWEEP:
+            # one sweep: its band is the two columns next to a seam (column 0 reads the ghost column, column 1
+            # reads column 0, whose list is complete only after the migrants are installed in phase C)
+            self._check_single_sweep()
+            self.band_widths = (2, 2, 2)
         # E39 B4: V13_DEEP_WALL_SKIP resolved for this slab (buffers, pipelines and recordings follow it).
         if _DEEP_WALL_SKIP != "0":
             print(f"[SimV13] V13_DEEP_WALL_SKIP={_DEEP_WALL_SKIP}: "
@@ -969,6 +979,29 @@ class SphSimulatorV13:
               f"ghost L={case.capacities.leading_ghost_pool_size} "
               f"T={case.capacities.trailing_ghost_pool_size}, wall_boundary={self.wall_boundary}, "
               f"defrag_order={'prefix' if case.numerics.use_prefix_sum_defrag else 'atomic'})")
+
+    def _check_single_sweep(self) -> None:
+        """V13_SINGLE_SWEEP=1: the settings its recordings rely on."""
+        problems = []
+        if self.wall_boundary != "simple":
+            problems.append("numerics.wall_boundary must be simple (the scheme has its own boundary particles)")
+        if not (_CASCADE_FORCE and _BAND_VOXEL_DISPATCH) or _BAND_COMPACT:
+            problems.append("needs V13_CASCADE_FORCE=1, V13_BAND_VOXEL_DISPATCH=1, V13_BAND_COMPACT_DISPATCH=0")
+        if _BAND_OVERLAP != "0":
+            problems.append("needs V13_BAND_OVERLAP=0")
+        if _DEEP_WALL_SKIP != "0":
+            problems.append("needs V13_DEEP_WALL_SKIP=0 (no correction / density sweep to skip walls in)")
+        transport = self.case.transport
+        if transport.has_leading_peer or transport.has_trailing_peer:
+            if self.ghost_layers() != 1:
+                problems.append("needs V13_GHOST_LAYERS=1 (one sweep reads one ghost column)")
+            if not (configured_lean_transport() and configured_transport_extension()):
+                problems.append("needs V13_LEAN_TRANSPORT=1 and V13_TRANSPORT_EXTENSION=1 (a migrant carries its "
+                                "previous velocity and density in extension_fields)")
+            if self.case.capacities.departed_pool_size <= 0:
+                problems.append("needs V13_KEEP_DEPARTED=1")
+        if problems:
+            raise ValueError("V13_SINGLE_SWEEP=1: " + "; ".join(problems))
 
     @property
     def _wall_adami(self) -> bool:
@@ -1800,6 +1833,12 @@ class SphSimulatorV13:
             file_name = (shader_name + "_dynamic_origin"
                          if self.dynamic_origin and shader_name in DYNAMIC_ORIGIN_SHADERS else shader_name)
             # numerics.wall_density_diffusion none / pressure: the build variants under the plain keys
+            if _SINGLE_SWEEP and shader_name in _SINGLE_SWEEP_MODULES:
+                if self.dynamic_origin:
+                    raise ValueError("V13_SINGLE_SWEEP=1 with balancing needs the run-time grids (--dynamic-grid): "
+                                     "the anchored pair keeps its origin in a status word, the one-sweep update "
+                                     "kernel has no such build")
+                file_name = _SINGLE_SWEEP_MODULES[shader_name]
             wall_diffusion = self.case.numerics.wall_density_diffusion
             if wall_diffusion != "rest" and not self._fused_correction_density_active():
                 raise ValueError("numerics.wall_density_diffusion other than rest needs the fused correction + "
@@ -2552,6 +2591,9 @@ class SphSimulatorV13:
 
         cascade_note = (" (V13_CASCADE_FORCE=1: force_deep_interior in Phase B)"
                         if _CASCADE_FORCE else "")
+        if _SINGLE_SWEEP:
+            cascade_note = (" (V13_SINGLE_SWEEP=1: single_sweep_update as predict, single_sweep_interaction as "
+                            "every force pipeline; no correction / density sweep, no density copy)")
         ghost_self = self._ghost_self_layer(2, 1)          # E40: 2 with the three-layer ghost
         correction_band, density_band, force_band = self.band_widths
         if _BAND_VOXEL_DISPATCH:
@@ -3580,6 +3622,15 @@ class SphSimulatorV13:
             self._record_compute_barrier(cmd)
             self._record_deep_wall_marker(cmd)
 
+        if _SINGLE_SWEEP:
+            # the sweep on the initial state leaves (a_0, drho/dt_0); the first update is a plain step (step
+            # counter 0), which reads no previous values
+            self._record_compute_barrier(cmd)
+            self._bind_pipeline_and_sets(cmd, "force_all")
+            vkCmdDispatch(cmd, per_p, 1, 1)
+            vkEndCommandBuffer(cmd)
+            return cmd
+
         ghost_self = 1 if (self.ghost_layers() >= 2 and self._transport_segments) else 0
         if self._fused_correction_density_active():
             # E39 B1: correction_all + density_all in one traversal, then (two ghost layers) the band pass of both
@@ -4258,12 +4309,23 @@ class SphSimulatorV13:
         self._bench_tick(cmd, "b_start")
         # Entry: cross-submit memory visibility (Phase A writes → here reads)
         self._record_compute_barrier(cmd)
+        # (V13_SINGLE_SWEEP: _check_single_sweep requires V13_DEEP_WALL_SKIP=0, the marker below records nothing)
         # E39 B4 (V13_DEEP_WALL_SKIP): the deep-wall marker of this step's lists (update_voxel, phase A), for the
         # two interior kernels below. Here rather than in phase A: the transfer chain starts at phase_a_done, and
         # the marker reads only own voxels' lists (the upload writes the ghost range).
         self._record_deep_wall_marker(cmd, tick="b_deep_wall_marker_end")
 
         per_p = self._per_own_particle_dispatch_count()
+
+        if _SINGLE_SWEEP:
+            # the one sweep over every particle outside the band (the force_deep_interior pipeline holds
+            # single_sweep_interaction.comp); the band follows in phase C, after the ghost column arrived
+            self._record_force_deep_segment(cmd, 0, per_p)
+            self._record_compute_barrier(cmd)
+            self._bench_tick(cmd, "b_force_deep_interior_end")
+            vkEndCommandBuffer(cmd)
+            self._force_deep_phase_b_groups = self._force_deep_recorded_groups
+            return cmd
 
         if self._fused_correction_density_active():
             # E39 B1: correction_interior + density_deep_interior in one traversal (one band width, so the same
@@ -4391,7 +4453,9 @@ class SphSimulatorV13:
         # Band widths: self.band_widths (V13_BAND_WIDTHS, default 2/2/3).
         correction_band, density_band, force_band = self.band_widths
         compact = _BAND_COMPACT and self._band_compact_voxel_count() > 0
-        if self._fused_correction_density_active():
+        if _SINGLE_SWEEP:
+            pass                # one sweep: nothing between the install and the band sweep below
+        elif self._fused_correction_density_active():
             # E39 B1: the correction and density band passes in one traversal (one band width and inner-ghost self
             # layer; a slab with the compact band dispatch never fuses: its widths are 2,3,4). No barrier before
             # the tick: the density copy below opens with one.
@@ -4455,9 +4519,12 @@ class SphSimulatorV13:
                 vkCmdDispatch(cmd, per_p, 1, 1)
             self._bench_tick(cmd, "c_density_boundary_end")   # kernel vs copy split
         # E39 B3: a V13_BAND_OVERLAP plan may pair a force_deep segment with the copy pass
-        self._record_density_scratch_to_primary_copy(cmd, overlap_pair=True)
+        if not _SINGLE_SWEEP:
+            self._record_density_scratch_to_primary_copy(cmd, overlap_pair=True)
         self._bench_tick(cmd, "c_density_end")
-        if not _CASCADE_FORCE:
+        if _SINGLE_SWEEP:
+            pass
+        elif not _CASCADE_FORCE:
             # E37 wall_boundary adami without cascading force: force_all below is the first force of the frame
             # (with it, phase B ran the wall pass). E40 (a peer): + the band pass for the inner ghost column's
             # walls (the own band is then computed twice, same inputs, same values).
@@ -4608,6 +4675,9 @@ class SphSimulatorV13:
                   f"(compute A+B+C, {n_dir} readback, {n_dir} upload), raw waits/signals")
 
     def _record_step_single_cmd(self):
+        if _SINGLE_SWEEP:
+            raise NotImplementedError("V13_SINGLE_SWEEP=1 is recorded in the three-phase step only "
+                                      "(_run_v13_chain_bench.py, also for one slab)")
         """Single-GPU combined cmd: predict + update_voxel + correction_all
         + density + force. No ghost flow, no timeline semaphores — caller
         submits with a plain fence wait per frame.

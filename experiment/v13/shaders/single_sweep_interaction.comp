@@ -1,0 +1,159 @@
+#version 460
+#extension GL_GOOGLE_include_directive : enable
+#include "common.glsl"
+#include "helpers.glsl"
+
+// ============================================================================
+// single_sweep_interaction.comp - the one neighbour sweep of the one-sweep
+// scheme (v16, V13_SINGLE_SWEEP=1), in place of the correction_density and force
+// sweeps: the particle interaction of DualSPHysics' packaged dam-break case.
+//
+// For every particle i, from the state of step n of itself and its neighbours j
+// (position, velocity, density, pressure; nothing else is read):
+//
+//     drho_i/dt = sum_j m (v_i - v_j) . grad_i W_ij  rho_i / rho_j
+//     a_i       = - sum_j m ( (p_i + p_j) / (rho_i rho_j) + Pi_ij ) grad_i W_ij + g
+//     Pi_ij     = - alpha c0 h (r_ij . v_ij) / (r_ij^2 + 0.01 h^2) / ((rho_i + rho_j) / 2)
+//                 when r_ij . v_ij < 0, else 0          (artificial viscosity)
+//
+// W is the Wendland C2 kernel of smoothing length h = SMOOTHING_LENGTH / 2:
+// SMOOTHING_LENGTH is this solver's kernel radius and voxel size, 2 h in
+// DualSPHysics' terms. No kernel correction, no density diffusion, no shifting.
+// Boundary particles are dynamic boundary particles: fixed in place, the same
+// mass as the fluid's, only drho/dt is summed for them, over fluid neighbours.
+//
+// Output: acceleration[pid] = (a_i, drho_i/dt), read by the next step's
+// single_sweep_update.comp.
+//
+// Dispatch, modes and bands are force.comp's (FORCE_MODE, NEIGHBOR_X_RANGE,
+// BAND_VOXEL_DISPATCH, BAND_SLOT_LANES), so the host builds and records this
+// kernel through the force pipelines. FORCE_DENSITY_SOURCE is not read: there
+// is no scratch density in this scheme, every read is the canonical buffer.
+// ============================================================================
+
+layout(local_size_x_id = 51, local_size_y = 1, local_size_z = 1) in;
+
+layout(constant_id = 119) const float ARTIFICIAL_VISCOSITY = 0.1;     // alpha
+
+void process_particle(uint self_particle_id) {
+    uint self_group_id = material[self_particle_id];
+    MaterialParameters self_params = material_parameters[self_group_id];
+    if (self_params.kind == MATERIAL_INLET) return;
+    if (self_params.kind == MATERIAL_ROTOR) return;
+    bool self_is_boundary = self_params.kind == MATERIAL_BOUNDARY;
+
+    vec4 self_position_voxel_id = position_voxel_id[self_particle_id];
+    vec3 self_position          = self_position_voxel_id.xyz;
+    uint self_voxel_id          = uint(round(self_position_voxel_id.w));
+    if (self_voxel_id == VOXEL_ID_DEAD) return;
+
+    ivec3 self_voxel_coord = own_coord_of(self_voxel_id);
+    bool self_in_boundary_band = in_boundary_band(self_voxel_coord);
+    if (FORCE_MODE == PIPELINE_MODE_INTERIOR &&  self_in_boundary_band) return;
+    if (FORCE_MODE == PIPELINE_MODE_BOUNDARY && !self_in_boundary_band) return;
+
+    vec4  self_velocity_mass    = velocity_mass[self_particle_id];
+    vec3  self_velocity         = self_velocity_mass.xyz;
+    float particle_mass         = self_velocity_mass.w;          // one mass for fluid and boundary
+    vec2  self_density_pressure = density_pressure[self_particle_id];
+    float self_density          = density_from_stored(self_density_pressure.x);
+    float self_pressure         = self_density_pressure.y;
+
+    float kernel_h       = 0.5 * SMOOTHING_LENGTH;
+    float radius_squared = SMOOTHING_LENGTH * SMOOTHING_LENGTH;
+    float eta_squared    = 0.01 * kernel_h * kernel_h;
+    // grad_i W_ij = gradient_coefficient (1 - q / 2)^3 r_ij, q = r / h (Wendland C2)
+    float gradient_coefficient = (DIMENSION == 3u)
+        ? -105.0 / (16.0 * 3.14159265358979 * kernel_h * kernel_h * kernel_h * kernel_h * kernel_h)
+        : -35.0 / (4.0 * 3.14159265358979 * kernel_h * kernel_h * kernel_h * kernel_h);
+    float viscosity_factor = ARTIFICIAL_VISCOSITY * SPEED_OF_SOUND * kernel_h;
+
+    vec3  acceleration_sum = vec3(0.0);
+    float density_rate     = 0.0;
+
+    int neighbor_z_range = int(NEIGHBOR_Z_RANGE);
+    for (int delta_x = -1; delta_x <= 1; delta_x++) {
+        for (int delta_z = -neighbor_z_range; delta_z <= neighbor_z_range; delta_z++) {
+            for (int delta_y = -1; delta_y <= 1; delta_y++) {
+                ivec3 neighbor_coord = self_voxel_coord + ivec3(delta_x, delta_y, delta_z);
+                if (!in_own_grid(neighbor_coord)) continue;
+
+                uint neighbor_voxel_id = own_voxel_id_of(neighbor_coord);
+                uint neighbor_voxel_particle_count = inside_particle_count[neighbor_voxel_id];
+
+                for (uint slot_index = 0u; slot_index < neighbor_voxel_particle_count; slot_index++) {
+                    uint neighbor_particle_id = inside_particle_index[neighbor_voxel_id * MAX_PARTICLES_PER_VOXEL + slot_index];
+                    if (neighbor_particle_id == INSIDE_SLOT_EMPTY) break;
+                    if (neighbor_particle_id == self_particle_id) continue;
+
+                    vec3  position_difference = self_position - position_voxel_id[neighbor_particle_id].xyz;   // r_ij
+                    float distance_squared    = dot(position_difference, position_difference);
+                    if (distance_squared >= radius_squared || distance_squared < 1e-24) continue;
+                    if (self_is_boundary
+                            && material_parameters[material[neighbor_particle_id]].kind == MATERIAL_BOUNDARY) continue;
+
+                    float one_minus_half_q = 1.0 - 0.5 * sqrt(distance_squared) / kernel_h;
+                    vec3  kernel_gradient  = (gradient_coefficient * one_minus_half_q * one_minus_half_q
+                                              * one_minus_half_q) * position_difference;
+
+                    vec3  velocity_difference       = self_velocity - velocity_mass[neighbor_particle_id].xyz;   // v_ij
+                    vec2  neighbor_density_pressure = density_pressure[neighbor_particle_id];
+                    float neighbor_density          = density_from_stored(neighbor_density_pressure.x);
+
+                    density_rate += particle_mass * dot(velocity_difference, kernel_gradient)
+                                  * (self_density / neighbor_density);
+                    if (self_is_boundary) continue;
+
+                    float pair_term = (self_pressure + neighbor_density_pressure.y) / (self_density * neighbor_density);
+                    float approach  = dot(position_difference, velocity_difference);
+                    if (approach < 0.0) {
+                        pair_term -= viscosity_factor * approach / (distance_squared + eta_squared)
+                                   / (0.5 * (self_density + neighbor_density));
+                    }
+                    acceleration_sum -= (particle_mass * pair_term) * kernel_gradient;
+                }
+            }
+        }
+    }
+
+    if (self_is_boundary) {
+        acceleration[self_particle_id] = vec4(0.0, 0.0, 0.0, density_rate);
+        return;
+    }
+    acceleration[self_particle_id] = vec4(acceleration_sum + vec3(GRAVITY_X, GRAVITY_Y, GRAVITY_Z), density_rate);
+}
+
+void main() {
+    uint thread_id = gl_GlobalInvocationID.x;
+    // the step counter of single_sweep_update.comp: the number of updates done so far (every dispatch of this
+    // kernel in a step writes the same value; the update reads it in a later dispatch)
+    if (thread_id == 0u) {
+        reserved_pool_health_1 = frame_stamp;
+    }
+    if (BAND_VOXEL_DISPATCH == 2u) {
+        uint self_particle_id;
+        if (compact_thread_particle(thread_id, NEIGHBOR_X_RANGE, self_particle_id)) {
+            process_particle(self_particle_id);
+        }
+        return;
+    }
+    if (BAND_VOXEL_DISPATCH == 1u) {
+        if (BAND_SLOT_LANES == 0u) {
+            uint self_particle_id;
+            if (band_thread_particle(thread_id, NEIGHBOR_X_RANGE, self_particle_id)) {
+                process_particle(self_particle_id);
+            }
+            return;
+        }
+        uint voxel_id;
+        if (!band_thread_voxel(thread_id / BAND_SLOT_LANES, NEIGHBOR_X_RANGE, voxel_id)) return;
+        uint count = inside_particle_count[voxel_id];
+        for (uint slot = thread_id % BAND_SLOT_LANES; slot < count; slot += BAND_SLOT_LANES) {
+            process_particle(inside_particle_index[voxel_id * MAX_PARTICLES_PER_VOXEL + slot]);
+        }
+        return;
+    }
+    uint self_particle_id = thread_id + own_first_pid();
+    if (self_particle_id > own_last_pid()) return;
+    process_particle(self_particle_id);
+}

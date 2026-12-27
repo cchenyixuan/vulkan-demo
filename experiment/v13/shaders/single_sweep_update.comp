@@ -1,0 +1,123 @@
+#version 460
+#extension GL_GOOGLE_include_directive : enable
+#include "common.glsl"
+#include "helpers.glsl"
+
+// ============================================================================
+// single_sweep_update.comp - the time step of the one-sweep scheme (v16,
+// V13_SINGLE_SWEEP=1): the Verlet step of DualSPHysics, in place of predict.comp.
+//
+// One neighbour sweep per step (single_sweep_interaction.comp) leaves in
+// acceleration[] the pair (a_n, drho/dt_n) of every particle, both evaluated on
+// the state of step n. This kernel then advances
+//
+//     r_{n+1}   = r_n + dt v_n + (dt^2 / 2) a_n
+//     v_{n+1}   = v_{n-1} + 2 dt a_n            every VERLET_STEPS-th step:
+//     rho_{n+1} = rho_{n-1} + 2 dt drho/dt_n    v_n + dt a_n, rho_n + dt drho/dt_n
+//
+// and keeps (v_n, rho_n) as the previous values of the next step. A boundary
+// particle does not move: only its density advances, and it is not allowed
+// below the rest density (dynamic boundary particles). A fluid particle whose
+// new density leaves [DENSITY_OUT_MINIMUM, DENSITY_OUT_MAXIMUM] is removed.
+//
+// Buffers:
+//   acceleration[pid]       read   (a_n, drho/dt_n)
+//   extension_fields[pid]   read (v_{n-1}, rho_{n-1}) -> write (v_n, rho_n); it
+//                           travels with a migrant (V13_TRANSPORT_EXTENSION=1)
+//   velocity_mass, density_pressure, position_voxel_id   read n -> write n + 1
+//   (the pressure of rho_{n+1} is written here, so that neighbours, ghost
+//   replicas included, read it without evaluating the equation of state)
+//
+// The step counter: single_sweep_interaction.comp copies frame_stamp into
+// reserved_pool_health_1 once per step; read here, it is the number of steps
+// completed, the same for every thread (frame_stamp itself is bumped by thread
+// 0 of this dispatch, as in predict.comp, and so cannot be read by the others).
+//
+// Voxel bookkeeping (new voxel index, append to the incoming list of a new
+// voxel, leaving the extended grid) is predict.comp's, line for line.
+// ============================================================================
+
+layout(local_size_x_id = 51, local_size_y = 1, local_size_z = 1) in;
+
+layout(constant_id = 116) const uint  VERLET_STEPS        = 40u;
+layout(constant_id = 117) const float DENSITY_OUT_MINIMUM = 700.0;
+layout(constant_id = 118) const float DENSITY_OUT_MAXIMUM = 1300.0;
+
+void kill_particle(uint particle_id) {
+    position_voxel_id[particle_id] = vec4(0.0);
+    velocity_mass[particle_id]     = vec4(0.0);
+}
+
+void main() {
+    if (gl_GlobalInvocationID.x == 0u) {
+        atomicAdd(frame_stamp, 1u);
+    }
+    uint self_particle_id = gl_GlobalInvocationID.x + own_first_pid();
+    if (self_particle_id > own_last_pid()) return;
+
+    uint self_group_id = material[self_particle_id];
+    MaterialParameters self_params = material_parameters[self_group_id];
+    if (self_params.kind == MATERIAL_ROTOR) return;
+    if (self_params.kind == MATERIAL_INLET) return;
+
+    vec4 self_position_voxel_id = position_voxel_id[self_particle_id];
+    vec3 self_position          = self_position_voxel_id.xyz;
+    uint old_voxel_id           = uint(round(self_position_voxel_id.w));
+    if (old_voxel_id == VOXEL_ID_DEAD) return;
+
+    bool plain_step = (reserved_pool_health_1 % VERLET_STEPS) == 0u;
+
+    vec4  self_velocity_mass    = velocity_mass[self_particle_id];
+    vec3  self_velocity         = self_velocity_mass.xyz;                    // v_n
+    float self_stored_density   = density_pressure[self_particle_id].x;     // rho_n (as stored)
+    vec4  previous              = extension_fields[self_particle_id];       // (v_{n-1}, rho_{n-1} as stored)
+    vec4  rates                 = acceleration[self_particle_id];           // (a_n, drho/dt_n)
+
+    float new_stored_density = plain_step
+        ? self_stored_density + TIMESTEP * rates.w
+        : previous.w + 2.0 * TIMESTEP * rates.w;
+
+    if (self_params.kind == MATERIAL_BOUNDARY) {
+        new_stored_density = max(new_stored_density, stored_rest_density(self_params.rest_density));
+        density_pressure[self_particle_id] = vec2(
+            new_stored_density,
+            tait_pressure(new_stored_density, self_params.rest_density, self_params.eos_constant));
+        extension_fields[self_particle_id] = vec4(self_velocity, self_stored_density);
+        return;
+    }
+
+    float new_density = density_from_stored(new_stored_density);
+    if (new_density < DENSITY_OUT_MINIMUM || new_density > DENSITY_OUT_MAXIMUM) {
+        kill_particle(self_particle_id);
+        return;
+    }
+    vec3 new_velocity = plain_step
+        ? self_velocity + TIMESTEP * rates.xyz
+        : previous.xyz + 2.0 * TIMESTEP * rates.xyz;
+    vec3 new_position = self_position + TIMESTEP * self_velocity + (0.5 * TIMESTEP * TIMESTEP) * rates.xyz;
+
+    vec3  own_origin      = vec3(OWN_ORIGIN_X, OWN_ORIGIN_Y, OWN_ORIGIN_Z);
+    ivec3 new_voxel_coord = ivec3(floor((new_position - own_origin) / SMOOTHING_LENGTH));
+    if (!in_own_grid(new_voxel_coord)) {
+        kill_particle(self_particle_id);
+        return;
+    }
+    uint new_voxel_id = own_voxel_id_of(new_voxel_coord);
+    if (new_voxel_id != old_voxel_id) {
+        uint slot = atomicAdd(incoming_particle_count[new_voxel_id], 1u);
+        if (slot >= MAX_INCOMING_PER_VOXEL) {
+            atomicAdd(overflow_incoming_count, 1u);
+            atomicCompSwap(first_overflow_voxel_incoming, 0u, new_voxel_id);
+            kill_particle(self_particle_id);
+            return;
+        }
+        incoming_particle_index[new_voxel_id * MAX_INCOMING_PER_VOXEL + slot] = self_particle_id;
+    }
+
+    position_voxel_id[self_particle_id] = vec4(new_position, float(new_voxel_id));
+    velocity_mass[self_particle_id]     = vec4(new_velocity, self_velocity_mass.w);
+    density_pressure[self_particle_id]  = vec2(
+        new_stored_density,
+        tait_pressure(new_stored_density, self_params.rest_density, self_params.eos_constant));
+    extension_fields[self_particle_id]  = vec4(self_velocity, self_stored_density);
+}

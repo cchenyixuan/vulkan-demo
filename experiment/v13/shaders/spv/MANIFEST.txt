@@ -95,3 +95,9 @@ fad2132ccf509abec9b73470ef48037969b80afce819da0ae8b4518e29ebd663     6820  predi
 b00a573b6a11d557a94e51bd1ab55b4f281f37effad496873ff476bd5703dad7     5324  update_voxel_dynamic_grid.comp.spv  (update_voxel.comp -DDYNAMIC_GRID)
 f49b69c1fece87d06212fb9add5b833f56ecf4bda0fa60c754e2f1e4a5311e6e    25432  wall_extrapolate_band_dynamic_grid.comp.spv  (wall_extrapolate_band.comp -DDYNAMIC_GRID)
 41cb0e8861250f2466805a2a0de67265dbf0c9326ec16526bf93b80560fa67ed     8624  wall_extrapolate_dynamic_grid.comp.spv  (wall_extrapolate.comp -DDYNAMIC_GRID)
+
+one-sweep scheme (port of branch v16-single-sweep, V13_SINGLE_SWEEP=1): the two kernels and their run-time-grid builds; every module above keeps its bytes
+5b3d30e75ed7ab372833213202e1112ab6c68c7f6be781071b46f7e81f6298c5    33896  single_sweep_interaction.comp.spv  (single_sweep_interaction.comp)
+849893353d16dc34771cceb8d28e9ad98a64832c966d04fae0dae4a538fe179e    34748  single_sweep_interaction_dynamic_grid.comp.spv  (single_sweep_interaction.comp -DDYNAMIC_GRID)
+fe33a57ec9d6f025f47c25068ddf28b6851ef034547e72c7c07935cd5df30d8b    10496  single_sweep_update.comp.spv  (single_sweep_update.comp)
+bb15068d61c94848aeccb932edeac503a5e174b8525cf9e56a6a1f76af48283d    10892  single_sweep_update_dynamic_grid.comp.spv  (single_sweep_update.comp -DDYNAMIC_GRID)

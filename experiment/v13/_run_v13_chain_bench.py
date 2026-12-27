@@ -98,6 +98,10 @@ def parse_args() -> argparse.Namespace:
                         "collapse (2026-09-05).")
     p.add_argument("--seam-check", action="store_true", default=True)
     p.add_argument("--no-seam-check", dest="seam_check", action="store_false")
+    p.add_argument("--dump-state", default=None, metavar="FILE.npz",
+                   help="write the alive own particles of every slab at the end of the run (position, velocity, "
+                        "density, pressure, material group, slab), in pool order, without ids (the one-sweep "
+                        "scheme keeps its previous values in extension_fields, so --dump-final cannot tag ids)")
     p.add_argument("--phase-trace", default=None, metavar="DIR",
                    help="record every frame's phase A/B/C start+end GPU timestamps "
                         "per sim on one host clock (VK_KHR_calibrated_timestamps) "
@@ -452,7 +456,7 @@ def main() -> int:
                     durations = compute_durations(ticks)
                     if previous_c_end is not None and "a_start" in ticks:
                         durations["c_to_a_gap_us"] = (ticks["a_start"] - previous_c_end) / 1000.0
-                    keys = ("phase_a_us", "phase_b_us", "phase_c_us",
+                    keys = ("phase_a_us", "predict_us", "update_voxel_us", "phase_b_us", "phase_c_us",
                             "correction_interior_us", "density_deep_interior_us",
                             "correction_density_interior_us",       # E39 B1 (fused)
                             "wall_extrapolate_us",
@@ -634,6 +638,29 @@ def main() -> int:
                       f"dma={getattr(worker, 'staging_bytes', 0) / 1024:.1f} KiB "
                       f"over {getattr(worker, 'copy_frame_count', 0)} frames")
             drift = total - expected_total
+            if args.dump_state:
+                import numpy as _numpy
+                parts = {name: [] for name in ("position", "velocity", "density", "pressure", "material", "slab")}
+                for slab_index, sim in enumerate(sims):
+                    capacities = sim.case.capacities
+                    pool = capacities.total_pool_capacity()
+                    fields = sim.readback_buffers_batch(
+                        ["position_voxel_id", "velocity_mass", "density_pressure", "material"])
+                    position = _numpy.frombuffer(fields["position_voxel_id"], _numpy.float32)[:pool * 4].reshape(pool, 4)
+                    velocity = _numpy.frombuffer(fields["velocity_mass"], _numpy.float32)[:pool * 4].reshape(pool, 4)
+                    density = _numpy.frombuffer(fields["density_pressure"], _numpy.float32)[:pool * 2].reshape(pool, 2)
+                    group = _numpy.frombuffer(fields["material"], _numpy.uint32)[:pool]
+                    own = slice(sim.own_first_pid(), sim.own_first_pid() + capacities.own_pool_size)
+                    alive = position[own, 3] > 0.5
+                    parts["position"].append(position[own, 0:3][alive])
+                    parts["velocity"].append(velocity[own, 0:3][alive])
+                    parts["density"].append(density[own, 0][alive])
+                    parts["pressure"].append(density[own, 1][alive])
+                    parts["material"].append(group[own][alive])
+                    parts["slab"].append(_numpy.full(int(alive.sum()), slab_index, dtype=_numpy.uint8))
+                _numpy.savez(args.dump_state, **{name: _numpy.concatenate(values) for name, values in parts.items()})
+                print(f"[chain_v13] end state -> {args.dump_state}: "
+                      f"{sum(len(values) for values in parts['slab']):,} particles")
             print(f"[chain_v13] final: total={total:,} "
                   f"(expected {expected_total:,}) drift={drift} "
                   f"stamp_errors gpu={stamp_errors_gpu} host={stamp_errors_host} "
