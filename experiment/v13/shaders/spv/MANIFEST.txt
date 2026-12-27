@@ -50,3 +50,13 @@ V13 (experiment/v13, fork of v7-rc4; branch v13-dynamic-balance): every file abo
   dynamic load balancing (compile_shaders_v13.py SHADER_VARIANTS, the grid origin's x read from the status buffer):
 7ef2d269818abd60c5b04540febe0ab9b897e506293799497ed289fbe972c998     6740  initialize_voxelization_dynamic_origin.comp.spv  (initialize_voxelization.comp -DDYNAMIC_ORIGIN)
 51477206b2312bb4791b77b304ced5e8c02bd59346183d1d9ee4fcca2557f9f0     6428  predict_dynamic_origin.comp.spv  (predict.comp -DDYNAMIC_ORIGIN)
+
+note (2026-12-27, wall density diffusion, branch v13-dynamic-balance): correction_density.comp gains two #ifdef blocks and four builds
+for case.yaml numerics.wall_density_diffusion (adami walls): none = ADAMI_NO_WALL_DIFFUSION (no fluid-wall pair in
+the delta density diffusion), pressure = ADAMI_WALL_DIFFUSION_PRESSURE (a wall neighbour enters at rho0 + p_w / c0^2),
+each plain and with DEEP_WALL_SKIP. The default (rest) loads the modules listed before, which keep their bytes
+(recompiled and compared).
+4b3f85c255ce0c761d4a579230266882db1e7737e2ccf1fb29d52799ebd6a0cd    90204  correction_density_deep_wall_skip_no_wall_diffusion.comp.spv  (correction_density.comp -DDEEP_WALL_SKIP -DADAMI_NO_WALL_DIFFUSION)
+7fd8c0fda039f1a24abdeb20174c0343e0176b2d6e934dbf62e9787aecd7c8b4    90620  correction_density_deep_wall_skip_wall_diffusion_pressure.comp.spv  (correction_density.comp -DDEEP_WALL_SKIP -DADAMI_WALL_DIFFUSION_PRESSURE)
+130c8b4ecf132fc1313c157a1913ed93331712d1957e1a6e8b78b048e7c62314    58604  correction_density_no_wall_diffusion.comp.spv  (correction_density.comp -DADAMI_NO_WALL_DIFFUSION)
+39facb4d68e96e1dacaa0828a2b463a55da6d39c999279d088bbbd33d83c5d0e    59020  correction_density_wall_diffusion_pressure.comp.spv  (correction_density.comp -DADAMI_WALL_DIFFUSION_PRESSURE)

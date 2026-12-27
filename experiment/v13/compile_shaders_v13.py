@@ -61,6 +61,14 @@ SHADER_VARIANTS = (
     ("density_deep_wall_skip", "density.comp", ("DEEP_WALL_SKIP",)),
     # E39 B1: the fused correction + density kernel with B4's deep-wall skip
     ("correction_density_deep_wall_skip", "correction_density.comp", ("DEEP_WALL_SKIP",)),
+    # numerics.wall_density_diffusion: pressure (adami walls): a wall enters the diffusion at rho0 + p_w / c0^2
+    ("correction_density_wall_diffusion_pressure", "correction_density.comp", ("ADAMI_WALL_DIFFUSION_PRESSURE",)),
+    ("correction_density_deep_wall_skip_wall_diffusion_pressure", "correction_density.comp",
+     ("DEEP_WALL_SKIP", "ADAMI_WALL_DIFFUSION_PRESSURE")),
+    # numerics.wall_density_diffusion: none (adami walls): no fluid-wall pair in the density diffusion
+    ("correction_density_no_wall_diffusion", "correction_density.comp", ("ADAMI_NO_WALL_DIFFUSION",)),
+    ("correction_density_deep_wall_skip_no_wall_diffusion", "correction_density.comp",
+     ("DEEP_WALL_SKIP", "ADAMI_NO_WALL_DIFFUSION")),
     # E39 B3: a workgroup segment of force_deep_interior_scratch (spec constant 115 = its first thread)
     ("force_segment", "force.comp", ("FORCE_SEGMENT",)),
 )

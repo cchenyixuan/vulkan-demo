@@ -192,8 +192,26 @@ void process_particle(uint self_particle_id) {
                     // q_j = -ρ_i V_j (v_j - v_i) + 2 δ h c₀ ψ_ij V_j / (r² + ε²) (r_j - r_i),  ψ_ij = ρ_j - ρ_i
                     vec3 rate_vector = (-self_density * neighbor_volume)
                                      * (neighbor_velocity_mass.xyz - self_velocity);
+#ifdef ADAMI_NO_WALL_DIFFUSION
+                    // numerics.wall_density_diffusion: none (the ADAMI_NO_WALL_DIFFUSION builds, adami walls only):
+                    // no fluid-wall pair in the density diffusion. An adami wall particle holds rho0, not the
+                    // fluid's hydrostatic density, so psi_ij = rho0 - rho_i would drain the near-wall density.
+                    // Continuity, the correction matrix and the kernel sum keep their wall pairs.
+                    if (USE_DENSITY_DIFFUSION
+                            && material_parameters[material[neighbor_particle_id]].kind != MATERIAL_BOUNDARY) {
+#else
                     if (USE_DENSITY_DIFFUSION) {
+#endif
                         float psi_ij = neighbor_stored_density - self_stored_density;
+#ifdef ADAMI_WALL_DIFFUSION_PRESSURE
+                        // numerics.wall_density_diffusion: pressure (the ADAMI_WALL_DIFFUSION_PRESSURE builds, adami
+                        // walls only): a wall neighbour enters with the density of its extrapolated pressure,
+                        // rho0 + p_w / c0^2 (the EOS to first order; p_w of the last wall pass, the time level of
+                        // rho_i here), not rho0 - the wall continues the fluid's hydrostatic profile.
+                        if (material_parameters[material[neighbor_particle_id]].kind == MATERIAL_BOUNDARY) {
+                            psi_ij += density_pressure[neighbor_particle_id].y / (SPEED_OF_SOUND * SPEED_OF_SOUND);
+                        }
+#endif
                         rate_vector += (diffusion_coefficient * psi_ij * neighbor_volume
                                         / (distance * distance + EPS_H_SQUARED))
                                      * position_difference_self_to_neighbor;

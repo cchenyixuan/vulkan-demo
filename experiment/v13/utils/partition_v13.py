@@ -489,6 +489,8 @@ def _filter_particles_by_x_range(
         positions=positions[mask].copy(),
         velocities=velocities[mask].copy(),
         material_group=material_group[mask].copy(),
+        densities=(None if global_case.initial.densities is None
+                   else global_case.initial.densities[mask].copy()),
     )
 
 

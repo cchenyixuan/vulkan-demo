@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import math
 import pathlib
+import sys
 
 import numpy as np
 import yaml
@@ -36,6 +37,7 @@ from experiment.v13.utils.case_v13 import (
     KIND_FLUID,
     KIND_INLET,
     KIND_ROTOR,
+    WALL_DENSITY_DIFFUSION_CHOICES,
     MaterialParameter,
     NumericsConstants,
     PhysicsConstants,
@@ -316,6 +318,30 @@ def _defrag_order_is_prefix(numerics_mapping: dict, case_path: pathlib.Path) -> 
     return order == "prefix"
 
 
+def hydrostatic_densities(positions: np.ndarray, material_group: np.ndarray, materials, gravity, power: float,
+                          spacing: float) -> np.ndarray:
+    """physics.initial_state: hydrostatic. Every fluid particle gets the density whose Tait pressure is the weight
+    of the fluid above it, p = rho0 |g| depth, depth measured along gravity from one flat free surface: the
+    highest fluid particle plus half a spacing. rho = rho0 (1 + p / B)^(1 / power), B = the material's EOS
+    constant. Other kinds keep their rest density. One flat surface only: a case with fluid at several levels
+    (two basins) would need a surface per column."""
+    gravity_vector = np.asarray(gravity, dtype=np.float64)
+    magnitude = float(np.linalg.norm(gravity_vector))
+    if magnitude == 0.0:
+        raise ValueError("physics.initial_state: hydrostatic needs a nonzero physics.gravity")
+    groups = np.asarray(material_group, dtype=np.int64)
+    rest = np.array([material.rest_density for material in materials], dtype=np.float64)
+    eos = np.array([material.eos_constant for material in materials], dtype=np.float64)
+    fluid = np.array([material.kind == KIND_FLUID for material in materials])[groups]
+    densities = rest[groups].copy()
+    if fluid.any():
+        height = -(np.asarray(positions, dtype=np.float64) @ gravity_vector) / magnitude    # up = against gravity
+        depth = (height[fluid].max() + 0.5 * spacing) - height[fluid]
+        pressure = rest[groups][fluid] * magnitude * depth
+        densities[fluid] = rest[groups][fluid] * (1.0 + pressure / eos[groups][fluid]) ** (1.0 / power)
+    return densities.astype(np.float32)
+
+
 def load_case_v13(case_yaml_path: str | pathlib.Path) -> CaseV13:
     """Parse a V0/V1-style case.yaml into a CaseV13.
 
@@ -402,7 +428,18 @@ def load_case_v13(case_yaml_path: str | pathlib.Path) -> CaseV13:
         # E37 wall boundary option: simple (the v6 walls, default) or adami (Adami et al. 2012 wall pressure +
         # no-slip, walls store rho0; one GPU only). Optional key.
         wall_boundary=str(nm.get("wall_boundary", "simple")),
+        wall_density_diffusion=str(nm.get("wall_density_diffusion", "rest")),
     )
+    if numerics.wall_density_diffusion not in WALL_DENSITY_DIFFUSION_CHOICES:
+        raise ValueError(f"numerics.wall_density_diffusion: {numerics.wall_density_diffusion!r}, expected one of "
+                         f"{', '.join(WALL_DENSITY_DIFFUSION_CHOICES)}")
+    if numerics.wall_density_diffusion != "rest" and not any(gravity):
+        print(f"[case_loader_v13] WARNING: numerics.wall_density_diffusion {numerics.wall_density_diffusion} "
+              f"without gravity: in a closed domain the mean density drifts (the rho0 walls hold it with rest)",
+              file=sys.stderr, flush=True)
+    if numerics.wall_density_diffusion != "rest" and numerics.wall_boundary != "adami":
+        raise ValueError("numerics.wall_density_diffusion other than rest is for wall_boundary adami only (simple "
+                         "walls evolve their density, the diffusion term with them is consistent)")
     if numerics.wall_boundary not in WALL_BOUNDARY_CHOICES:
         raise ValueError(f"numerics.wall_boundary: {numerics.wall_boundary!r}, expected one of "
                          f"{', '.join(WALL_BOUNDARY_CHOICES)}")
@@ -507,8 +544,18 @@ def load_case_v13(case_yaml_path: str | pathlib.Path) -> CaseV13:
     )
     transport = TransportConfig()
 
+    initial_state = str(phys.get("initial_state", "uniform"))
+    if initial_state not in ("uniform", "hydrostatic"):
+        raise ValueError(f"physics.initial_state must be 'uniform' or 'hydrostatic', got {initial_state!r}")
+    densities = None
+    if initial_state == "hydrostatic":
+        densities = hydrostatic_densities(positions, material_group, materials, gravity, power,
+                                          2.0 * particle_radius)
+        fluid_rows = np.array([materials[group].kind == KIND_FLUID for group in material_group.tolist()])
+        print(f"[case_loader_v13] initial_state hydrostatic: fluid density "
+              f"{float(densities[fluid_rows].min()):.4f} .. {float(densities[fluid_rows].max()):.4f} kg/m^3")
     initial = InitialParticles(
-        positions=positions, velocities=velocities, material_group=material_group)
+        positions=positions, velocities=velocities, material_group=material_group, densities=densities)
 
     print(f"[case_loader_v13] grid: dim={dim_tuple} origin={origin_tuple}")
 

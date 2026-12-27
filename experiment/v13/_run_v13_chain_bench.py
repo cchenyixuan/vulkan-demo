@@ -132,6 +132,9 @@ def parse_args() -> argparse.Namespace:
                    help="tag every particle with its row in the case and write the end state sorted by that "
                         "id (analysis/state_dump_v13.py; set V13_TRANSPORT_EXTENSION=1 when particles cross "
                         "the cut). One or two slabs.")
+    p.add_argument("--dump-series", default=None, metavar="DIR",
+                   help="diagnostic, with --dump-final: also write the state by particle id at every defrag "
+                        "boundary, DIR/step_<n>.npz (same format; about 37 bytes per particle each)")
     p.add_argument("--step-trace-detail", choices=("phases", "full"), default="phases",
                    help="phases (default): phase starts / ends, both ghost_send ends and every transfer "
                         "tick; full: also the per-kernel ticks inside the phases")
@@ -403,6 +406,12 @@ def main() -> int:
                     anatomy_timers.append((bench, bench_transfer))
 
         def on_defrag(frame_n: int, report: list) -> None:
+            if args.dump_series and args.dump_final:
+                os.makedirs(args.dump_series, exist_ok=True)
+                series = state_dump_v13.dump(sims, global_case,
+                                            os.path.join(args.dump_series, f"step_{frame_n:06d}.npz"))
+                print(f"[chain_v13] series step {frame_n}: {series['particles']:,} particles, "
+                      f"{series['missing']:,} no longer exist", flush=True)
             if step_tracer is not None:
                 step_tracer.on_defrag(frame_n, args.warmup)
             migrations = "/".join(str(r["interval_migration"]) for r in report)

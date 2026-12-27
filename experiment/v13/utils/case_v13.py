@@ -62,6 +62,7 @@ class PhysicsConstants:
     calibrate_volume: bool = True    # CPU-only; True → partition-of-unity calibrated V; False → (2·r)^dim
 
 
+WALL_DENSITY_DIFFUSION_CHOICES = ("rest", "none", "pressure")     # case.yaml numerics.wall_density_diffusion
 WALL_BOUNDARY_CHOICES = ("simple", "adami")     # case.yaml numerics.wall_boundary (E37)
 
 
@@ -88,6 +89,14 @@ class NumericsConstants:
     # E37: "simple" (the v6 walls) or "adami" (Adami et al. 2012 wall pressure + no-slip, walls store rho0;
     # one GPU only). Spec const 100 WALL_BOUNDARY, shaders/wall_boundary.glsl.
     wall_boundary: str = "simple"
+    # case.yaml numerics.wall_density_diffusion: how a wall neighbour enters the delta density diffusion of a fluid
+    # particle. "rest" (default): with the density it stores - for an adami wall rho0, which drains the hydrostatic
+    # density of the fluid next to the wall (particles then cross the wall at the tank edges). Adami walls only:
+    # "none" - no fluid-wall pair in the term; "pressure" - the wall at rho0 + p_w / c0^2 (one slab only so far).
+    # Build variants of correction_density.comp (ADAMI_NO_WALL_DIFFUSION / ADAMI_WALL_DIFFUSION_PRESSURE).
+    # For free-surface flows under gravity only: in a closed domain the rho0 walls are what holds the mean
+    # density (2-D cavity, 80,000 steps: 999.997 with rest, 997.87 with none, 999.12 with pressure).
+    wall_density_diffusion: str = "rest"
 
 
 @dataclass
@@ -243,6 +252,9 @@ class InitialParticles:
     positions: np.ndarray              # (N, 3) float32; world coords
     velocities: np.ndarray             # (N, 3) float32
     material_group: np.ndarray         # (N,) uint32, indexes CaseV13.materials
+    # (N,) float32 initial density in kg/m^3, or None: every particle starts at its material's rest density.
+    # Set by physics.initial_state: hydrostatic (case_loader_v13.hydrostatic_densities).
+    densities: Optional[np.ndarray] = None
 
 
 # ============================================================================

@@ -1793,6 +1793,18 @@ class SphSimulatorV13:
             # recordings are unchanged; a slab without it loads v7's byte-identical modules)
             file_name = (shader_name + "_dynamic_origin"
                          if self.dynamic_origin and shader_name in DYNAMIC_ORIGIN_SHADERS else shader_name)
+            # numerics.wall_density_diffusion none / pressure: the build variants under the plain keys
+            wall_diffusion = self.case.numerics.wall_density_diffusion
+            if wall_diffusion != "rest" and not self._fused_correction_density_active():
+                raise ValueError("numerics.wall_density_diffusion other than rest needs the fused correction + "
+                                 "density kernel (V13_FUSED_CORRECTION_DENSITY=1): density.comp has no such build")
+            if wall_diffusion == "pressure" and self._wall_pass_split:
+                raise ValueError("numerics.wall_density_diffusion: pressure on one slab only: a wall replica "
+                                 "arrives without its pressure (packed replicas), so the seam would not be exact")
+            if (wall_diffusion != "rest"
+                    and shader_name in ("correction_density", "correction_density_deep_wall_skip")):
+                file_name = shader_name + {"none": "_no_wall_diffusion",
+                                           "pressure": "_wall_diffusion_pressure"}[wall_diffusion]
             spv_path = shader_dir / f"{file_name}.comp.spv"
             if not spv_path.exists():
                 raise FileNotFoundError(
@@ -3400,6 +3412,10 @@ class SphSimulatorV13:
         density_per_group = np.array([mat.rest_density - stored_offset for mat in case.materials],
                                      dtype=np.float64)
         density_pressure[own_first:own_first + n_initial, 0] = density_per_group[groups]
+        if case.initial.densities is not None:
+            # physics.initial_state: hydrostatic - the pressure follows from the EOS in the bootstrap
+            density_pressure[own_first:own_first + n_initial, 0] = (
+                np.asarray(case.initial.densities, dtype=np.float64) - stored_offset)
         data["density_pressure"] = density_pressure.tobytes()
 
         # material (uint group_id, 0 for empty slots)
