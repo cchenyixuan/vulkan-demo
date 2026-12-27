@@ -102,6 +102,9 @@ def parse_args() -> argparse.Namespace:
                    help="write the alive own particles of every slab at the end of the run (position, velocity, "
                         "density, pressure, material group, slab), in pool order, without ids (the one-sweep "
                         "scheme keeps its previous values in extension_fields, so --dump-final cannot tag ids)")
+    p.add_argument("--dump-state-series", default=None, metavar="DIR",
+                   help="also write that state at every defrag boundary, DIR/step_<n>.npz (field figures of a "
+                        "run; about 37 bytes per particle each)")
     p.add_argument("--phase-trace", default=None, metavar="DIR",
                    help="record every frame's phase A/B/C start+end GPU timestamps "
                         "per sim on one host clock (VK_KHR_calibrated_timestamps) "
@@ -426,7 +429,36 @@ def main() -> int:
                     sim.bench_transfer = bench_transfer
                     anatomy_timers.append((bench, bench_transfer))
 
+        def write_state(target: str) -> int:
+            """The alive own particles of every slab (position, velocity, density, pressure, material group,
+            slab), in pool order; returns their number. The pipeline must be drained."""
+            import numpy as _numpy
+            parts = {name: [] for name in ("position", "velocity", "density", "pressure", "material", "slab")}
+            for slab_index, sim in enumerate(sims):
+                capacities = sim.case.capacities
+                pool = capacities.total_pool_capacity()
+                fields = sim.readback_buffers_batch(
+                    ["position_voxel_id", "velocity_mass", "density_pressure", "material"])
+                position = _numpy.frombuffer(fields["position_voxel_id"], _numpy.float32)[:pool * 4].reshape(pool, 4)
+                velocity = _numpy.frombuffer(fields["velocity_mass"], _numpy.float32)[:pool * 4].reshape(pool, 4)
+                density = _numpy.frombuffer(fields["density_pressure"], _numpy.float32)[:pool * 2].reshape(pool, 2)
+                group = _numpy.frombuffer(fields["material"], _numpy.uint32)[:pool]
+                own = slice(sim.own_first_pid(), sim.own_first_pid() + capacities.own_pool_size)
+                alive = position[own, 3] > 0.5
+                parts["position"].append(position[own, 0:3][alive])
+                parts["velocity"].append(velocity[own, 0:3][alive])
+                parts["density"].append(density[own, 0][alive])
+                parts["pressure"].append(density[own, 1][alive])
+                parts["material"].append(group[own][alive])
+                parts["slab"].append(_numpy.full(int(alive.sum()), slab_index, dtype=_numpy.uint8))
+            _numpy.savez(target, **{name: _numpy.concatenate(values) for name, values in parts.items()})
+            return sum(len(values) for values in parts["slab"])
+
         def on_defrag(frame_n: int, report: list) -> None:
+            if args.dump_state_series:
+                os.makedirs(args.dump_state_series, exist_ok=True)
+                count = write_state(os.path.join(args.dump_state_series, f"step_{frame_n:06d}.npz"))
+                print(f"[chain_v13] state series step {frame_n}: {count:,} particles", flush=True)
             if args.dump_series and args.dump_final:
                 os.makedirs(args.dump_series, exist_ok=True)
                 series = state_dump_v13.dump(sims, global_case,
@@ -640,28 +672,7 @@ def main() -> int:
                       f"over {getattr(worker, 'copy_frame_count', 0)} frames")
             drift = total - expected_total
             if args.dump_state:
-                import numpy as _numpy
-                parts = {name: [] for name in ("position", "velocity", "density", "pressure", "material", "slab")}
-                for slab_index, sim in enumerate(sims):
-                    capacities = sim.case.capacities
-                    pool = capacities.total_pool_capacity()
-                    fields = sim.readback_buffers_batch(
-                        ["position_voxel_id", "velocity_mass", "density_pressure", "material"])
-                    position = _numpy.frombuffer(fields["position_voxel_id"], _numpy.float32)[:pool * 4].reshape(pool, 4)
-                    velocity = _numpy.frombuffer(fields["velocity_mass"], _numpy.float32)[:pool * 4].reshape(pool, 4)
-                    density = _numpy.frombuffer(fields["density_pressure"], _numpy.float32)[:pool * 2].reshape(pool, 2)
-                    group = _numpy.frombuffer(fields["material"], _numpy.uint32)[:pool]
-                    own = slice(sim.own_first_pid(), sim.own_first_pid() + capacities.own_pool_size)
-                    alive = position[own, 3] > 0.5
-                    parts["position"].append(position[own, 0:3][alive])
-                    parts["velocity"].append(velocity[own, 0:3][alive])
-                    parts["density"].append(density[own, 0][alive])
-                    parts["pressure"].append(density[own, 1][alive])
-                    parts["material"].append(group[own][alive])
-                    parts["slab"].append(_numpy.full(int(alive.sum()), slab_index, dtype=_numpy.uint8))
-                _numpy.savez(args.dump_state, **{name: _numpy.concatenate(values) for name, values in parts.items()})
-                print(f"[chain_v13] end state -> {args.dump_state}: "
-                      f"{sum(len(values) for values in parts['slab']):,} particles")
+                print(f"[chain_v13] end state -> {args.dump_state}: {write_state(args.dump_state):,} particles")
             print(f"[chain_v13] final: total={total:,} "
                   f"(expected {expected_total:,}) drift={drift} "
                   f"stamp_errors gpu={stamp_errors_gpu} host={stamp_errors_host} "
