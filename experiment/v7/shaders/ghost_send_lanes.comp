@@ -469,11 +469,7 @@ void send_single_layer_migrations(uint y, uint z, uint base_slot, uint replica_c
 
 void main() {
     uint face_voxel_count     = GRID_DIMENSION_Y * GRID_DIMENSION_Z;
-#ifdef HALO_BASELINE
-    uint layer_count          = 1u;      // only the seam column is packed; the outer layer's groups do nothing
-#else
     uint layer_count          = (GHOST_LAYERS >= 2u) ? GHOST_LAYERS : 1u;
-#endif
     uint groups_per_workgroup = gl_WorkGroupSize.x / GHOST_SEND_LANES;
     uint group_in_workgroup   = gl_LocalInvocationID.x / GHOST_SEND_LANES;
     uint lane_index           = gl_LocalInvocationID.x % GHOST_SEND_LANES;
@@ -494,7 +490,19 @@ void main() {
         uint allocated_copy_count;
         uint allocated_base_slot;
         if (GHOST_LAYERS >= 2u) {
+#ifdef HALO_BASELINE
+            if (layer_index >= 1u) {
+                // only the seam column is packed: the peer sees an empty outer ghost voxel (the record must be
+                // written - the outbox entry still holds the list this slab received there last frame)
+                inside_particle_count[replica_outbox_voxel_id(layer_index, y, z)] = 0u;
+                allocated_copy_count = 0u;
+                allocated_base_slot  = 0u;
+            } else {
+                allocated_base_slot = allocate_replica_block(layer_index, y, z, allocated_copy_count);
+            }
+#else
             allocated_base_slot = allocate_replica_block(layer_index, y, z, allocated_copy_count);
+#endif
         } else {
             single_layer_allocated = allocate_single_layer_block(y, z, single_layer_replica_count,
                                                                  single_layer_migration_count, allocated_base_slot);

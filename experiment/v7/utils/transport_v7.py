@@ -343,6 +343,16 @@ class GhostMigrationWorker:
                                             segment.stride, segment.count_staging_offset))
                 else:
                     self._copy_plan.append((segment.staging_offset, segment.size, 0, None))
+        # V7_HALO_BASELINE (comparison only): odd frames are the second exchange of a step - the new (rho, P) of
+        # the inner replicas and of the installed migrants (simulator_v7.halo_transport_segments), no frame stamp
+        self._halo_baseline = os.environ.get("V7_HALO_BASELINE", "0") == "1"
+        self._halo_copy_plan: list[tuple[int, int, int, Optional[int]]] = []
+        self.halo_copy_bytes = 0
+        self.halo_frame_count = 0
+        if self._halo_baseline:
+            for segment in source_sim.halo_transport_segments(source_direction, sending=True):
+                self._halo_copy_plan.append((segment.staging_offset, segment.size, segment.stride,
+                                             segment.count_staging_offset if self._count_aware else None))
 
         # V7_POOL_PEAKS=1: record every frame's live slot count of each pool
         # region (the sender's allocation counter = demand, also when it
@@ -605,27 +615,33 @@ class GhostMigrationWorker:
                 # means the readback delivered stale/torn bytes DESPITE the
                 # semaphore wait — the exact failure the cluster residual-race
                 # hunt is trying to localize.
+                halo_second = self._halo_baseline and frame_n % 2 == 1
+                # V7_HALO_BASELINE: predict stamps once per step = every second frame
+                stamp_frame = frame_n // 2 if self._halo_baseline else frame_n
                 stamp = struct.unpack_from(
                     "<I", self._source_view, len(self._source_view) - 4)[0]
-                if self._stamp_base is None:
-                    self._stamp_base = stamp - frame_n
-                elif stamp != self._stamp_base + frame_n:
+                if halo_second:
+                    pass            # the second exchange rewrites the staging's head only: nothing to check
+                elif self._stamp_base is None:
+                    self._stamp_base = stamp - stamp_frame
+                elif stamp != self._stamp_base + stamp_frame:
                     self.stamp_error_count += 1
                     if self.stamp_error_count <= 5:
                         print(f"[worker {self.label}] *** STALE READBACK at "
                               f"frame {frame_n}: stamp={stamp} expected="
-                              f"{self._stamp_base + frame_n} ***", flush=True)
+                              f"{self._stamp_base + stamp_frame} ***", flush=True)
                 t_stamp = _host_clock_ns()
 
-                for region, count_offset in self._region_words:
+                for region, count_offset in ([] if halo_second else self._region_words):
                     self.region_counts[region].append(struct.unpack_from(
                         "<I", self._source_view, count_offset)[0])
 
                 # 2. Byte memcpy (CPU → CPU)
                 self.last_activity = ("memcpy", frame_n, time.perf_counter_ns())
-                if self._count_aware:
+                if self._count_aware or halo_second:
                     copied = 0
-                    for staging_offset, size, stride, count_offset in self._copy_plan:
+                    for staging_offset, size, stride, count_offset in (
+                            self._halo_copy_plan if halo_second else self._copy_plan):
                         if count_offset is not None:
                             live_count = struct.unpack_from(
                                 "<I", self._source_view, count_offset)[0]
@@ -640,6 +656,9 @@ class GhostMigrationWorker:
                 else:
                     self._dest_view[:] = self._source_view
                     self.last_copy_bytes = self._source_view.nbytes
+                if halo_second:
+                    self.halo_copy_bytes += self.last_copy_bytes
+                    self.halo_frame_count += 1
                 self.total_copy_bytes += self.last_copy_bytes
                 self.copy_frame_count += 1
                 t_copy = _host_clock_ns()

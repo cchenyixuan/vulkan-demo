@@ -116,6 +116,10 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--step-trace-detail", choices=("phases", "full"), default="phases",
                    help="phases (default): phase starts / ends, both ghost_send ends and every transfer "
                         "tick; full: also the per-kernel ticks inside the phases")
+    p.add_argument("--dump-final", default=None, metavar="FILE.npz",
+                   help="tag every particle with its row in the case and write the end state sorted by that "
+                        "id (analysis/state_dump_v7.py; set V7_TRANSPORT_EXTENSION=1 when particles cross "
+                        "the cut). One or two slabs.")
     return p.parse_args()
 
 
@@ -318,6 +322,11 @@ def main() -> int:
     print("[chain_v7] v7 switches: " + " ".join(f"{name}={value}" for name, value in configured_v7_switches().items()))
 
     contexts, sims = [], []
+    if args.dump_final:
+        if slab_count > 2:
+            sys.exit("--dump-final is implemented for one or two slabs")
+        from experiment.v7.analysis import state_dump_v7
+        state_dump_v7.install(SphSimulatorV7)
     step_tracer = None
     extra_device_extensions = None
     if args.phase_trace:
@@ -345,6 +354,9 @@ def main() -> int:
             contexts.append(ctx)
             sims.append(SphSimulatorV7(ctx, chain.slabs[index],
                                        sync_scheme=args.sync_scheme))
+
+        if args.dump_final:
+            state_dump_v7.assign(sims, global_case, int(chain.cuts[0]) if slab_count == 2 else None)
 
         step_tracer = (StepTracer(sims, calibrate_ms=args.step_trace_calibrate_ms,
                                   detail=args.step_trace_detail)
@@ -412,7 +424,9 @@ def main() -> int:
                     print(f"[loop] f{frame_n}: " + " ".join(f"{k}={v}" for k, v in loop.items()), flush=True)
 
         orch_ref: list = []
-        with ChainOrchestratorV7(sims, defrag_cadence=defrag_cadence) as orch:
+        # V7_HALO_BASELINE=1 (comparison only): a step is two frames (simulator_v7._HALO_BASELINE)
+        frames_per_step = 2 if (os.environ.get("V7_HALO_BASELINE", "0") == "1" and len(sims) > 1) else 1
+        with ChainOrchestratorV7(sims, defrag_cadence=defrag_cadence * frames_per_step) as orch:
             orch_ref.append(orch)
             orch.bootstrap_all()
             tracer = None
@@ -424,7 +438,7 @@ def main() -> int:
             if step_tracer is not None:
                 orch.on_frame_done = step_tracer.on_frame_done
             result = orch.run_pipelined(
-                args.max_steps, depth=args.depth, warmup=args.warmup,
+                args.max_steps * frames_per_step, depth=args.depth, warmup=args.warmup * frames_per_step,
                 on_defrag=on_defrag)
             if tracer is not None:
                 tracer.write(args.phase_trace)
@@ -447,6 +461,22 @@ def main() -> int:
                                    "own_particle_count": g.own_particle_count,
                                    "has_leading_peer": g.has_leading_peer,
                                    "has_trailing_peer": g.has_trailing_peer} for g in chain.geometry]})
+            if frames_per_step > 1:
+                # report steps, not frames
+                result = dict(result)
+                for key in ("frame_count", "steady_frames"):
+                    if key in result:
+                        result[key] = result[key] // frames_per_step
+                for key in ("fps", "steady_fps"):
+                    if key in result:
+                        result[key] = result[key] / frames_per_step
+                copied = [(worker.label, worker.halo_copy_bytes / max(1, worker.halo_frame_count),
+                           (worker.total_copy_bytes - worker.halo_copy_bytes)
+                           / max(1, worker.copy_frame_count - worker.halo_frame_count)) for worker in orch.workers]
+                print("[chain_v7] V7_HALO_BASELINE=1: single-layer halo, two exchanges per step (two frames per "
+                      "step; the numbers below are steps). Host copy per step and link, bytes: "
+                      + ", ".join(f"{label} first {first:,.0f} + second {second:,.0f}"
+                                  for label, second, first in copied), flush=True)
             print(f"[chain_v7] TOTAL: {result['frame_count']} steps in "
                   f"{result['elapsed_s']:.2f}s = {result['fps']:.1f} fps")
             if "steady_fps" in result:
@@ -454,6 +484,11 @@ def main() -> int:
                       f"{result['steady_frames']} steps in "
                       f"{result['steady_s']:.2f}s = "
                       f"{result['steady_fps']:.1f} fps")
+
+            if args.dump_final:
+                dumped = state_dump_v7.dump(sims, global_case, args.dump_final)
+                print(f"[chain_v7] end state -> {args.dump_final}: {dumped['particles']:,} particles, "
+                      f"{dumped['missing']:,} no longer exist, per slab {dumped['per_slab']}", flush=True)
 
             for sim in sims:
                 sim.submit_defrag_and_wait()

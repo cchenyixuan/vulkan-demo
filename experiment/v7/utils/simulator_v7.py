@@ -119,6 +119,12 @@ _FAKE_BAND_COLUMN = int(os.environ.get("V7_FAKE_BAND_TEST", "0"))
 # Diagnostic (V7_GHOST_LAYERS = 2 cost split): which band kernels recompute the
 # inner ghost column as self. Default both (the seam fix); see _ghost_self_layer.
 _DIAG_GHOST_SELF_KERNELS = configured_ghost_self_kernels()
+# V7_HALO_BASELINE=1 (branch v15-single-layer-baseline, comparison only; claude/v15_halo_baseline_plan.md): the
+# classical single-layer halo with two exchanges per step instead of the double-layer halo with one. A step is
+# two frames: the even frame exchanges the seam column's replicas and the migrants and computes the band's
+# correction + density (the inner ghost column is NOT recomputed as self), the odd frame exchanges the new
+# (rho, P) of those particles and computes the force. Runners count two frames per step.
+_HALO_BASELINE = os.environ.get("V7_HALO_BASELINE", "0") == "1"
 # V3.5 fast submit (2026-09-15): pre-built cffi submit batches + raw cffi
 # entry points instead of python-vulkan's per-call struct building. Same
 # semaphore ops, one vkQueueSubmit2 per queue per frame. Off by default.
@@ -707,6 +713,8 @@ _CONCURRENT_BUFFER_NAMES = frozenset({
     "inside_particle_index",
     "ghost_voxel_first_particle_id",   # V7_COMPACT_GHOST_LISTS
     "ghost_packed_words",              # V7_PACKED_REPLICAS
+    "halo_outbox",                     # V7_HALO_BASELINE: the second exchange's source
+    "halo_inbox",                      # V7_HALO_BASELINE: ... and its destination for the migrant slots
     # Set 3 (1)
     "global_status",
 })
@@ -795,6 +803,10 @@ class SphSimulatorV7:
                 sim.wait_frame_done(n)
     """
 
+    # V7_HALO_BASELINE: which frame of a step the recorders are recording (0 = the paper's one-frame step); a
+    # class default, because the CPU tests build simulators with object.__new__ (no __init__)
+    _halo_frame: int = 0
+
     # ========================================================================
     # Construction / destruction
     # ========================================================================
@@ -837,7 +849,20 @@ class SphSimulatorV7:
         # V7_PACKED_REPLICAS ships no G1 pressure: the G1-as-self density pass and the C4 copy of the G1 region must
         # run. partition_v7.configured_packed_replicas() checks V7_DIAG_GHOST_SELF at call time, this module froze it
         # at import (_DIAG_GHOST_SELF_KERNELS): both must allow it.
-        if configured_packed_replicas() and self.ghost_layers() >= 2 and "density" not in _DIAG_GHOST_SELF_KERNELS:
+        if _HALO_BASELINE and (case.transport.leading is not None or case.transport.trailing is not None):
+            problems = [text for wrong, text in (
+                (self.ghost_layers() != 2, "V7_GHOST_LAYERS=2 (its packed layout; only the inner layer is used)"),
+                (not configured_packed_replicas(), "V7_PACKED_REPLICAS=1"),
+                (not _GHOST_SEND_LANES, "V7_GHOST_SEND_LANES > 0"),
+                (case.capacities.departed_pool_size <= 0, "V7_KEEP_DEPARTED=1"),
+                (not _CASCADE_FORCE or not _BAND_VOXEL_DISPATCH, "V7_CASCADE_FORCE=1 and V7_BAND_VOXEL_DISPATCH=1"),
+                (self._wall_pass_split, "wall_boundary simple (adami walls at the seam read the neighbour's new "
+                                        "pressure and are read by its force: a third exchange, not written)"),
+            ) if wrong]
+            if problems:
+                raise ValueError("V7_HALO_BASELINE=1 needs " + "; ".join(problems))
+        if (configured_packed_replicas() and self.ghost_layers() >= 2 and "density" not in _DIAG_GHOST_SELF_KERNELS
+                and not _HALO_BASELINE):
             raise ValueError("V7_PACKED_REPLICAS=1 ships no G1 pressure, but this process imported simulator_v7 with "
                              f"V7_DIAG_GHOST_SELF={','.join(_DIAG_GHOST_SELF_KERNELS)!r} (no 'density')")
         # V7_BAND_WIDTHS: boundary band widths (own voxel columns) of correction / density / force, read once
@@ -922,6 +947,9 @@ class SphSimulatorV7:
         self.phase_b_cmd_odd: Any = None
         self.transfer_readback_cmds_odd: dict[str, Any] = {}
         self.transfer_upload_cmds_odd: dict[str, Any] = {}
+        # V7_HALO_BASELINE: which frame of a step the recorders are recording (0 = the paper's one-frame step,
+        # 1 = the baseline's first frame, 2 = its second); set by prepare_step_cmd_buffers only
+        self._halo_frame: int = 0
         # Single-GPU baseline path: one combined cmd buffer replacing the
         # 3-submit phase A/B/C pattern. Used only when this sim has no peer
         # (see prepare_step_single_cmd_buffer()). Cannot coexist with the
@@ -1260,6 +1288,14 @@ class SphSimulatorV7:
             # binding 1: V5 pool-health watermark (4 uint = 16 B). Reclaims the
             # former unused overflow_log ring. See common.glsl PoolHealthBuffer.
             _BufferSpec("pool_health",                  3, 1,  16,                      BSU | TRANSFER),
+            # V7_HALO_BASELINE (shaders/halo_baseline.glsl): one entry per ghost-pool slot (leading pool first),
+            # one per departed slot; only then (the paper's layout has no bindings 15-18 in set 3)
+            *((_BufferSpec("halo_slot_pid", 3, 15, 4 * self._halo_entry_count(), BSU | TRANSFER),
+               _BufferSpec("halo_outbox", 3, 16, 8 * self._halo_entry_count(), BSU | TRANSFER),
+               _BufferSpec("halo_inbox", 3, 17, 8 * self._halo_entry_count(), BSU | TRANSFER),
+               _BufferSpec("halo_departed_slot", 3, 18,
+                           4 * max(1, case.capacities.departed_pool_size), BSU | TRANSFER))
+              if _HALO_BASELINE else ()),
             # V5 cleanup: bindings 2-6 (inlet_template / dispatch_indirect /
             # ghost_out_packet / ghost_in_staging / diagnostic) removed — they
             # were declared in V1/V2 but never read or written by any kernel.
@@ -1784,8 +1820,13 @@ class SphSimulatorV7:
             # E39 B3: force.comp's FORCE_SEGMENT variant only on a slab whose V7_BAND_OVERLAP plan has a force_deep
             # segment that does not start at workgroup 0 (likewise for a pre-B3 V7_SPV_DIR)
             *(("force_segment",) if self._force_deep_segment_first_groups() else ()),
+            *(("halo_density_send", "halo_density_apply") if _HALO_BASELINE else ()),
         ):
-            spv_path = shader_dir / f"{shader_name}.comp.spv"
+            # V7_HALO_BASELINE: the HALO_BASELINE builds of the packing and install kernels under the plain keys
+            file_name = (shader_name + "_halo_baseline"
+                         if _HALO_BASELINE and shader_name in ("ghost_send_lanes", "install_migrations")
+                         else shader_name)
+            spv_path = shader_dir / f"{file_name}.comp.spv"
             if not spv_path.exists():
                 raise FileNotFoundError(
                     f"shader not compiled: {spv_path}. "
@@ -1941,6 +1982,8 @@ class SphSimulatorV7:
         inner-column self pass from the kernels it does not name, to time each
         kernel's share; without "density" the inner column keeps the uploaded
         rho_n (the density copy then skips it), i.e. V5's defect (1) returns."""
+        if _HALO_BASELINE:
+            return 0        # the neighbour's new density arrives by the second exchange instead
         layers = self.case.ghost_grid.ghost_layers
         if layers >= 2 and band_dispatch in (1, 2) and mode == 2:
             if kernel and kernel not in _DIAG_GHOST_SELF_KERNELS:
@@ -1951,7 +1994,7 @@ class SphSimulatorV7:
         return 0
 
     def _ghost_self_density(self) -> bool:
-        return self.ghost_layers() >= 2 and "density" in _DIAG_GHOST_SELF_KERNELS
+        return self.ghost_layers() >= 2 and "density" in _DIAG_GHOST_SELF_KERNELS and not _HALO_BASELINE
 
     def reference_density(self) -> float:
         """rho_ref of V7_DELTA_DENSITY: the first fluid material's rest density
@@ -2385,6 +2428,14 @@ class SphSimulatorV7:
                 shader=self.shader_modules["install_migrations"],
                 entries=self._global_entries() + self._ghost_direction_entries(direction),
             )
+            if _HALO_BASELINE:
+                pipelines[f"halo_density_send_{dir_name}"] = self._create_pipeline(
+                    shader=self.shader_modules["halo_density_send"],
+                    entries=self._global_entries() + self._ghost_direction_entries(direction),
+                )
+        if _HALO_BASELINE:
+            pipelines["halo_density_apply"] = self._create_pipeline(
+                shader=self.shader_modules["halo_density_apply"], entries=self._global_entries())
 
         # E39 B4: on a slab that skips deep walls these keys come from the DEEP_WALL_SKIP variants of
         # correction.comp / density.comp (same spec constants + 111-113); every other pipeline is unchanged.
@@ -3044,10 +3095,54 @@ class SphSimulatorV7:
         vkCmdFillBuffer(
             cmd, self.buffers["global_status"].handle, _OFFSET_DEPARTED_COUNT, 4, 0)
 
+    def _halo_entry_count(self) -> int:
+        """V7_HALO_BASELINE: entries of the per-ghost-slot buffers (halo_slot_index: the leading pool first)."""
+        capacities = self.case.capacities
+        return max(1, capacities.leading_ghost_pool_size + capacities.trailing_ghost_pool_size)
+
+    def halo_transport_segments(self, direction: str, sending: bool) -> list:
+        """V7_HALO_BASELINE, the second exchange of a step in one direction. Sending: this slab's halo_outbox,
+        the inner replica range (live prefix = its inner replica counter) and the migrant range (live prefix =
+        the migrants it received through this pool), then the two counters. Receiving: the same staging
+        offsets go to density_pressure at the inner replica region of this pool (the packed replicas were
+        expanded there in slot order) and to halo_inbox at the migrant range."""
+        capacities = self.case.capacities
+        replica_region = capacities.replica_region_size
+        leading_pool = capacities.leading_ghost_pool_size
+        if direction == "leading":
+            pool_size, entry_first, pid_first = leading_pool, 0, 1
+            recv_count_offset = _OFFSET_GHOST_RECV_LEADING
+        else:
+            pool_size, entry_first = capacities.trailing_ghost_pool_size, leading_pool
+            pid_first = leading_pool + capacities.own_pool_size + 1
+            recv_count_offset = _OFFSET_GHOST_RECV_TRAILING
+        migrant_offset = self.case.ghost_grid.ghost_layers * replica_region
+        migrant_region = pool_size - migrant_offset
+        replica_bytes, migrant_bytes = 8 * replica_region, 8 * migrant_region
+        if not sending:
+            return [_TransportSegment("density_pressure", 8 * pid_first, 0, replica_bytes),
+                    _TransportSegment("halo_inbox", 8 * (entry_first + migrant_offset), replica_bytes, migrant_bytes)]
+        count_base = replica_bytes + migrant_bytes
+        return [
+            _TransportSegment("halo_outbox", 8 * entry_first, 0, replica_bytes, stride=8,
+                              count_staging_offset=count_base),
+            _TransportSegment("halo_outbox", 8 * (entry_first + migrant_offset), replica_bytes, migrant_bytes,
+                              stride=8, count_staging_offset=count_base + 4),
+            _TransportSegment("global_status", _OFFSET_REPLICA_SEND["inner"][direction], count_base, 4),
+            _TransportSegment("global_status", recv_count_offset, count_base + 4, 4),
+        ]
+
     def _record_readback_for_direction(self, cmd, direction: str) -> None:
         """Scatter device-local ghost bytes → sender_staging_<direction>."""
         staging = self.staging_buffers[f"sender_staging_{direction}"]
+        if self._halo_frame == 2:
+            for seg in self.halo_transport_segments(direction, sending=True):
+                vkCmdCopyBuffer(cmd, self.buffers[seg.buffer_name].handle, staging.handle, 1, [VkBufferCopy(
+                    srcOffset=seg.device_offset, dstOffset=seg.staging_offset, size=seg.size)])
+            return
         for seg in self._transport_segments[direction]:
+            if self._halo_frame == 1 and seg.region == "outer":
+                continue            # V7_HALO_BASELINE: the outer replica region is not packed, so not moved
             src_buf = self.buffers[seg.buffer_name]
             region = VkBufferCopy(
                 srcOffset=seg.device_offset,
@@ -3062,8 +3157,15 @@ class SphSimulatorV7:
         not [send_count_offset] — sender's count slot becomes receiver's
         ghost_recv_*_count slot."""
         staging = self.staging_buffers[f"receiver_staging_{direction}"]
+        if self._halo_frame == 2:
+            for seg in self.halo_transport_segments(direction, sending=False):
+                vkCmdCopyBuffer(cmd, staging.handle, self.buffers[seg.buffer_name].handle, 1, [VkBufferCopy(
+                    srcOffset=seg.staging_offset, dstOffset=seg.device_offset, size=seg.size)])
+            return
         recv_overrides = self._recv_status_overrides[direction]
         for seg in self._transport_segments[direction]:
+            if self._halo_frame == 1 and seg.region == "outer":
+                continue            # V7_HALO_BASELINE: see _record_readback_for_direction
             dst_buf = self.buffers[seg.buffer_name]
             if seg.buffer_name == "global_status":
                 dst_offset = recv_overrides[seg.device_offset]
@@ -3890,6 +3992,24 @@ class SphSimulatorV7:
         """V5 phase A: predict + update_voxel + (per-direction: reset ghost_send_count
         + ghost_send dispatch + readback vkCmdCopyBuffer + compute→host barrier).
         signal 3N+1 at submit."""
+        if self._halo_frame == 2:
+            # V7_HALO_BASELINE, second frame: no predict, no packing - only the new densities go out
+            cmd = self._allocate_oneshot_cmd()
+            vkBeginCommandBuffer(cmd, VkCommandBufferBeginInfo(
+                flags=VK_COMMAND_BUFFER_USAGE_SIMULTANEOUS_USE_BIT))
+            self._record_compute_barrier(cmd)
+            for direction in ("leading", "trailing"):
+                if direction not in self._transport_segments:
+                    continue
+                self._bind_pipeline_and_sets(cmd, f"halo_density_send_{direction}")
+                # one thread per slot of the direction's whole ghost pool (replica slots and migrant slots;
+                # _per_ghost_pid_dispatch_count covers the migrant slots only)
+                capacities = self.case.capacities
+                pool_size = (capacities.leading_ghost_pool_size if direction == "leading"
+                             else capacities.trailing_ghost_pool_size)
+                vkCmdDispatch(cmd, (pool_size + capacities.workgroup_size - 1) // capacities.workgroup_size, 1, 1)
+            vkEndCommandBuffer(cmd)
+            return cmd
         cmd = self._allocate_oneshot_cmd()
         vkBeginCommandBuffer(cmd, VkCommandBufferBeginInfo(
             flags=VK_COMMAND_BUFFER_USAGE_SIMULTANEOUS_USE_BIT))
@@ -3982,11 +4102,14 @@ class SphSimulatorV7:
         # E39 B4 (V7_DEEP_WALL_SKIP): the deep-wall marker of this step's lists (update_voxel, phase A), for the
         # two interior kernels below. Here rather than in phase A: the transfer chain starts at phase_a_done, and
         # the marker reads only own voxels' lists (the upload writes the ghost range).
-        self._record_deep_wall_marker(cmd, tick="b_deep_wall_marker_end")
+        if self._halo_frame != 2:
+            self._record_deep_wall_marker(cmd, tick="b_deep_wall_marker_end")
 
         per_p = self._per_own_particle_dispatch_count()
 
-        if self._fused_correction_density_active():
+        if self._halo_frame == 2:
+            pass        # V7_HALO_BASELINE, second frame: the interior force only (below)
+        elif self._fused_correction_density_active():
             # E39 B1: correction_interior + density_deep_interior in one traversal (one band width, so the same
             # particles; a particle's density reads only its own L, computed in the same invocation). Exit
             # barrier: phase C's band pass and force read L / scratch.
@@ -4013,7 +4136,9 @@ class SphSimulatorV7:
             self._record_compute_barrier(cmd)
             self._bench_tick(cmd, "b_density_deep_interior_end")
 
-        if _CASCADE_FORCE and self._band_overlap_active():
+        if self._halo_frame == 1:
+            pass        # V7_HALO_BASELINE, first frame: the interior force hides the second exchange instead
+        elif _CASCADE_FORCE and self._band_overlap_active():
             # E39 B3 (V7_BAND_OVERLAP): only the plan's phase B segment of force_deep_interior_scratch (none when it
             # has 0 workgroups); the other segments run in phase C next to the band kernels. Phase B then ends with
             # correction_density_interior's exit barrier above.
@@ -4060,6 +4185,24 @@ class SphSimulatorV7:
               inside_particle_index now has own-frame pid values, not the
               peer-frame scratch left over from Phase A's ghost_send).
         See docs/sph_v5_design.md §5.3 + §7."""
+        if self._halo_frame == 2:
+            # V7_HALO_BASELINE, second frame: the upload put the neighbour's new (rho, P) into the inner replica
+            # region and the migrants' into halo_inbox; the departed particles take theirs, then the band's force
+            cmd = self._allocate_oneshot_cmd()
+            vkBeginCommandBuffer(cmd, VkCommandBufferBeginInfo(
+                flags=VK_COMMAND_BUFFER_USAGE_SIMULTANEOUS_USE_BIT))
+            self._force_deep_recorded_groups = 0
+            self._record_transfer_to_compute_barrier(cmd)
+            if self.case.capacities.departed_pool_size > 0 and self._transport_segments:
+                self._bind_pipeline_and_sets(cmd, "halo_density_apply")
+                vkCmdDispatch(cmd, self._per_departed_dispatch_count(), 1, 1)
+                self._record_compute_barrier(cmd)
+            per_band_force = self._per_band_dispatch_count(self.band_widths[2])
+            if per_band_force > 0:
+                self._bind_pipeline_and_sets(cmd, "force_boundary_band")
+                vkCmdDispatch(cmd, per_band_force, 1, 1)
+            vkEndCommandBuffer(cmd)
+            return cmd
         cmd = self._allocate_oneshot_cmd()
         vkBeginCommandBuffer(cmd, VkCommandBufferBeginInfo(
             flags=VK_COMMAND_BUFFER_USAGE_SIMULTANEOUS_USE_BIT))
@@ -4178,6 +4321,12 @@ class SphSimulatorV7:
         # E39 B3: a V7_BAND_OVERLAP plan may pair a force_deep segment with the copy pass
         self._record_density_scratch_to_primary_copy(cmd, overlap_pair=True)
         self._bench_tick(cmd, "c_density_end")
+        if self._halo_frame == 1:
+            # V7_HALO_BASELINE, first frame ends here: the band's force waits for the second exchange
+            vkEndCommandBuffer(cmd)
+            if self.bench is not None:
+                self.bench.end_phase_c_region()
+            return cmd
         if not _CASCADE_FORCE:
             # E37 wall_boundary adami without cascading force: force_all below is the first force of the frame
             # (with it, phase B ran the wall pass). E40 (a peer): + the band pass for the inner ghost column's
@@ -4291,10 +4440,21 @@ class SphSimulatorV7:
         self.transfer_upload_cmds_odd = {}
         self._fast_ready = False
 
+        halo_baseline = _HALO_BASELINE and bool(self._transport_segments)
+        if halo_baseline and (self.step_trace_parity or self.bench is not None):
+            raise ValueError("V7_HALO_BASELINE=1: the odd-frame command buffers are the step's second frame; "
+                             "no --anatomy / --phase-trace / --step-trace")
+        self._halo_frame = 1 if halo_baseline else 0
         self._set_step_trace_parity(0)
         self.phase_a_cmd = self._record_phase_a_cmd()
         self.phase_b_cmd = self._record_phase_b_cmd()
         self.phase_c_cmd = self._record_phase_c_cmd(0)
+        if halo_baseline:
+            self._halo_frame = 2
+            self.phase_a_cmd_odd = self._record_phase_a_cmd()
+            self.phase_b_cmd_odd = self._record_phase_b_cmd()
+            self.phase_c_cmd_odd = self._record_phase_c_cmd(0)
+            self._halo_frame = 1
         if self.step_trace_parity:
             # E29: identical work, odd-frame timestamp slots.
             self._set_step_trace_parity(1)
@@ -4318,6 +4478,12 @@ class SphSimulatorV7:
                     self._record_transfer_readback_cmd(direction))
                 self.transfer_upload_cmds_odd[direction] = (
                     self._record_transfer_upload_cmd(direction))
+            if halo_baseline:
+                self._halo_frame = 2
+                self.transfer_readback_cmds_odd[direction] = self._record_transfer_readback_cmd(direction)
+                self.transfer_upload_cmds_odd[direction] = self._record_transfer_upload_cmd(direction)
+                self._halo_frame = 1
+        self._halo_frame = 0
         self._set_step_trace_parity(0)
 
         n_dir = len(self._transport_segments)

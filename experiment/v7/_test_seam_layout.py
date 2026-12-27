@@ -1140,6 +1140,24 @@ def _glsl_fragments(text: str) -> list:
     return fragments
 
 
+def _without_macro(text: str, macro: str) -> str:
+    """The source as the preprocessor leaves it without -D<macro>: every '#ifdef <macro>' block is reduced to its
+    '#else' part (such blocks hold no other conditional). Branch v15-single-layer-baseline: the checks below are
+    about the paper's build of ghost_send_lanes.comp, not its HALO_BASELINE build."""
+    kept, state = [], None
+    for line in text.split(chr(10)):
+        stripped = line.strip()
+        if state is None and stripped == f"#ifdef {macro}":
+            state = "dropped"
+        elif state == "dropped" and stripped == "#else":
+            state = "kept"
+        elif state is not None and stripped == "#endif":
+            state = None
+        elif state != "dropped":
+            kept.append(line)
+    return chr(10).join(kept)
+
+
 def _glsl_function_body(text: str, signature: str) -> str:
     """The body of the function whose definition starts with signature (balanced braces)."""
     start = text.index(signature)
@@ -1231,7 +1249,8 @@ def check_ghost_send_lanes(failures: list) -> None:
     # ---- shader text
     shader_directory = pathlib.Path(__file__).resolve().parent / "shaders"
     old_shader = (shader_directory / "ghost_send.comp").read_text(encoding="utf-8")
-    new_shader = (shader_directory / "ghost_send_lanes.comp").read_text(encoding="utf-8")
+    new_shader = _without_macro((shader_directory / "ghost_send_lanes.comp").read_text(encoding="utf-8"),
+                                "HALO_BASELINE")
     new_code = re.sub(r"//[^\n]*", "", new_shader)
     main_body = _glsl_function_body(new_code, "void main() {")
     mapping_patterns = (

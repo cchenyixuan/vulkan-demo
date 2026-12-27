@@ -3,7 +3,7 @@
 // (V7_HALO_BASELINE=1; the comparison scheme of claude/v15_halo_baseline_plan.md).
 // Included only by the HALO_BASELINE builds of ghost_send_lanes.comp and
 // install_migrations.comp and by halo_density_send.comp / halo_density_apply.comp;
-// the paper's modules do not know these bindings.
+// the paper's modules do not know these bindings (set 3, 15-18: 10 is deep_wall_skip.glsl's record).
 //
 // One step is two frames. Frame 1 exchanges the seam column's replicas (rho_n)
 // and the migrants; frame 2 exchanges the new (rho, P) of exactly those
@@ -23,16 +23,16 @@
 //   halo_departed_slot  departed-pool slot -> halo_slot_index of the migrant slot that particle left through
 // ============================================================================
 
-layout(std430, set = 3, binding = 10) buffer HaloSlotPidBuffer {
+layout(std430, set = 3, binding = 15) buffer HaloSlotPidBuffer {
     uint halo_slot_pid[];
 };
-layout(std430, set = 3, binding = 11) buffer HaloOutboxBuffer {
+layout(std430, set = 3, binding = 16) buffer HaloOutboxBuffer {
     vec2 halo_outbox[];
 };
-layout(std430, set = 3, binding = 12) buffer HaloInboxBuffer {
+layout(std430, set = 3, binding = 17) buffer HaloInboxBuffer {
     vec2 halo_inbox[];
 };
-layout(std430, set = 3, binding = 13) buffer HaloDepartedSlotBuffer {
+layout(std430, set = 3, binding = 18) buffer HaloDepartedSlotBuffer {
     uint halo_departed_slot[];
 };
 
