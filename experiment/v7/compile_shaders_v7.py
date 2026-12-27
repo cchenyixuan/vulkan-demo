@@ -55,6 +55,9 @@ V7_SPV_DIR = V7_SHADER_DIR + "/spv"
 # is the same SPIR-V as before.
 SHADER_VARIANTS = (
     ("correction_deep_wall_skip", "correction.comp", ("DEEP_WALL_SKIP",)),
+    # V7_HALO_BASELINE (branch v15-single-layer-baseline): the single-layer / two-exchange comparison scheme
+    ("ghost_send_lanes_halo_baseline", "ghost_send_lanes.comp", ("HALO_BASELINE",)),
+    ("install_migrations_halo_baseline", "install_migrations.comp", ("HALO_BASELINE",)),
     ("density_deep_wall_skip", "density.comp", ("DEEP_WALL_SKIP",)),
     # E39 B1: the fused correction + density kernel with B4's deep-wall skip
     ("correction_density_deep_wall_skip", "correction_density.comp", ("DEEP_WALL_SKIP",)),

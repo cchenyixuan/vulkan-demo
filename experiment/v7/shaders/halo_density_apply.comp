@@ -1,0 +1,26 @@
+#version 460
+#extension GL_GOOGLE_include_directive : enable
+
+#include "common.glsl"
+#include "helpers.glsl"
+#include "halo_baseline.glsl"
+
+// ============================================================================
+// halo_density_apply.comp - V7_HALO_BASELINE, phase C of the second frame of a
+// step, before the force of the band: this step's departed particles (own
+// particles that migrated to a neighbour in the first frame and stay in the
+// inner ghost column's lists as neighbours for this step) take the
+// (rho_{n+1}, P_{n+1}) their new owner computed. The value arrived in
+// halo_inbox at the migrant slot the particle left through
+// (halo_departed_slot, written by ghost_send). The inner replicas' new density
+// needs no kernel: the transport wrote it into density_pressure directly.
+// One thread per departed-pool slot.
+// ============================================================================
+
+layout(local_size_x_id = 51) in;
+
+void main() {
+    uint departed_slot = gl_GlobalInvocationID.x;
+    if (departed_slot >= min(departed_count, DEPARTED_POOL_SIZE)) return;
+    density_pressure[departed_first_pid() + departed_slot] = halo_inbox[halo_departed_slot[departed_slot]];
+}

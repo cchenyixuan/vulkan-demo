@@ -1,0 +1,52 @@
+#version 460
+#extension GL_GOOGLE_include_directive : enable
+
+#include "common.glsl"
+#include "helpers.glsl"
+#include "halo_baseline.glsl"
+
+// ============================================================================
+// halo_density_send.comp - V7_HALO_BASELINE, phase A of the second frame of a
+// step: fill this direction's outbox with the new (rho, P) the neighbour is
+// waiting for. One thread per ghost-pool slot of the direction.
+//
+//   inner replica slot r < replica_inner_send_<direction>_count:
+//       the own particle this slab packed there in the first frame
+//       (halo_slot_pid, written by ghost_send) -> its (rho_{n+1}, P_{n+1}),
+//       final since the first frame's band density pass and copy;
+//   migrant slot m < ghost_recv_<direction>_count:
+//       the neighbour's former particle this slab installed in the first frame
+//       -> its (rho_{n+1}, P_{n+1}); (0, 0) if the install dropped it.
+//
+// The transport then puts the replica range into the neighbour's
+// density_pressure at its inner replica region (the same slot order) and the
+// migrant range into its halo_inbox.
+// ============================================================================
+
+layout(constant_id = 90) const uint GHOST_DIRECTION = 0u;
+
+layout(local_size_x_id = 51) in;
+
+void main() {
+    uint pool_slot = gl_GlobalInvocationID.x;
+    uint pool_size = (GHOST_DIRECTION == 0u) ? LEADING_GHOST_POOL_SIZE : TRAILING_GHOST_POOL_SIZE;
+    if (pool_slot >= pool_size) return;
+    uint entry = halo_slot_index(GHOST_DIRECTION, pool_slot);
+
+    if (pool_slot < REPLICA_REGION_SIZE) {
+        uint sent = (GHOST_DIRECTION == 0u) ? replica_inner_send_leading_count
+                                            : replica_inner_send_trailing_count;
+        if (pool_slot < min(sent, REPLICA_REGION_SIZE)) {
+            halo_outbox[entry] = density_pressure[halo_slot_pid[entry]];
+        }
+        return;
+    }
+
+    uint migrant_offset = migrant_region_offset();
+    if (pool_slot < migrant_offset) return;                 // the outer replica region: nothing is packed there
+    uint migrant_slot = pool_slot - migrant_offset;
+    uint received = (GHOST_DIRECTION == 0u) ? ghost_recv_leading_count : ghost_recv_trailing_count;
+    if (migrant_slot >= min(received, pool_size - migrant_offset)) return;
+    uint installed_particle_id = halo_slot_pid[entry];
+    halo_outbox[entry] = (installed_particle_id != 0u) ? density_pressure[installed_particle_id] : vec2(0.0);
+}

@@ -87,6 +87,12 @@
 
 #include "common.glsl"
 #include "helpers.glsl"
+#ifdef HALO_BASELINE
+// V7_HALO_BASELINE (build ghost_send_lanes_halo_baseline): the single-layer / two-exchange comparison scheme.
+// Only the inner replica layer is packed; every packed replica's source pid and every departed particle's
+// migrant slot are recorded for the second exchange (halo_baseline.glsl).
+#include "halo_baseline.glsl"
+#endif
 
 layout(constant_id = 90) const uint GHOST_DIRECTION                   = 0u;
 layout(constant_id = 91) const uint BOUNDARY_VOXEL_X_LOCAL            = 0u;
@@ -125,7 +131,11 @@ void copy_recomputed_fields(uint destination_particle_id, uint source_particle_i
 // V7_KEEP_DEPARTED: keep a sender-side copy of an outgoing migrant. Must run
 // BEFORE the source slot is killed. ghost_voxel_id is the voxel (in THIS GPU's
 // extended grid) the particle drifted into.
+#ifdef HALO_BASELINE
+void store_departed(uint source_particle_id, uint ghost_voxel_id, uint migrant_pool_slot) {
+#else
 void store_departed(uint source_particle_id, uint ghost_voxel_id) {
+#endif
     uint departed_slot = atomicAdd(departed_count, 1u);
     atomicMax(peak_departed_count, departed_slot + 1u);
     if (departed_slot >= DEPARTED_POOL_SIZE) {
@@ -139,6 +149,9 @@ void store_departed(uint source_particle_id, uint ghost_voxel_id) {
     density_pressure[departed_particle_id]             = density_pressure[source_particle_id];
     material[departed_particle_id]                     = material[source_particle_id];
     copy_recomputed_fields(departed_particle_id, source_particle_id);
+#ifdef HALO_BASELINE
+    halo_departed_slot[departed_slot] = halo_slot_index(GHOST_DIRECTION, migrant_pool_slot);
+#endif
 }
 
 // ---- GHOST_LAYERS = 2 ----------------------------------------------------------
@@ -245,6 +258,10 @@ void copy_replica(uint layer_index, uint y, uint z, uint base_slot, uint slot_in
     if (!COMPACT_GHOST_LISTS) {
         inside_particle_index[outbox_voxel_id * MAX_PARTICLES_PER_VOXEL + slot_index] = peer_destination_particle_id;
     }
+#ifdef HALO_BASELINE
+    halo_slot_pid[halo_slot_index(GHOST_DIRECTION, layer_index * REPLICA_REGION_SIZE + base_slot + slot_index)] =
+        source_particle_id;
+#endif
 }
 
 // Leader of layer 0: ghost_send.comp's migrant loop of send_two_layers.
@@ -292,7 +309,12 @@ void send_migrants_two_layers(uint y, uint z) {
             density_pressure[my_destination_particle_id]             = density_pressure[source_particle_id];
             material[my_destination_particle_id]                     = material[source_particle_id];
             copy_recomputed_fields(my_destination_particle_id, source_particle_id);
+#ifdef HALO_BASELINE
+            if (DEPARTED_POOL_SIZE > 0u) store_departed(source_particle_id, ghost_voxel_id,
+                                                        migrant_region_offset() + base_slot + slot_index);
+#else
             if (DEPARTED_POOL_SIZE > 0u) store_departed(source_particle_id, ghost_voxel_id);
+#endif
             position_voxel_id[source_particle_id] = vec4(0.0);
             velocity_mass[source_particle_id]     = vec4(0.0);
         }
@@ -428,7 +450,12 @@ void send_single_layer_migrations(uint y, uint z, uint base_slot, uint replica_c
         copy_recomputed_fields(my_destination_particle_id, source_particle_id);
 
         // V7_KEEP_DEPARTED: keep a local copy for this step's seam sweeps.
+#ifdef HALO_BASELINE
+        // the single-layer (v5) packet: not used by the baseline, which runs the two-layer layout
+        if (DEPARTED_POOL_SIZE > 0u) store_departed(source_particle_id, sender_ghost_voxel_id, 0u);
+#else
         if (DEPARTED_POOL_SIZE > 0u) store_departed(source_particle_id, sender_ghost_voxel_id);
+#endif
 
         // Mark the migrating own pid dead in own SoA. .w == 0 is the dead
         // sentinel for hot kernels; mass == 0 marks the slot unallocated.
@@ -442,7 +469,11 @@ void send_single_layer_migrations(uint y, uint z, uint base_slot, uint replica_c
 
 void main() {
     uint face_voxel_count     = GRID_DIMENSION_Y * GRID_DIMENSION_Z;
+#ifdef HALO_BASELINE
+    uint layer_count          = 1u;      // only the seam column is packed; the outer layer's groups do nothing
+#else
     uint layer_count          = (GHOST_LAYERS >= 2u) ? GHOST_LAYERS : 1u;
+#endif
     uint groups_per_workgroup = gl_WorkGroupSize.x / GHOST_SEND_LANES;
     uint group_in_workgroup   = gl_LocalInvocationID.x / GHOST_SEND_LANES;
     uint lane_index           = gl_LocalInvocationID.x % GHOST_SEND_LANES;

@@ -91,6 +91,11 @@
 
 #include "common.glsl"
 #include "helpers.glsl"
+#ifdef HALO_BASELINE
+// V7_HALO_BASELINE (build install_migrations_halo_baseline): record where every arriving migrant was installed,
+// so that the second exchange can send its new density back (halo_baseline.glsl); 0 = not installed.
+#include "halo_baseline.glsl"
+#endif
 
 layout(constant_id = 90) const uint GHOST_DIRECTION = 0u;
 //   0 = leading recv  (walks set 0 leading ghost-pid range)
@@ -142,6 +147,10 @@ void main() {
 
     // Classify by voxel_id in .w field (sender pre-encoded in receiver's frame).
     uint vid = uint(round(position_voxel_id[gpid].w));
+#ifdef HALO_BASELINE
+    uint halo_entry = halo_slot_index(GHOST_DIRECTION, migrant_region_offset() + thread_id);
+    halo_slot_pid[halo_entry] = 0u;
+#endif
 
     // Single check covers DEAD (vid == 0; is_own_voxel false because vid > LEADING
     // requires vid > 0) and REPLICA (vid > 0 but in receiver's ghost range).
@@ -219,6 +228,9 @@ void main() {
         return;
     }
     inside_particle_index[vid * MAX_PARTICLES_PER_VOXEL + slot] = own_pid;
+#ifdef HALO_BASELINE
+    halo_slot_pid[halo_entry] = own_pid;
+#endif
 
     // ------------------------------------------------------------------------
     // Mark ghost slot consumed. Defensive: prevents accidental double-install
