@@ -99,6 +99,14 @@ void process_particle(uint self_particle_id) {
     MaterialParameters self_params = material_parameters[material[self_particle_id]];
     bool self_is_boundary = (self_params.kind == MATERIAL_BOUNDARY);
     bool density_active = (self_params.kind != MATERIAL_INLET) && !(WALL_ADAMI && self_is_boundary);
+#ifdef ADAMI_WALL_SELF_SKIP
+    // The adami builds of numerics.wall_density_diffusion none / pressure: an adami wall particle as self does
+    // nothing here. Its density and pressure are the wall pass's (density_active is false above), and no kernel
+    // reads a wall's correction matrix, density gradient or kernel sum (force returns for a wall self; every
+    // neighbour read is position, velocity, mass, density, pressure). The plain builds still traverse its
+    // neighbours for those three: in a dam break that is up to a third of this kernel's time.
+    if (WALL_ADAMI && self_is_boundary) return;
+#endif
 
 #ifdef DEEP_WALL_SKIP
     // E39 B4: correction_deep_wall_skip's and density_deep_wall_skip's decision

@@ -56,10 +56,11 @@ for case.yaml numerics.wall_density_diffusion (adami walls): none = ADAMI_NO_WAL
 the delta density diffusion), pressure = ADAMI_WALL_DIFFUSION_PRESSURE (a wall neighbour enters at rho0 + p_w / c0^2),
 each plain and with DEEP_WALL_SKIP. The default (rest) loads the modules listed before, which keep their bytes
 (recompiled and compared).
-4b3f85c255ce0c761d4a579230266882db1e7737e2ccf1fb29d52799ebd6a0cd    90204  correction_density_deep_wall_skip_no_wall_diffusion.comp.spv  (correction_density.comp -DDEEP_WALL_SKIP -DADAMI_NO_WALL_DIFFUSION)
-7fd8c0fda039f1a24abdeb20174c0343e0176b2d6e934dbf62e9787aecd7c8b4    90620  correction_density_deep_wall_skip_wall_diffusion_pressure.comp.spv  (correction_density.comp -DDEEP_WALL_SKIP -DADAMI_WALL_DIFFUSION_PRESSURE)
-130c8b4ecf132fc1313c157a1913ed93331712d1957e1a6e8b78b048e7c62314    58604  correction_density_no_wall_diffusion.comp.spv  (correction_density.comp -DADAMI_NO_WALL_DIFFUSION)
-39facb4d68e96e1dacaa0828a2b463a55da6d39c999279d088bbbd33d83c5d0e    59020  correction_density_wall_diffusion_pressure.comp.spv  (correction_density.comp -DADAMI_WALL_DIFFUSION_PRESSURE)
+  (2026-12-27: the none / pressure builds also carry -DADAMI_WALL_SELF_SKIP: an adami wall particle as self is not traversed)
+2659c7a5d18a6e19f5713f36a25cec376bbaa94c7e116b63f0210754c526eb0a    90492  correction_density_deep_wall_skip_no_wall_diffusion.comp.spv  (correction_density.comp -DDEEP_WALL_SKIP -DADAMI_NO_WALL_DIFFUSION -DADAMI_WALL_SELF_SKIP)
+cd349ba58cd853dd28dd3c48a8147046cbb02619e1d1762ca227c5e24c5d5996    90908  correction_density_deep_wall_skip_wall_diffusion_pressure.comp.spv  (correction_density.comp -DDEEP_WALL_SKIP -DADAMI_WALL_DIFFUSION_PRESSURE -DADAMI_WALL_SELF_SKIP)
+a59f3713a2daff5261a358b7f709ca0e71bab5db40731d5b1ae099d9b46d781c    58892  correction_density_no_wall_diffusion.comp.spv  (correction_density.comp -DADAMI_NO_WALL_DIFFUSION -DADAMI_WALL_SELF_SKIP)
+e83a416218b895dfa4ea2f0a76a2f90446eb844a2f3e87e36d2c0333c48ea38e    59308  correction_density_wall_diffusion_pressure.comp.spv  (correction_density.comp -DADAMI_WALL_DIFFUSION_PRESSURE -DADAMI_WALL_SELF_SKIP)
 
 note (2026-12-27, N-slab dynamic load balancing, branch v13-dynamic-balance): every compute module once more with
 -DDYNAMIC_GRID (<name>_dynamic_grid): the grid origin in x, the column count and ghost_send's seam constants
@@ -72,11 +73,11 @@ before keep their bytes (recompiled and compared).
 a4264e32a8f1610c380f732064a7997dbcc360c30a79b3ae6e16ae9fb653c99e     2676  bootstrap_half_kick_dynamic_grid.comp.spv  (bootstrap_half_kick.comp -DDYNAMIC_GRID)
 7115077c8f6f2ea2fb292755b64ae916629986abd528461bc9688886bb5fe073    55532  correction_deep_wall_skip_dynamic_grid.comp.spv  (correction.comp -DDEEP_WALL_SKIP -DDYNAMIC_GRID)
 dd959c021cd6a74395a00558e04d2ab449749d910f20c85935027638716fe711    91288  correction_density_deep_wall_skip_dynamic_grid.comp.spv  (correction_density.comp -DDEEP_WALL_SKIP -DDYNAMIC_GRID)
-3991ca40a9db5651e891f34df792f976e1505ca1c04d369e712c52c244985c0b    92024  correction_density_deep_wall_skip_no_wall_diffusion_dynamic_grid.comp.spv  (correction_density.comp -DDEEP_WALL_SKIP -DADAMI_NO_WALL_DIFFUSION -DDYNAMIC_GRID)
-8939adcaabf803bbf9f6afb15d8c2a7383680bfa7f3f1461091fce24f81f849d    92440  correction_density_deep_wall_skip_wall_diffusion_pressure_dynamic_grid.comp.spv  (correction_density.comp -DDEEP_WALL_SKIP -DADAMI_WALL_DIFFUSION_PRESSURE -DDYNAMIC_GRID)
+acab03dfda6176924cf8016a0f14f6d8cbea32382fdcfde25f134e7b8c885688    92312  correction_density_deep_wall_skip_no_wall_diffusion_dynamic_grid.comp.spv  (correction_density.comp -DDEEP_WALL_SKIP -DADAMI_NO_WALL_DIFFUSION -DDYNAMIC_GRID -DADAMI_WALL_SELF_SKIP)
+b2b43565268f8635b9bac3344d10524a4c7dcd7256040a8d1f15d9fbe82c3d1e    92728  correction_density_deep_wall_skip_wall_diffusion_pressure_dynamic_grid.comp.spv  (correction_density.comp -DDEEP_WALL_SKIP -DADAMI_WALL_DIFFUSION_PRESSURE -DDYNAMIC_GRID -DADAMI_WALL_SELF_SKIP)
 7f3984899a7772b5d3e3c77496694ae9b3beaa54ac13f99ad0f6f36553697f1d    58720  correction_density_dynamic_grid.comp.spv  (correction_density.comp -DDYNAMIC_GRID)
-201c5954e9601ba52d9b1b790ce2b78bbcddca3dc6d462035268b3ae332b2c84    59456  correction_density_no_wall_diffusion_dynamic_grid.comp.spv  (correction_density.comp -DADAMI_NO_WALL_DIFFUSION -DDYNAMIC_GRID)
-10b2ceebc4e5b5ce328c497544ef28db55d80f6c3d8cac80a66bd5c4bae23bef    59872  correction_density_wall_diffusion_pressure_dynamic_grid.comp.spv  (correction_density.comp -DADAMI_WALL_DIFFUSION_PRESSURE -DDYNAMIC_GRID)
+08c1ff499d678cebe6cba5346e52dbe8a405416c5030b350de51f2696c12703b    59744  correction_density_no_wall_diffusion_dynamic_grid.comp.spv  (correction_density.comp -DADAMI_NO_WALL_DIFFUSION -DDYNAMIC_GRID -DADAMI_WALL_SELF_SKIP)
+e21c59633fa36f2cb0ac9ad6070316c12c7af192b397099de0f49bb1dcab7b39    60160  correction_density_wall_diffusion_pressure_dynamic_grid.comp.spv  (correction_density.comp -DADAMI_WALL_DIFFUSION_PRESSURE -DDYNAMIC_GRID -DADAMI_WALL_SELF_SKIP)
 7f45a8ca08d4218398e843d3e74bddd68cd44f4b10b03a3336363e906c5472e0    38356  correction_dynamic_grid.comp.spv  (correction.comp -DDYNAMIC_GRID)
 3b090adb72a27c78e7bfdbb9802416a5a2f7035b35070d4a77b0aa418f858d07     5516  deep_wall_marker_dynamic_grid.comp.spv  (deep_wall_marker.comp -DDYNAMIC_GRID)
 3dcd185c5ed01094ca0bd9a77a6d192f790852598bc2e1b1da9ae5f48db263d9     6360  defrag_dynamic_grid.comp.spv  (defrag.comp -DDYNAMIC_GRID)
