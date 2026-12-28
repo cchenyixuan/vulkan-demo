@@ -1,0 +1,13 @@
+case,trial,configuration,cards,steps,seconds,steps_per_s,lost,overflow_total,moves,cut_first,cut_last,outside_domain_last,loop_ended,exit,log
+dambreak3d_dx222_adami,1,one_card,gpu0,11554,955.44,12.092857740936113,0,0,,,,,2026/12/28 18:13:30.056192,0,runs/dambreak3d_dx222_adami__one_card__gpu0__t1.log
+dambreak3d_dx222_adami,1,one_card,gpu1,11554,960.99,12.023017929426945,3,0,,,,,2026/12/28 18:13:36.060155,1,runs/dambreak3d_dx222_adami__one_card__gpu1__t1.log
+dambreak3d_dx222_adami,1,two_static,gpu01,11554,621.9,18.57854960604599,0,0,,,,,2026/12/28 18:24:09.502286,0,runs/dambreak3d_dx222_adami__two_static__gpu01__t1.log
+dambreak3d_dx222_adami,1,two_balanced,gpu01,11554,538.46,21.457489878542507,0,0,17,23,45,0,2026/12/28 18:33:18.924830,0,runs/dambreak3d_dx222_adami__two_balanced__gpu01__t1.log
+dambreak3d_dx222_adami,2,one_card,gpu0,11554,952.37,12.131839516154436,0,0,,,,,2026/12/28 18:49:23.728615,0,runs/dambreak3d_dx222_adami__one_card__gpu0__t2.log
+dambreak3d_dx222_adami,2,one_card,gpu1,11554,960.31,12.031531484624757,0,0,,,,,2026/12/28 18:49:31.736107,0,runs/dambreak3d_dx222_adami__one_card__gpu1__t2.log
+dambreak3d_dx222_adami,2,two_static,gpu01,11554,622.6,18.55766141985223,1,0,,,,,2026/12/28 19:00:04.177331,1,runs/dambreak3d_dx222_adami__two_static__gpu01__t2.log
+dambreak3d_dx222_adami,2,two_balanced,gpu01,11554,538.54,21.45430237308278,0,0,17,23,45,0,2026/12/28 19:09:14.579721,0,runs/dambreak3d_dx222_adami__two_balanced__gpu01__t2.log
+dambreak3d_dx222_adami,3,one_card,gpu0,11554,953.71,12.11479380524478,1,0,,,,,2026/12/28 19:25:21.465026,1,runs/dambreak3d_dx222_adami__one_card__gpu0__t3.log
+dambreak3d_dx222_adami,3,one_card,gpu1,11554,960.17,12.033285772311153,0,0,,,,,2026/12/28 19:25:27.471335,0,runs/dambreak3d_dx222_adami__one_card__gpu1__t3.log
+dambreak3d_dx222_adami,3,two_static,gpu01,11554,622.65,18.55617120372601,1,0,,,,,2026/12/28 19:36:00.890139,1,runs/dambreak3d_dx222_adami__two_static__gpu01__t3.log
+dambreak3d_dx222_adami,3,two_balanced,gpu01,11554,538.67,21.449124696010546,0,0,17,23,45,0,2026/12/28 19:45:11.272222,0,runs/dambreak3d_dx222_adami__two_balanced__gpu01__t3.log

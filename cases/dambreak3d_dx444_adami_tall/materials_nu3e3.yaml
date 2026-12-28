@@ -1,0 +1,11 @@
+schema_version: 1
+
+dam_water:
+  kind: fluid
+  rest_density: 1000.0
+  viscosity: 3.000000e-03
+
+dam_wall:
+  kind: boundary
+  rest_density: 1000.0
+  viscosity: 3.000000e-03

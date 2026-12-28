@@ -360,12 +360,14 @@ def dam_break_column_densities(positions: np.ndarray, material_group: np.ndarray
     one of the dam-break problem, e.g. Colagrossi & Landrini 2003 for the column without a back wall; cosh in
     place of exp puts the back wall in). A start from the hydrostatic pressure, which this field is not, sends a
     pressure wave through the column that a weakly compressible fluid between rigid walls keeps for a long time.
-    Gravity must point along -z and the column must span the tank in y (the field has no y). Faces are taken half
-    a spacing outside the outermost particles. Other kinds keep their rest density."""
+    Gravity must point along -z (3-D; the column must span the tank in y, the field has no y) or along -y (2-D, the
+    plane of the flow is x-y; "z" of the formula is then y). Faces are taken half a spacing outside the outermost
+    particles. Other kinds keep their rest density."""
     gravity_vector = np.asarray(gravity, dtype=np.float64)
     magnitude = float(np.linalg.norm(gravity_vector))
-    if magnitude == 0.0 or abs(gravity_vector[2] + magnitude) > 1e-9 * magnitude:
-        raise ValueError("physics.initial_state: dam_break needs gravity along -z")
+    vertical = int(np.argmax(np.abs(gravity_vector)))
+    if magnitude == 0.0 or vertical == 0 or abs(gravity_vector[vertical] + magnitude) > 1e-9 * magnitude:
+        raise ValueError("physics.initial_state: dam_break needs gravity along -z, or along -y in 2-D")
     groups = np.asarray(material_group, dtype=np.int64)
     rest = np.array([material.rest_density for material in materials], dtype=np.float64)
     eos = np.array([material.eos_constant for material in materials], dtype=np.float64)
@@ -374,11 +376,12 @@ def dam_break_column_densities(positions: np.ndarray, material_group: np.ndarray
     if not fluid.any():
         return densities.astype(np.float32)
     points = np.asarray(positions, dtype=np.float64)[fluid]
-    back, floor = points[:, 0].min() - 0.5 * spacing, points[:, 2].min() - 0.5 * spacing
+    back, floor = points[:, 0].min() - 0.5 * spacing, points[:, vertical].min() - 0.5 * spacing
     length = points[:, 0].max() + 0.5 * spacing - back
-    height = points[:, 2].max() + 0.5 * spacing - floor
+    height = points[:, vertical].max() + 0.5 * spacing - floor
     # the field depends on (x, z) only: evaluate it once per lattice position of the cross-section
-    keys = np.round(np.stack([points[:, 0] - back, points[:, 2] - floor], axis=1) / (1e-3 * spacing)).astype(np.int64)
+    keys = np.round(np.stack([points[:, 0] - back, points[:, vertical] - floor], axis=1)
+                    / (1e-3 * spacing)).astype(np.int64)
     unique, inverse = np.unique(keys, axis=0, return_inverse=True)
     x, z = unique[:, 0] * 1e-3 * spacing, unique[:, 1] * 1e-3 * spacing
     series = np.zeros(unique.shape[0])

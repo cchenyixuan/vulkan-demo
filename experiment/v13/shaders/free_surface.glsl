@@ -51,6 +51,40 @@
 //     included) is below 0.98: a region that has thinned by 2 % is not thinned
 //     further.
 //
+//  5. No density deficit at a free-surface particle. The uncorrected continuity
+//     equation of item 2 obeys d ln(rho_i) / dt = d C_i / dt, C_i = sum_j V_j W_ij:
+//     a particle whose neighbourhood empties (a film that is stretched, a particle
+//     that leaves a wall or the water body) loses density with it, down to
+//     exp(-0.95) rho0 = 386 kg/m^3 when alone, and the equation of state turns that
+//     into a tension of the order of 100 kPa. That tension pulls a thin film into
+//     the wall it lies on (dam break, 2.22 mm: up to 6,300 fluid particles inside
+//     the obstacle's wall layers, some thrown out at 9 to 18 m/s and lost) and
+//     makes detached particles collide violently when they meet water again.
+//     Every step, after the continuity equation, a free-surface particle's density
+//     is reinitialised (Rezavand, Zhang & Hu 2022, Comput. Phys. Commun. 281,
+//     108507, eq. 2.17, their rule for free-surface flows):
+//         rho_i = s_i + max(0, rho*_i - s_i) rho0 / rho*_i,   s_i = rho0 min(C_i, 1)
+//     rho* = the continuity equation's density, C_i with the particle itself. The
+//     emptier the neighbourhood, the faster a deficit (or an excess) is removed;
+//     a particle on its own returns to rho0. The paper applies it to every
+//     particle; here a particle inside the fluid keeps the continuity equation's
+//     density untouched.
+//     (Tried and not used: the pressure of free-surface particles clamped at zero
+//     with the density left alone - a particle with a deficit then meets no
+//     resistance until the deficit is filled, and runs deep into walls and water;
+//     the density clamped at rho0 from below - adds energy, 1.1 % after the
+//     impact on the obstacle.)
+//
+//  6. A wall does not pull on the fluid: a fluid-wall pair enters the pressure
+//     force with max(P_i + P_w, 0) (force.comp). With adami walls P_w is the
+//     neighbouring fluid's own pressure, so a film in slight tension would be
+//     drawn towards the wall particles by twice its tension. Ramachandran & Puri
+//     (2019, Comput. Fluids, arXiv:1612.05901, section 4.8) clamp the wall
+//     pressure at zero in their dam break so that the fluid does not stick to
+//     the walls; with the wall pressure alone clamped the particle's own tension
+//     still acts (measured: the intrusion drops by a quarter to a third instead
+//     of vanishing), hence the pair.
+//
 // The thresholds are the papers' values, not fitted to this solver (0.4 is
 // quoted from memory of Sun et al. 2017 and still to be checked against the
 // paper; 0.75 and 0.98 are checked).
@@ -123,6 +157,14 @@ vec3 limit_shift_at_free_surface(vec3 particle_shift, vec3 kernel_gradient_sum, 
     }
     if (concentration < INTERIOR_CONCENTRATION_MINIMUM) return vec3(0.0);
     return particle_shift;
+}
+
+// Item 5: the density of a free-surface particle after the continuity step. continuity_density: rho*.
+// concentration: C_i = sum_j V_j W_ij with the particle itself.
+float reinitialised_free_surface_density(float continuity_density, float concentration, float rest_density) {
+    float summation_density = rest_density * min(concentration, 1.0);
+    return summation_density
+         + max(0.0, continuity_density - summation_density) * rest_density / continuity_density;
 }
 
 #endif  // FREE_SURFACE_GLSL_INCLUDED

@@ -242,7 +242,12 @@ void process_particle(uint self_particle_id) {
                     // particle at negative pressure feels pressure differences only, so nothing ties the level of
                     // the pressure under a free surface to zero (dam break: the whole column 0.3 to 0.6 rho g H
                     // too low).
-                    float pressure_combined = neighbor_pressure + self_pressure;
+                    // A wall does not pull on the fluid (free_surface.glsl, item 6): a fluid-wall pair enters with
+                    // max(P_i + P_w, 0).
+                    bool neighbor_is_wall =
+                        material_parameters[material[neighbor_particle_id]].kind == MATERIAL_BOUNDARY;
+                    float pressure_sum = neighbor_pressure + self_pressure;
+                    float pressure_combined = neighbor_is_wall ? max(pressure_sum, 0.0) : pressure_sum;
 #else
                     float pressure_combined =
                         (self_pressure > 0.0 || near_surface)
@@ -253,6 +258,26 @@ void process_particle(uint self_particle_id) {
                                 * kernel_gradient_corrected;
 
                     // ==== Viscosity (Morris) ================================
+#ifdef WALL_FREE_SLIP
+                    // numerics.wall_slip: free - no viscous pair between a fluid particle and a wall particle
+                    // (Adami et al. 2012, section 2.3: "the viscous interaction ... is simply omitted"). The wall
+                    // pair enters with the factor 0 instead of a branch around the term, and the no-slip dummy
+                    // velocity is not read (nothing here uses it): the sum is the same, and on an RTX 5090 the
+                    // second sweep of the 2.22 mm dam break takes 30.0 ms per step instead of 33.5 ms with the
+                    // branch (2026-12-28, claude/free_surface_dam_break.md section 6).
+#ifdef FREE_SURFACE
+                    float viscous_pair_factor = neighbor_is_wall ? 0.0 : 1.0;      // read once for the pair above
+#else
+                    float viscous_pair_factor =
+                        (material_parameters[material[neighbor_particle_id]].kind != MATERIAL_BOUNDARY) ? 1.0 : 0.0;
+#endif
+                    a_viscosity +=
+                        (viscous_pair_factor * morris_coefficient) * viscosity_uniform * neighbor_volume_dynamic
+                        * dot(self_velocity - neighbor_velocity,
+                              position_difference_neighbor_to_self)
+                        / (distance * distance + EPS_H_SQUARED)
+                        * kernel_gradient_corrected;
+#else
                     // wall_boundary adami: a wall neighbour enters with its no-slip dummy velocity
                     // 2 u_w - u~_w (wall_extrapolate.comp, this step), not its stored velocity.
                     vec3 viscous_neighbor_velocity = neighbor_velocity;
@@ -260,17 +285,13 @@ void process_particle(uint self_particle_id) {
                             && material_parameters[material[neighbor_particle_id]].kind == MATERIAL_BOUNDARY) {
                         viscous_neighbor_velocity = wall_dummy_velocity[neighbor_particle_id].xyz;
                     }
-#ifdef WALL_FREE_SLIP
-                    // numerics.wall_slip: free - no viscous pair between a fluid particle and a wall particle
-                    // (Adami et al. 2012, section 2.3: "the viscous interaction ... is simply omitted")
-                    if (material_parameters[material[neighbor_particle_id]].kind != MATERIAL_BOUNDARY)
-#endif
                     a_viscosity +=
                         morris_coefficient * viscosity_uniform * neighbor_volume_dynamic
                         * dot(self_velocity - viscous_neighbor_velocity,
                               position_difference_neighbor_to_self)
                         / (distance * distance + EPS_H_SQUARED)
                         * kernel_gradient_corrected;
+#endif
 
                     // ==== Particle shifting (PST) ===========================
                     // Gated by USE_PST spec const: glslc -O DCE-removes the entire
