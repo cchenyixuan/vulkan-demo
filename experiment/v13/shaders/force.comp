@@ -3,6 +3,12 @@
 #include "common.glsl"
 #include "helpers.glsl"
 #include "wall_boundary.glsl"
+#ifdef FREE_SURFACE
+// numerics.free_surface: true (compile_shaders_v13.py variant force_free_surface): no kernel gradient correction
+// for a free-surface particle, the symmetric pressure form for every particle, the shift limited at the free
+// surface and where the fluid has thinned. See the file.
+#include "free_surface.glsl"
+#endif
 
 // ============================================================================
 // force.comp - δ-plus WCSPH acceleration + particle shifting (stage 5).
@@ -154,6 +160,16 @@ void process_particle(uint self_particle_id) {
     vec3 a_viscosity         = vec3(0.0);
     vec3 particle_shift_main = vec3(0.0);
     vec3 particle_shift_anti = vec3(0.0);
+#ifdef FREE_SURFACE
+    // The smallest eigenvalue of the renormalisation matrix from the stored inverse (the first sweep writes it
+    // with and without KCG). A free-surface particle (free_surface.glsl) takes no kernel gradient correction in
+    // any term of this kernel; the first sweep's FREE_SURFACE builds decide the same way for the continuity
+    // equation.
+    float self_smallest_eigenvalue =
+        smallest_eigenvalue_of_correction_matrix(unpack_correction_inverse(self_particle_id));
+    if (self_smallest_eigenvalue <= FREE_SURFACE_EIGENVALUE_TANGENTIAL) self_correction_matrix = mat3(1.0);
+    vec3 kernel_gradient_sum = vec3(0.0);   // Σ_j ∇W̃_ij V: the direction of the surface normal
+#endif
 
     // ========================================================================
     // Loop-invariant constants (all pair-averaged quantities uniform in V0).
@@ -221,10 +237,18 @@ void process_particle(uint self_particle_id) {
                     // Symmetric (P_i + P_j) form when self is compressive (P_i > 0);
                     // anti-symmetric (P_j - P_i) otherwise to suppress tensile
                     // instability in the interior.
+#ifdef FREE_SURFACE
+                    // numerics.free_surface: the symmetric form for every particle. With the switch below, a
+                    // particle at negative pressure feels pressure differences only, so nothing ties the level of
+                    // the pressure under a free surface to zero (dam break: the whole column 0.3 to 0.6 rho g H
+                    // too low).
+                    float pressure_combined = neighbor_pressure + self_pressure;
+#else
                     float pressure_combined =
                         (self_pressure > 0.0 || near_surface)
                             ? (neighbor_pressure + self_pressure)
                             : (neighbor_pressure - self_pressure);
+#endif
                     a_pressure -= neighbor_volume_dynamic * pressure_combined / self_density
                                 * kernel_gradient_corrected;
 
@@ -236,6 +260,11 @@ void process_particle(uint self_particle_id) {
                             && material_parameters[material[neighbor_particle_id]].kind == MATERIAL_BOUNDARY) {
                         viscous_neighbor_velocity = wall_dummy_velocity[neighbor_particle_id].xyz;
                     }
+#ifdef WALL_FREE_SLIP
+                    // numerics.wall_slip: free - no viscous pair between a fluid particle and a wall particle
+                    // (Adami et al. 2012, section 2.3: "the viscous interaction ... is simply omitted")
+                    if (material_parameters[material[neighbor_particle_id]].kind != MATERIAL_BOUNDARY)
+#endif
                     a_viscosity +=
                         morris_coefficient * viscosity_uniform * neighbor_volume_dynamic
                         * dot(self_velocity - viscous_neighbor_velocity,
@@ -279,6 +308,9 @@ void process_particle(uint self_particle_id) {
                         float anti_scalar = (distance / delta_x_uniform) * PST_ANTI_SHIFT_COEFFICIENT;
                         particle_shift_anti +=
                             pst_base_factor * anti_scalar * kernel_gradient_corrected * volume_ij_uniform;
+#ifdef FREE_SURFACE
+                        kernel_gradient_sum += kernel_gradient_corrected * volume_ij_uniform;
+#endif
                     }
                 }
             }
@@ -307,6 +339,12 @@ void process_particle(uint self_particle_id) {
         blend_weight *= blend_weight;  // ^4
         particle_shift = blend_weight * particle_shift_main
                        + (1.0 - blend_weight) * particle_shift_anti;
+#ifdef FREE_SURFACE
+        // The kernel sum of the first sweep leaves the particle itself out; the concentration counts it.
+        particle_shift = limit_shift_at_free_surface(
+            particle_shift, kernel_gradient_sum, self_smallest_eigenvalue,
+            self_kernel_sum + (self_mass / self_density) * evaluate_kernel(0.0));
+#endif
     } else {
         particle_shift = vec3(0.0);
     }

@@ -64,7 +64,7 @@ def parse_log(text: str) -> dict:
 
 
 def run_configuration(case_directory: pathlib.Path, configuration: str, trial: int, steps: int, out: pathlib.Path,
-                      limit_seconds: float) -> list[dict]:
+                      limit_seconds: float, case_file: str = "case.yaml") -> list[dict]:
     """Start every entry of the configuration at once, wait for all; one row per entry."""
     environment = dict(os.environ)
     for key in [key for key in environment if key.startswith("V13_")]:
@@ -75,7 +75,7 @@ def run_configuration(case_directory: pathlib.Path, configuration: str, trial: i
     for label, runner_arguments in CONFIGURATIONS[configuration]:
         log_path = out / "runs" / f"{case_directory.name}__{configuration}__{label}__t{trial}.log"
         log_path.parent.mkdir(parents=True, exist_ok=True)
-        command = [sys.executable, RUNNER, "--case", str(case_directory / "case.yaml"), "--warmup", "0",
+        command = [sys.executable, RUNNER, "--case", str(case_directory / case_file), "--warmup", "0",
                    "--max-steps", str(steps), "--defrag-cadence", "500", "--no-seam-check"] + runner_arguments
         log = open(log_path, "w", encoding="utf-8")
         log.write("# " + " ".join(command[1:]) + "\n")
@@ -202,6 +202,8 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--out", required=True)
     parser.add_argument("--case", default="cases/dambreak3d_dx222_adami")
+    parser.add_argument("--case-file", default="case.yaml",
+                        help="the case variant inside --case (case_free_surface.yaml: the free-surface scheme)")
     parser.add_argument("--steps", type=int, default=11554)
     parser.add_argument("--trials", type=int, default=3)
     parser.add_argument("--first-trial", type=int, default=1)
@@ -231,7 +233,8 @@ def main() -> int:
                 for trial in range(arguments.first_trial, arguments.first_trial + arguments.trials):
                     for configuration in configurations:
                         for row in run_configuration(REPO_ROOT / arguments.case, configuration, trial,
-                                                     arguments.steps, out, arguments.limit_seconds):
+                                                     arguments.steps, out, arguments.limit_seconds,
+                                                     arguments.case_file):
                             writer.writerow({field: row.get(field, "") for field in FIELDS})
                             handle.flush()
                             print(f"trial {trial} {configuration} {row['cards']}: {row.get('seconds', '-')} s, "

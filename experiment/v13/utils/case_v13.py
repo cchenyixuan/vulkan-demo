@@ -64,6 +64,7 @@ class PhysicsConstants:
 
 WALL_DENSITY_DIFFUSION_CHOICES = ("rest", "none", "pressure")     # case.yaml numerics.wall_density_diffusion
 WALL_BOUNDARY_CHOICES = ("simple", "adami")     # case.yaml numerics.wall_boundary (E37)
+WALL_SLIP_CHOICES = ("no_slip", "free")     # case.yaml numerics.wall_slip
 
 
 @dataclass
@@ -97,6 +98,22 @@ class NumericsConstants:
     # For free-surface flows under gravity only: in a closed domain the rho0 walls are what holds the mean
     # density (2-D cavity, 80,000 steps: 999.997 with rest, 997.87 with none, 999.12 with pressure).
     wall_density_diffusion: str = "rest"
+    # case.yaml numerics.free_surface: false (default: the builds and the bytes as before) or true - the scheme
+    # for a flow with a free surface (shaders/free_surface.glsl, the FREE_SURFACE builds of force.comp and of the
+    # fused first sweep): a particle whose renormalisation matrix has a smallest eigenvalue <= 0.75 is a free-surface
+    # particle and takes no kernel gradient correction; the pressure term is P_i + P_j for every particle; the
+    # shift is the delta-plus-SPH rule of Sun et al. 2017 (none below 0.4, only along the surface up to 0.75) with
+    # Krimi et al.'s 2020 guard (none inside the fluid where sum W V < 0.98). Without it the shift inflates the
+    # water body (dam break: level 10 to 17 % too high against DualSPHysics); closed domains cannot show that.
+    # With adami walls it needs wall_density_diffusion none or pressure (a wall at rho0 is a sink of density under
+    # hydrostatic pressure), and the run should start from the pressure the fluid has (physics.initial_state).
+    free_surface: bool = False
+    # case.yaml numerics.wall_slip: "no_slip" (default: a wall particle enters the viscous term with its own
+    # velocity, an adami wall with its no-slip dummy velocity) or "free" - no viscous pair between a fluid and a
+    # wall particle (Adami et al. 2012, section 2.3). For flows whose wall boundary layer the spacing cannot
+    # resolve (a dam break of water: with no-slip walls and nu = 1e-3 the tongue loses 30 % of the kinetic energy
+    # by 0.43 s against DualSPHysics). Build variant WALL_FREE_SLIP of force.comp.
+    wall_slip: str = "no_slip"
 
 
 @dataclass

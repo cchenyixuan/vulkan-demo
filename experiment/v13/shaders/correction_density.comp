@@ -6,6 +6,11 @@
 #ifdef DEEP_WALL_SKIP
 #include "deep_wall_skip.glsl"
 #endif
+#ifdef FREE_SURFACE
+// numerics.free_surface: true (the *_free_surface builds): no kernel gradient correction in the continuity
+// equation of a free-surface particle. See the file.
+#include "free_surface.glsl"
+#endif
 
 // ============================================================================
 // correction_density.comp - E39 B1 (audit H01, V13_FUSED_CORRECTION_DENSITY):
@@ -311,6 +316,17 @@ void process_particle(uint self_particle_id) {
         inverse_xx = 1.0; inverse_yy = 1.0; inverse_zz = 1.0;
         inverse_xy = 0.0; inverse_xz = 0.0; inverse_yz = 0.0;
     }
+#ifdef FREE_SURFACE
+    // numerics.free_surface: a free-surface particle takes the uncorrected sums, as in force.comp's FREE_SURFACE
+    // build, which reads the same six stored entries.
+    if (smallest_eigenvalue_of_correction_matrix(mat3(
+            vec3(inverse_xx, inverse_xy, inverse_xz),
+            vec3(inverse_xy, inverse_yy, inverse_yz),
+            vec3(inverse_xz, inverse_yz, inverse_zz))) <= FREE_SURFACE_EIGENVALUE_TANGENTIAL) {
+        inverse_xx = 1.0; inverse_yy = 1.0; inverse_zz = 1.0;
+        inverse_xy = 0.0; inverse_xz = 0.0; inverse_yz = 0.0;
+    }
+#endif
     float density_rate = inverse_xx * density_rate_diagonal.x
                        + inverse_yy * density_rate_diagonal.y
                        + inverse_xy * density_rate_off_diagonal.x;

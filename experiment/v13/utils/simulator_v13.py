@@ -1915,6 +1915,24 @@ class SphSimulatorV13:
                     and shader_name in ("correction_density", "correction_density_deep_wall_skip")):
                 file_name = shader_name + {"none": "_no_wall_diffusion",
                                            "pressure": "_wall_diffusion_pressure"}[wall_diffusion]
+            # numerics.free_surface: true - the FREE_SURFACE builds of both sweeps under the plain keys
+            if self.case.numerics.free_surface:
+                if _SWEEP_SHADOW or _SINGLE_SWEEP:
+                    raise ValueError("numerics.free_surface: true: the sorted-copy and the one-sweep kernels have "
+                                     "no such build (V13_SWEEP_SHADOW=0, V13_SINGLE_SWEEP=0)")
+                if not self._fused_correction_density_active():
+                    raise ValueError("numerics.free_surface: true needs the fused correction + density kernel "
+                                     "(V13_FUSED_CORRECTION_DENSITY=1): density.comp has no such build")
+                if shader_name in ("force", "force_segment", "correction_density",
+                                   "correction_density_deep_wall_skip"):
+                    file_name += "_free_surface"
+            # numerics.wall_slip: free - force.comp's WALL_FREE_SLIP builds under the plain keys
+            if self.case.numerics.wall_slip == "free":
+                if _SWEEP_SHADOW or _SINGLE_SWEEP:
+                    raise ValueError("numerics.wall_slip: free: the sorted-copy and the one-sweep kernels have no "
+                                     "such build (V13_SWEEP_SHADOW=0, V13_SINGLE_SWEEP=0)")
+                if shader_name in ("force", "force_segment"):
+                    file_name += "_free_slip"
             if self.dynamic_grid:
                 # V13 N-slab balancing: every compute module's -DDYNAMIC_GRID build under the plain key
                 file_name += "_dynamic_grid"

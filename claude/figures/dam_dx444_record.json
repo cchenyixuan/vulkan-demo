@@ -1,0 +1,207 @@
+{
+ "definition": "(the same for every code). Coordinates start at the inner faces of the tank. In a vertical plane\ny = const the fluid particles within 4 spacings of the plane are counted in cells of 2 x 2 spacings in (x, z). A\ncell is wet when it holds at least half the particles of the rest lattice. The free surface over a column x is the\ntop of the longest unbroken run of wet cells of that column: spray and thin tongues above a gap are left out, and\nso is a gap at the floor (a boundary model may keep the fluid a few spacings off the wall), by the same rule for\nevery code. Two planes: the side plane halfway between a side wall and the obstacle (the flow there passes the\nobstacle), and the centre plane (through the obstacle). The front is the far end, in the side plane, of the water\nbody that starts at the back wall: the last wet column before the first gap of more than one dry column.",
+ "times": {
+  "0.1168": {
+   "this work, as submitted": 0.11684210526315789,
+   "this work, free-surface scheme": 0.11684210526315789,
+   "DualSPHysics, equal settings": 0.11688,
+   "DualSPHysics, its own settings": 0.116868
+  },
+  "0.2337": {
+   "this work, as submitted": 0.23368421052631577,
+   "this work, free-surface scheme": 0.23368421052631577,
+   "DualSPHysics, equal settings": 0.233697,
+   "DualSPHysics, its own settings": 0.233688
+  },
+  "0.3505": {
+   "this work, as submitted": 0.3505263157894737,
+   "this work, free-surface scheme": 0.3505263157894737,
+   "DualSPHysics, equal settings": 0.350565,
+   "DualSPHysics, its own settings": 0.350533
+  },
+  "0.4284": {
+   "this work, as submitted": 0.4284210526315789,
+   "this work, free-surface scheme": 0.4284210526315789,
+   "DualSPHysics, equal settings": 0.42845,
+   "DualSPHysics, its own settings": 0.428429
+  }
+ },
+ "front": {
+  "this work, as submitted": {
+   "time": [
+    0.0,
+    0.038947368421052626,
+    0.07789473684210525,
+    0.11684210526315789,
+    0.1557894736842105,
+    0.19473684210526315,
+    0.23368421052631577,
+    0.2726315789473684,
+    0.311578947368421,
+    0.3505263157894737,
+    0.3894736842105263,
+    0.4284210526315789
+   ],
+   "front": [
+    0.3996,
+    0.44400000000000006,
+    0.49728000000000006,
+    0.5772,
+    0.64824,
+    0.7104,
+    0.7992,
+    0.9057600000000001,
+    0.9856800000000001,
+    1.08336,
+    1.1544,
+    1.27872
+   ],
+   "fluid_particles": [
+    930240,
+    930240,
+    930240,
+    930240,
+    930240,
+    930240,
+    930240,
+    930240,
+    930240,
+    930240,
+    930240,
+    930240
+   ]
+  },
+  "this work, free-surface scheme": {
+   "time": [
+    0.0,
+    0.038947368421052626,
+    0.07789473684210525,
+    0.11684210526315789,
+    0.1557894736842105,
+    0.19473684210526315,
+    0.23368421052631577,
+    0.2726315789473684,
+    0.311578947368421,
+    0.3505263157894737,
+    0.3894736842105263,
+    0.4284210526315789
+   ],
+   "front": [
+    0.3996,
+    0.41736,
+    0.47064000000000006,
+    0.54168,
+    0.63048,
+    0.71928,
+    0.82584,
+    0.9324000000000001,
+    1.04784,
+    1.17216,
+    1.2876,
+    1.4208
+   ],
+   "fluid_particles": [
+    930240,
+    930240,
+    930240,
+    930240,
+    930240,
+    930240,
+    930240,
+    930240,
+    930240,
+    930240,
+    930240,
+    930240
+   ]
+  },
+  "DualSPHysics, equal settings": {
+   "time": [
+    0.0,
+    0.0389895,
+    0.07793,
+    0.11688,
+    0.155826,
+    0.194748,
+    0.233697,
+    0.272632,
+    0.311586,
+    0.350565,
+    0.389485,
+    0.42845
+   ],
+   "front": [
+    0.3996,
+    0.41736,
+    0.46176000000000006,
+    0.5328,
+    0.61272,
+    0.70152,
+    0.80808,
+    0.9057600000000001,
+    1.0212,
+    1.12776,
+    1.25208,
+    1.39416
+   ],
+   "fluid_particles": [
+    918000,
+    918000,
+    918000,
+    918000,
+    918000,
+    917934,
+    917776,
+    915640,
+    913250,
+    910722,
+    908179,
+    906990
+   ]
+  },
+  "DualSPHysics, its own settings": {
+   "time": [
+    0.0,
+    0.0389721,
+    0.0779105,
+    0.116868,
+    0.155831,
+    0.194777,
+    0.233688,
+    0.272651,
+    0.311602,
+    0.350533,
+    0.389506,
+    0.428429
+   ],
+   "front": [
+    0.3996,
+    0.41736,
+    0.46176000000000006,
+    0.52392,
+    0.60384,
+    0.70152,
+    0.7992,
+    0.8968800000000001,
+    1.00344,
+    1.11,
+    1.21656,
+    1.332
+   ],
+   "fluid_particles": [
+    918000,
+    918000,
+    918000,
+    918000,
+    918000,
+    918000,
+    918000,
+    918000,
+    918000,
+    918000,
+    918000,
+    918000
+   ]
+  }
+ }
+}

@@ -38,6 +38,7 @@ from experiment.v13.utils.case_v13 import (
     KIND_INLET,
     KIND_ROTOR,
     WALL_DENSITY_DIFFUSION_CHOICES,
+    WALL_SLIP_CHOICES,
     MaterialParameter,
     NumericsConstants,
     PhysicsConstants,
@@ -342,6 +343,58 @@ def hydrostatic_densities(positions: np.ndarray, material_group: np.ndarray, mat
     return densities.astype(np.float32)
 
 
+DAM_BREAK_SERIES_TERMS = 4000
+
+
+def dam_break_column_densities(positions: np.ndarray, material_group: np.ndarray, materials, gravity, power: float,
+                               spacing: float) -> np.ndarray:
+    """physics.initial_state: dam_break. A rectangular column of fluid at rest between a back wall (the low x side),
+    the floor, a free top and a free vertical face (the high x side), released at t = 0: every fluid particle gets
+    the density whose Tait pressure is the incompressible pressure of that instant. With u = 0 the pressure solves
+    Laplace's equation with p = 0 on the two free faces and dp/dn = rho g . n on the two walls:
+
+        p(x, z) = rho0 g (H - z) - (8 rho0 g H / pi^2) sum_n cos(k_n z) cosh(k_n x) / ((2 n + 1)^2 cosh(k_n L)),
+        k_n = (2 n + 1) pi / (2 H),
+
+    x from the back wall, z from the floor, L and H the column's length and height (the series is the classical
+    one of the dam-break problem, e.g. Colagrossi & Landrini 2003 for the column without a back wall; cosh in
+    place of exp puts the back wall in). A start from the hydrostatic pressure, which this field is not, sends a
+    pressure wave through the column that a weakly compressible fluid between rigid walls keeps for a long time.
+    Gravity must point along -z and the column must span the tank in y (the field has no y). Faces are taken half
+    a spacing outside the outermost particles. Other kinds keep their rest density."""
+    gravity_vector = np.asarray(gravity, dtype=np.float64)
+    magnitude = float(np.linalg.norm(gravity_vector))
+    if magnitude == 0.0 or abs(gravity_vector[2] + magnitude) > 1e-9 * magnitude:
+        raise ValueError("physics.initial_state: dam_break needs gravity along -z")
+    groups = np.asarray(material_group, dtype=np.int64)
+    rest = np.array([material.rest_density for material in materials], dtype=np.float64)
+    eos = np.array([material.eos_constant for material in materials], dtype=np.float64)
+    fluid = np.array([material.kind == KIND_FLUID for material in materials])[groups]
+    densities = rest[groups].copy()
+    if not fluid.any():
+        return densities.astype(np.float32)
+    points = np.asarray(positions, dtype=np.float64)[fluid]
+    back, floor = points[:, 0].min() - 0.5 * spacing, points[:, 2].min() - 0.5 * spacing
+    length = points[:, 0].max() + 0.5 * spacing - back
+    height = points[:, 2].max() + 0.5 * spacing - floor
+    # the field depends on (x, z) only: evaluate it once per lattice position of the cross-section
+    keys = np.round(np.stack([points[:, 0] - back, points[:, 2] - floor], axis=1) / (1e-3 * spacing)).astype(np.int64)
+    unique, inverse = np.unique(keys, axis=0, return_inverse=True)
+    x, z = unique[:, 0] * 1e-3 * spacing, unique[:, 1] * 1e-3 * spacing
+    series = np.zeros(unique.shape[0])
+    for term in range(DAM_BREAK_SERIES_TERMS):
+        odd = 2.0 * term + 1.0
+        wave = odd * np.pi / (2.0 * height)
+        # cosh(k x) / cosh(k L) without overflow
+        ratio = np.exp(wave * (x - length)) * (1.0 + np.exp(-2.0 * wave * x)) / (1.0 + np.exp(-2.0 * wave * length))
+        series += np.cos(wave * z) * ratio / (odd * odd)
+    reference = rest[groups][fluid]
+    pressure = reference * magnitude * ((height - z)[inverse.ravel()] - 8.0 * height / np.pi ** 2 * series[inverse.ravel()])
+    pressure = np.maximum(pressure, 0.0)       # the truncated series leaves values of order 1e-4 rho g H at the faces
+    densities[fluid] = reference * (1.0 + pressure / eos[groups][fluid]) ** (1.0 / power)
+    return densities.astype(np.float32)
+
+
 def load_case_v13(case_yaml_path: str | pathlib.Path) -> CaseV13:
     """Parse a V0/V1-style case.yaml into a CaseV13.
 
@@ -429,7 +482,15 @@ def load_case_v13(case_yaml_path: str | pathlib.Path) -> CaseV13:
         # no-slip, walls store rho0; one GPU only). Optional key.
         wall_boundary=str(nm.get("wall_boundary", "simple")),
         wall_density_diffusion=str(nm.get("wall_density_diffusion", "rest")),
+        free_surface=bool(nm.get("free_surface", False)),
+        wall_slip=str(nm.get("wall_slip", "no_slip")),
     )
+    if numerics.wall_slip not in WALL_SLIP_CHOICES:
+        raise ValueError(f"numerics.wall_slip: {numerics.wall_slip!r}, expected one of {', '.join(WALL_SLIP_CHOICES)}")
+    if numerics.free_surface and numerics.wall_boundary == "adami" and numerics.wall_density_diffusion == "rest":
+        raise ValueError("numerics.free_surface: true with adami walls needs numerics.wall_density_diffusion none "
+                         "(or pressure, one slab): a wall at rho0 in the density diffusion is a sink of density "
+                         "under hydrostatic pressure, and the water body is compacted (dam break: 10 % in 0.43 s)")
     if numerics.wall_density_diffusion not in WALL_DENSITY_DIFFUSION_CHOICES:
         raise ValueError(f"numerics.wall_density_diffusion: {numerics.wall_density_diffusion!r}, expected one of "
                          f"{', '.join(WALL_DENSITY_DIFFUSION_CHOICES)}")
@@ -545,14 +606,15 @@ def load_case_v13(case_yaml_path: str | pathlib.Path) -> CaseV13:
     transport = TransportConfig()
 
     initial_state = str(phys.get("initial_state", "uniform"))
-    if initial_state not in ("uniform", "hydrostatic"):
-        raise ValueError(f"physics.initial_state must be 'uniform' or 'hydrostatic', got {initial_state!r}")
+    if initial_state not in ("uniform", "hydrostatic", "dam_break"):
+        raise ValueError(f"physics.initial_state must be 'uniform', 'hydrostatic' or 'dam_break', "
+                         f"got {initial_state!r}")
     densities = None
-    if initial_state == "hydrostatic":
-        densities = hydrostatic_densities(positions, material_group, materials, gravity, power,
-                                          2.0 * particle_radius)
+    if initial_state != "uniform":
+        function = hydrostatic_densities if initial_state == "hydrostatic" else dam_break_column_densities
+        densities = function(positions, material_group, materials, gravity, power, 2.0 * particle_radius)
         fluid_rows = np.array([materials[group].kind == KIND_FLUID for group in material_group.tolist()])
-        print(f"[case_loader_v13] initial_state hydrostatic: fluid density "
+        print(f"[case_loader_v13] initial_state {initial_state}: fluid density "
               f"{float(densities[fluid_rows].min()):.4f} .. {float(densities[fluid_rows].max()):.4f} kg/m^3")
     initial = InitialParticles(
         positions=positions, velocities=velocities, material_group=material_group, densities=densities)
