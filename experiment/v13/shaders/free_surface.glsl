@@ -85,6 +85,24 @@
 //     still acts (measured: the intrusion drops by a quarter to a third instead
 //     of vanishing), hence the pair.
 //
+// Volume convention. The particle volume of this solver is calibrated so that the
+// kernel sum WITHOUT the particle itself is 1 on the rest lattice
+// (case_loader_v13._calibrate_particle_volume: V = 1 / sum_{j != i} W; 1.083 dx^3
+// in 3-D at h = 4 dx, 1.13 dx^2 in 2-D at h = 5 dx). The kernel gradient
+// correction absorbs that factor inside the fluid. The papers' quantities belong
+// to volumes whose kernel sum WITH the particle is 1 (dx^d on the lattice); the
+// ratio of the two volumes is f_i = 1 / (1 + V_i W(0))
+// (physical_volume_fraction below), and it enters three times:
+//     lambda_i      = f_i x (smallest eigenvalue of the stored matrix)
+//     C_i           = f_i x (kernel sum of the first sweep + V_i W(0))
+//     L_i           = f_i I for a free-surface particle (items 2 and 4: "no
+//                     correction" is the plain sum with the papers' volume)
+// so that lambda_i and C_i are 1 on the rest lattice and the plain sums of a
+// free-surface particle join the corrected ones of its interior neighbours without
+// a jump. (Until 2026-12-29 the factor was missing: lambda and C were 1.083 inside
+// the fluid, the 0.98 rule of item 4 practically never applied, and the plain sums
+// were 8.3 % too large.)
+//
 // The thresholds are the papers' values, not fitted to this solver (0.4 is
 // quoted from memory of Sun et al. 2017 and still to be checked against the
 // paper; 0.75 and 0.98 are checked).
@@ -105,8 +123,15 @@ const float FREE_SURFACE_EIGENVALUE_NO_SHIFT   = 0.4;
 const float FREE_SURFACE_EIGENVALUE_TANGENTIAL = 0.75;
 const float INTERIOR_CONCENTRATION_MINIMUM     = 0.98;
 
+// f_i of the volume convention above: the volume whose kernel sum with the particle itself is 1 on the rest
+// lattice, as a fraction of this solver's calibrated particle volume.
+float physical_volume_fraction(float particle_volume) {
+    return 1.0 / (1.0 + particle_volume * evaluate_kernel(0.0));
+}
+
 // Smallest eigenvalue of M_i from its stored symmetric inverse (2-D: of the xy
 // block; the zz entry is padding). 0 when the inverse is not positive definite.
+// In this solver's volume convention: multiply by physical_volume_fraction for lambda_i.
 float smallest_eigenvalue_of_correction_matrix(mat3 correction_matrix_inverse) {
     float largest_of_inverse;
     float smallest_of_inverse;
@@ -144,7 +169,7 @@ float smallest_eigenvalue_of_correction_matrix(mat3 correction_matrix_inverse) {
 }
 
 // particle_shift: the plain shift of this step. kernel_gradient_sum: sum_j grad W_ij V_j (any positive factor).
-// smallest_eigenvalue: lambda_i. concentration: sum_j W_ij V_j with the particle itself.
+// smallest_eigenvalue: lambda_i. concentration: C_i (both in the papers' volume convention, 1 on the rest lattice).
 vec3 limit_shift_at_free_surface(vec3 particle_shift, vec3 kernel_gradient_sum, float smallest_eigenvalue,
                                  float concentration) {
     if (smallest_eigenvalue < FREE_SURFACE_EIGENVALUE_NO_SHIFT) return vec3(0.0);
@@ -160,7 +185,7 @@ vec3 limit_shift_at_free_surface(vec3 particle_shift, vec3 kernel_gradient_sum, 
 }
 
 // Item 5: the density of a free-surface particle after the continuity step. continuity_density: rho*.
-// concentration: C_i = sum_j V_j W_ij with the particle itself.
+// concentration: C_i (the papers' volume convention, 1 on the rest lattice).
 float reinitialised_free_surface_density(float continuity_density, float concentration, float rest_density) {
     float summation_density = rest_density * min(concentration, 1.0);
     return summation_density

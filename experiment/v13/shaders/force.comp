@@ -164,10 +164,12 @@ void process_particle(uint self_particle_id) {
     // The smallest eigenvalue of the renormalisation matrix from the stored inverse (the first sweep writes it
     // with and without KCG). A free-surface particle (free_surface.glsl) takes no kernel gradient correction in
     // any term of this kernel; the first sweep's FREE_SURFACE builds decide the same way for the continuity
-    // equation.
-    float self_smallest_eigenvalue =
-        smallest_eigenvalue_of_correction_matrix(unpack_correction_inverse(self_particle_id));
-    if (self_smallest_eigenvalue <= FREE_SURFACE_EIGENVALUE_TANGENTIAL) self_correction_matrix = mat3(1.0);
+    // equation. free_surface.glsl, "Volume convention": lambda_i, the concentration and the plain sums carry the
+    // factor f_i of this solver's calibrated particle volume.
+    float volume_fraction = physical_volume_fraction(self_params.volume);
+    float self_smallest_eigenvalue = volume_fraction
+        * smallest_eigenvalue_of_correction_matrix(unpack_correction_inverse(self_particle_id));
+    if (self_smallest_eigenvalue <= FREE_SURFACE_EIGENVALUE_TANGENTIAL) self_correction_matrix = mat3(volume_fraction);
     vec3 kernel_gradient_sum = vec3(0.0);   // Σ_j ∇W̃_ij V: the direction of the surface normal
 #endif
 
@@ -361,10 +363,11 @@ void process_particle(uint self_particle_id) {
         particle_shift = blend_weight * particle_shift_main
                        + (1.0 - blend_weight) * particle_shift_anti;
 #ifdef FREE_SURFACE
-        // The kernel sum of the first sweep leaves the particle itself out; the concentration counts it.
+        // The kernel sum of the first sweep leaves the particle itself out; the concentration counts it, in the
+        // papers' volume convention (factor f_i).
         particle_shift = limit_shift_at_free_surface(
             particle_shift, kernel_gradient_sum, self_smallest_eigenvalue,
-            self_kernel_sum + (self_mass / self_density) * evaluate_kernel(0.0));
+            volume_fraction * (self_kernel_sum + (self_mass / self_density) * evaluate_kernel(0.0)));
 #endif
     } else {
         particle_shift = vec3(0.0);

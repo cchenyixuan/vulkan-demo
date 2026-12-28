@@ -700,6 +700,9 @@ def check_spirv_current(failures: list) -> bool:
               if not source.name.startswith("_")]
     builds += [(f"{variant}.comp", shader_directory / source_name, macros)
                for variant, source_name, macros in compile_shaders_v13.SHADER_VARIANTS]
+    # V13 N-slab balancing: the -DDYNAMIC_GRID build of every module and variant
+    builds += [(f"{variant}.comp", shader_directory / source_name, macros)
+               for variant, source_name, macros in compile_shaders_v13.dynamic_grid_builds()]
     with tempfile.TemporaryDirectory() as temporary:
         for name, source, macros in builds:
             output = pathlib.Path(temporary) / f"{name}.spv"

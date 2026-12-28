@@ -319,12 +319,14 @@ void process_particle(uint self_particle_id) {
 #ifdef FREE_SURFACE
     // numerics.free_surface: a free-surface particle takes the uncorrected sums, as in force.comp's FREE_SURFACE
     // build, which reads the same six stored entries.
-    bool self_at_free_surface = smallest_eigenvalue_of_correction_matrix(mat3(
+    // free_surface.glsl, "Volume convention": lambda_i and the plain sums carry the factor f_i.
+    float volume_fraction = physical_volume_fraction(self_params.volume);
+    bool self_at_free_surface = volume_fraction * smallest_eigenvalue_of_correction_matrix(mat3(
             vec3(inverse_xx, inverse_xy, inverse_xz),
             vec3(inverse_xy, inverse_yy, inverse_yz),
             vec3(inverse_xz, inverse_yz, inverse_zz))) <= FREE_SURFACE_EIGENVALUE_TANGENTIAL;
     if (self_at_free_surface) {
-        inverse_xx = 1.0; inverse_yy = 1.0; inverse_zz = 1.0;
+        inverse_xx = volume_fraction; inverse_yy = volume_fraction; inverse_zz = volume_fraction;
         inverse_xy = 0.0; inverse_xz = 0.0; inverse_yz = 0.0;
     }
 #endif
@@ -339,12 +341,13 @@ void process_particle(uint self_particle_id) {
 #ifdef FREE_SURFACE
     // numerics.free_surface, item 5 of free_surface.glsl: a free-surface particle's density is reinitialised after
     // the continuity step, so that it carries no deficit (and with it no tension) from an emptying neighbourhood.
-    // The kernel sum of this sweep leaves the particle itself out; the concentration counts it. Stored once, in
-    // place of store_density.
+    // The kernel sum of this sweep leaves the particle itself out; the concentration counts it, in the papers'
+    // volume convention (factor f_i). Stored once, in place of store_density.
     if (self_at_free_surface && self_params.kind == MATERIAL_FLUID) {
         float continuity_density = density_from_stored(self_stored_density + TIMESTEP * density_rate);
-        float concentration = kernel_sum
-                            + velocity_mass[self_particle_id].w / continuity_density * evaluate_kernel(0.0);
+        float concentration = volume_fraction
+                            * (kernel_sum
+                               + velocity_mass[self_particle_id].w / continuity_density * evaluate_kernel(0.0));
         float reinitialised_stored_density =
             reinitialised_free_surface_density(continuity_density, concentration, self_params.rest_density)
             - density_from_stored(0.0);
