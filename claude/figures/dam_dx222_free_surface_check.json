@@ -1,0 +1,695 @@
+{
+ "case": "cases/dambreak3d_dx222_adami/case_free_surface.yaml",
+ "steps": {
+  "2500": {
+   "time_s": 0.09736842105263158,
+   "cut_x_m": 0.20423989742994308,
+   "cut_column": 23.0,
+   "free_surface_at_cut_m": 0.27971999997436997,
+   "particles_per_card": [
+    4299951,
+    6722385
+   ],
+   "fluid_per_card": [
+    3544047,
+    3745953
+   ],
+   "fluid_range": {
+    "speed": [
+     0.0003637462729941327,
+     1.0823011131606708
+    ],
+    "pressure": [
+     -0.18770780117453817,
+     0.9160663596530841
+    ],
+    "density": [
+     -0.0472595214843774,
+     0.22868041992187838
+    ]
+   },
+   "seam_test": {
+    "speed": {
+     "second_difference_at_cut": 5.822081137762947e-05,
+     "spread_of_others": 9.544475012799289e-05,
+     "ratio": 0.9285327164999612,
+     "jump_at_cut": 0.009025526410407103,
+     "particles_per_column_minimum": 3890
+    },
+    "pressure": {
+     "second_difference_at_cut": -0.002050552452649179,
+     "spread_of_others": 0.0032214969381262086,
+     "ratio": 0.749414248904203,
+     "jump_at_cut": -0.004911627344236336,
+     "particles_per_column_minimum": 3890
+    },
+    "density": {
+     "second_difference_at_cut": -0.0005124725524866258,
+     "spread_of_others": 0.0008049579939605799,
+     "ratio": 0.7508358251380919,
+     "jump_at_cut": -0.0012253774496657488,
+     "particles_per_column_minimum": 3890
+    }
+   }
+  },
+  "5000": {
+   "time_s": 0.19473684210526315,
+   "cut_x_m": 0.2308797985315323,
+   "cut_column": 26.0,
+   "free_surface_at_cut_m": 0.23975999997436998,
+   "particles_per_card": [
+    4379815,
+    6642521
+   ],
+   "fluid_per_card": [
+    3578023,
+    3711977
+   ],
+   "fluid_range": {
+    "speed": [
+     0.0005314934013221738,
+     1.5268716198150034
+    ],
+    "pressure": [
+     -1.0523587898772324,
+     0.8699287457345458
+    ],
+    "density": [
+     -0.26665649414062687,
+     0.21723632812500338
+    ]
+   },
+   "seam_test": {
+    "speed": {
+     "second_difference_at_cut": -9.679323782089966e-05,
+     "spread_of_others": 8.942501255180627e-05,
+     "ratio": 0.8794813812898761,
+     "jump_at_cut": 0.01068723272655761,
+     "particles_per_column_minimum": 3006
+    },
+    "pressure": {
+     "second_difference_at_cut": 0.0015415345570709282,
+     "spread_of_others": 0.0019078618347144805,
+     "ratio": 0.9007776351786203,
+     "jump_at_cut": -0.0013828840910001805,
+     "particles_per_column_minimum": 3006
+    },
+    "density": {
+     "second_difference_at_cut": 0.0003868082292414754,
+     "spread_of_others": 0.00047696797920262547,
+     "ratio": 0.9043525409419672,
+     "jump_at_cut": -0.00034386232786752513,
+     "particles_per_column_minimum": 3006
+    }
+   }
+  },
+  "7500": {
+   "time_s": 0.2921052631578947,
+   "cut_x_m": 0.2663997858762741,
+   "cut_column": 30.0,
+   "free_surface_at_cut_m": 0.19535999997436998,
+   "particles_per_card": [
+    4396437,
+    6625899
+   ],
+   "fluid_per_card": [
+    3533461,
+    3756539
+   ],
+   "fluid_range": {
+    "speed": [
+     0.00043228898976390334,
+     3.330199462457405
+    ],
+    "pressure": [
+     -6.389538413851671,
+     1.8315501147514486
+    ],
+    "density": [
+     -1.6893554687499979,
+     0.4541442871093704
+    ]
+   },
+   "seam_test": {
+    "speed": {
+     "second_difference_at_cut": 1.3331022444773577e-05,
+     "spread_of_others": 0.00017260677169124295,
+     "ratio": 0.16820214732135472,
+     "jump_at_cut": 0.012050176071286,
+     "particles_per_column_minimum": 2289
+    },
+    "pressure": {
+     "second_difference_at_cut": -0.00085495504068131,
+     "spread_of_others": 0.0011608168439755122,
+     "ratio": 1.0407395915264661,
+     "jump_at_cut": -0.00363419292963707,
+     "particles_per_column_minimum": 2289
+    },
+    "density": {
+     "second_difference_at_cut": -0.00021293447758387318,
+     "spread_of_others": 0.0002912718756435994,
+     "ratio": 1.0355601277542683,
+     "jump_at_cut": -0.0009072601818723158,
+     "particles_per_column_minimum": 2289
+    }
+   }
+  },
+  "10000": {
+   "time_s": 0.3894736842105263,
+   "cut_x_m": 0.3196798861026764,
+   "cut_column": 36.0,
+   "free_surface_at_cut_m": 0.15317999997436998,
+   "particles_per_card": [
+    4428195,
+    6594141
+   ],
+   "fluid_per_card": [
+    3473443,
+    3816557
+   ],
+   "fluid_range": {
+    "speed": [
+     0.0007863765814844003,
+     5.486854783750737
+    ],
+    "pressure": [
+     -19.080196862513336,
+     12.16077728104024
+    ],
+    "density": [
+     -5.6762573242187475,
+     2.8087036132812493
+    ]
+   },
+   "seam_test": {
+    "speed": {
+     "second_difference_at_cut": 0.0002459144442793493,
+     "spread_of_others": 9.803888838807037e-05,
+     "ratio": 2.51664622988347,
+     "jump_at_cut": 0.012901937004519248,
+     "particles_per_column_minimum": 1815
+    },
+    "pressure": {
+     "second_difference_at_cut": -0.003035471036040127,
+     "spread_of_others": 0.0010919218409921618,
+     "ratio": 2.79682484883085,
+     "jump_at_cut": -0.004999280924396832,
+     "particles_per_column_minimum": 1815
+    },
+    "density": {
+     "second_difference_at_cut": -0.0007599202779976361,
+     "spread_of_others": 0.0002729610125807823,
+     "ratio": 2.7985237598869843,
+     "jump_at_cut": -0.0012502922144591172,
+     "particles_per_column_minimum": 1815
+    }
+   }
+  }
+ },
+ "zooms": {
+  "surface": {
+   "2500": {
+    "speed": {
+     "window_m": [
+      0.1598398974299431,
+      0.24863989742994308,
+      0.21755999997436998,
+      0.30635999997436997
+     ],
+     "fluid_particles_cut_by_the_plane": 1884,
+     "wall_particles_cut_by_the_plane": 0,
+     "fluid_particles_per_spacing_squared": 1.6383443449904036,
+     "white_means_no_particle_within_spacings": 1.25,
+     "raw_minimum": 0.16762324485810984,
+     "raw_maximum": 0.24741029883534604,
+     "scale": [
+      0.17007009995287822,
+      0.24525238890457035
+     ],
+     "percent_outside_scale": 2.0169851380042463
+    },
+    "pressure": {
+     "window_m": [
+      0.1598398974299431,
+      0.24863989742994308,
+      0.21755999997436998,
+      0.30635999997436997
+     ],
+     "fluid_particles_cut_by_the_plane": 1884,
+     "wall_particles_cut_by_the_plane": 0,
+     "fluid_particles_per_spacing_squared": 1.6383443449904036,
+     "white_means_no_particle_within_spacings": 1.25,
+     "raw_minimum": 0.003726243036844356,
+     "raw_maximum": 0.1906142638341377,
+     "scale": [
+      0.004010792522805528,
+      0.18156091622909667
+     ],
+     "percent_outside_scale": 1.9639065817409767
+    },
+    "density": {
+     "window_m": [
+      0.1598398974299431,
+      0.24863989742994308,
+      0.21755999997436998,
+      0.30635999997436997
+     ],
+     "fluid_particles_cut_by_the_plane": 1884,
+     "wall_particles_cut_by_the_plane": 0,
+     "fluid_particles_per_spacing_squared": 1.6383443449904036,
+     "white_means_no_particle_within_spacings": 1.25,
+     "raw_minimum": 0.0009277343749891642,
+     "raw_maximum": 0.0478393554687484,
+     "scale": [
+      -0.045562072753903234,
+      0.045562072753903234
+     ],
+     "percent_outside_scale": 1.0084925690021231
+    }
+   },
+   "5000": {
+    "speed": {
+     "window_m": [
+      0.1864797985315323,
+      0.2752797985315323,
+      0.17759999997436998,
+      0.26639999997436997
+     ],
+     "fluid_particles_cut_by_the_plane": 1570,
+     "wall_particles_cut_by_the_plane": 0,
+     "fluid_particles_per_spacing_squared": 1.397350763133192,
+     "white_means_no_particle_within_spacings": 1.25,
+     "raw_minimum": 0.21171228807802808,
+     "raw_maximum": 0.3254175365065277,
+     "scale": [
+      0.21561267818965987,
+      0.31442108706949207
+     ],
+     "percent_outside_scale": 2.038216560509554
+    },
+    "pressure": {
+     "window_m": [
+      0.1864797985315323,
+      0.2752797985315323,
+      0.17759999997436998,
+      0.26639999997436997
+     ],
+     "fluid_particles_cut_by_the_plane": 1570,
+     "wall_particles_cut_by_the_plane": 0,
+     "fluid_particles_per_spacing_squared": 1.397350763133192,
+     "white_means_no_particle_within_spacings": 1.25,
+     "raw_minimum": -0.003180856684271805,
+     "raw_maximum": 0.22814770696596326,
+     "scale": [
+      0.00021679959966281414,
+      0.21610190876147847
+     ],
+     "percent_outside_scale": 1.9745222929936306
+    },
+    "density": {
+     "window_m": [
+      0.1864797985315323,
+      0.2752797985315323,
+      0.17759999997436998,
+      0.26639999997436997
+     ],
+     "fluid_particles_cut_by_the_plane": 1570,
+     "wall_particles_cut_by_the_plane": 0,
+     "fluid_particles_per_spacing_squared": 1.397350763133192,
+     "white_means_no_particle_within_spacings": 1.25,
+     "raw_minimum": -0.0008117675781238454,
+     "raw_maximum": 0.05723876953125373,
+     "scale": [
+      -0.05422424316406693,
+      0.05422424316406693
+     ],
+     "percent_outside_scale": 1.019108280254777
+    }
+   },
+   "7500": {
+    "speed": {
+     "window_m": [
+      0.2219997858762741,
+      0.3107997858762741,
+      0.13319999997437,
+      0.22199999997436998
+     ],
+     "fluid_particles_cut_by_the_plane": 1526,
+     "wall_particles_cut_by_the_plane": 0,
+     "fluid_particles_per_spacing_squared": 1.3684516574246952,
+     "white_means_no_particle_within_spacings": 1.25,
+     "raw_minimum": 0.28286111953277954,
+     "raw_maximum": 0.4265410460105253,
+     "scale": [
+      0.289335248132918,
+      0.41957017287519865
+     ],
+     "percent_outside_scale": 2.0969855832241153
+    },
+    "pressure": {
+     "window_m": [
+      0.2219997858762741,
+      0.3107997858762741,
+      0.13319999997437,
+      0.22199999997436998
+     ],
+     "fluid_particles_cut_by_the_plane": 1526,
+     "wall_particles_cut_by_the_plane": 0,
+     "fluid_particles_per_spacing_squared": 1.3684516574246952,
+     "white_means_no_particle_within_spacings": 1.25,
+     "raw_minimum": -0.009298670308064283,
+     "raw_maximum": 0.24176542411719862,
+     "scale": [
+      -0.00573248607324695,
+      0.22899457408764817
+     ],
+     "percent_outside_scale": 2.0969855832241153
+    },
+    "density": {
+     "window_m": [
+      0.2219997858762741,
+      0.3107997858762741,
+      0.13319999997437,
+      0.22199999997436998
+     ],
+     "fluid_particles_cut_by_the_plane": 1526,
+     "wall_particles_cut_by_the_plane": 0,
+     "fluid_particles_per_spacing_squared": 1.3684516574246952,
+     "white_means_no_particle_within_spacings": 1.25,
+     "raw_minimum": -0.0023498535156263323,
+     "raw_maximum": 0.06064453125000924,
+     "scale": [
+      -0.057455444335946515,
+      0.057455444335946515
+     ],
+     "percent_outside_scale": 1.0484927916120577
+    }
+   },
+   "10000": {
+    "speed": {
+     "window_m": [
+      0.2752798861026764,
+      0.3640798861026764,
+      0.09101999997436999,
+      0.17981999997436998
+     ],
+     "fluid_particles_cut_by_the_plane": 1521,
+     "wall_particles_cut_by_the_plane": 0,
+     "fluid_particles_per_spacing_squared": 1.3501810061444997,
+     "white_means_no_particle_within_spacings": 1.25,
+     "raw_minimum": 0.37091859796677795,
+     "raw_maximum": 0.5211913066714807,
+     "scale": [
+      0.37843388183351273,
+      0.5164097359171154
+     ],
+     "percent_outside_scale": 2.10387902695595
+    },
+    "pressure": {
+     "window_m": [
+      0.2752798861026764,
+      0.3640798861026764,
+      0.09101999997436999,
+      0.17981999997436998
+     ],
+     "fluid_particles_cut_by_the_plane": 1521,
+     "wall_particles_cut_by_the_plane": 0,
+     "fluid_particles_per_spacing_squared": 1.3501810061444997,
+     "white_means_no_particle_within_spacings": 1.25,
+     "raw_minimum": -0.011883328625437352,
+     "raw_maximum": 0.2542314053045192,
+     "scale": [
+      -0.00867062878970284,
+      0.24165974400223791
+     ],
+     "percent_outside_scale": 2.10387902695595
+    },
+    "density": {
+     "window_m": [
+      0.2752798861026764,
+      0.3640798861026764,
+      0.09101999997436999,
+      0.17981999997436998
+     ],
+     "fluid_particles_cut_by_the_plane": 1521,
+     "wall_particles_cut_by_the_plane": 0,
+     "fluid_particles_per_spacing_squared": 1.3501810061444997,
+     "white_means_no_particle_within_spacings": 1.25,
+     "raw_minimum": -0.002996826171874911,
+     "raw_maximum": 0.06376953125000195,
+     "scale": [
+      -0.060618896484379015,
+      0.060618896484379015
+     ],
+     "percent_outside_scale": 1.051939513477975
+    }
+   }
+  },
+  "bottom": {
+   "2500": {
+    "speed": {
+     "window_m": [
+      0.1598398974299431,
+      0.24863989742994308,
+      -0.008880000025629997,
+      0.07991999997437
+     ],
+     "fluid_particles_cut_by_the_plane": 2307,
+     "wall_particles_cut_by_the_plane": 160,
+     "fluid_particles_per_spacing_squared": 1.5968808217585395,
+     "white_means_no_particle_within_spacings": 1.25,
+     "raw_minimum": 0.12288026001923058,
+     "raw_maximum": 0.23751725093763695,
+     "scale": [
+      0.1272908729245414,
+      0.23481838451272508
+     ],
+     "percent_outside_scale": 2.080624187256177
+    },
+    "pressure": {
+     "window_m": [
+      0.1598398974299431,
+      0.24863989742994308,
+      -0.008880000025629997,
+      0.07991999997437
+     ],
+     "fluid_particles_cut_by_the_plane": 2307,
+     "wall_particles_cut_by_the_plane": 160,
+     "fluid_particles_per_spacing_squared": 1.5968808217585395,
+     "white_means_no_particle_within_spacings": 1.25,
+     "raw_minimum": 0.5446819058372,
+     "raw_maximum": 0.8565684507782408,
+     "scale": [
+      0.5640098326998865,
+      0.8429303889696642
+     ],
+     "percent_outside_scale": 2.037277850021673
+    },
+    "density": {
+     "window_m": [
+      0.1598398974299431,
+      0.24863989742994308,
+      -0.008880000025629997,
+      0.07991999997437
+     ],
+     "fluid_particles_cut_by_the_plane": 2307,
+     "wall_particles_cut_by_the_plane": 160,
+     "fluid_particles_per_spacing_squared": 1.5968808217585395,
+     "white_means_no_particle_within_spacings": 1.25,
+     "raw_minimum": 0.1363525390625009,
+     "raw_maximum": 0.21392822265624556,
+     "scale": [
+      -0.21054687499999503,
+      0.21054687499999503
+     ],
+     "percent_outside_scale": 0.9969657563935848
+    }
+   },
+   "5000": {
+    "speed": {
+     "window_m": [
+      0.1864797985315323,
+      0.2752797985315323,
+      -0.008880000025629997,
+      0.07991999997437
+     ],
+     "fluid_particles_cut_by_the_plane": 2048,
+     "wall_particles_cut_by_the_plane": 160,
+     "fluid_particles_per_spacing_squared": 1.4171439692291892,
+     "white_means_no_particle_within_spacings": 1.25,
+     "raw_minimum": 0.1741017546835285,
+     "raw_maximum": 0.305752083575077,
+     "scale": [
+      0.17691551384777482,
+      0.3030306617173946
+     ],
+     "percent_outside_scale": 2.05078125
+    },
+    "pressure": {
+     "window_m": [
+      0.1864797985315323,
+      0.2752797985315323,
+      -0.008880000025629997,
+      0.07991999997437
+     ],
+     "fluid_particles_cut_by_the_plane": 2048,
+     "wall_particles_cut_by_the_plane": 160,
+     "fluid_particles_per_spacing_squared": 1.4171439692291892,
+     "white_means_no_particle_within_spacings": 1.25,
+     "raw_minimum": 0.518435595558895,
+     "raw_maximum": 0.8308709064919348,
+     "scale": [
+      0.5315493298761073,
+      0.8182267957888758
+     ],
+     "percent_outside_scale": 2.05078125
+    },
+    "density": {
+     "window_m": [
+      0.1864797985315323,
+      0.2752797985315323,
+      -0.008880000025629997,
+      0.07991999997437
+     ],
+     "fluid_particles_cut_by_the_plane": 2048,
+     "wall_particles_cut_by_the_plane": 160,
+     "fluid_particles_per_spacing_squared": 1.4171439692291892,
+     "white_means_no_particle_within_spacings": 1.25,
+     "raw_minimum": 0.12980346679687393,
+     "raw_maximum": 0.20755004882813122,
+     "scale": [
+      -0.20440710449219734,
+      0.20440710449219734
+     ],
+     "percent_outside_scale": 1.025390625
+    }
+   },
+   "7500": {
+    "speed": {
+     "window_m": [
+      0.2219997858762741,
+      0.3107997858762741,
+      -0.008880000025629997,
+      0.07991999997437
+     ],
+     "fluid_particles_cut_by_the_plane": 2005,
+     "wall_particles_cut_by_the_plane": 160,
+     "fluid_particles_per_spacing_squared": 1.3872132494432554,
+     "white_means_no_particle_within_spacings": 1.25,
+     "raw_minimum": 0.24943206034924903,
+     "raw_maximum": 0.3926163799244673,
+     "scale": [
+      0.2531571810230783,
+      0.38685644441982187
+     ],
+     "percent_outside_scale": 2.0947630922693268
+    },
+    "pressure": {
+     "window_m": [
+      0.2219997858762741,
+      0.3107997858762741,
+      -0.008880000025629997,
+      0.07991999997437
+     ],
+     "fluid_particles_cut_by_the_plane": 2005,
+     "wall_particles_cut_by_the_plane": 160,
+     "fluid_particles_per_spacing_squared": 1.3872132494432554,
+     "white_means_no_particle_within_spacings": 1.25,
+     "raw_minimum": 0.35213674718268567,
+     "raw_maximum": 0.6929660583742185,
+     "scale": [
+      0.3721305663056704,
+      0.6746475462174175
+     ],
+     "percent_outside_scale": 2.0947630922693268
+    },
+    "density": {
+     "window_m": [
+      0.2219997858762741,
+      0.3107997858762741,
+      -0.008880000025629997,
+      0.07991999997437
+     ],
+     "fluid_particles_cut_by_the_plane": 2005,
+     "wall_particles_cut_by_the_plane": 160,
+     "fluid_particles_per_spacing_squared": 1.3872132494432554,
+     "white_means_no_particle_within_spacings": 1.25,
+     "raw_minimum": 0.0882751464843734,
+     "raw_maximum": 0.17327880859374645,
+     "scale": [
+      -0.16871508789062517,
+      0.16871508789062517
+     ],
+     "percent_outside_scale": 1.0473815461346634
+    }
+   },
+   "10000": {
+    "speed": {
+     "window_m": [
+      0.2752798861026764,
+      0.3640798861026764,
+      -0.008880000025629997,
+      0.07991999997437
+     ],
+     "fluid_particles_cut_by_the_plane": 1989,
+     "wall_particles_cut_by_the_plane": 160,
+     "fluid_particles_per_spacing_squared": 1.3759498459709236,
+     "white_means_no_particle_within_spacings": 1.25,
+     "raw_minimum": 0.35411021263605463,
+     "raw_maximum": 0.5009823249373235,
+     "scale": [
+      0.35796384655504326,
+      0.49423088920161173
+     ],
+     "percent_outside_scale": 2.0110608345902463
+    },
+    "pressure": {
+     "window_m": [
+      0.2752798861026764,
+      0.3640798861026764,
+      -0.008880000025629997,
+      0.07991999997437
+     ],
+     "fluid_particles_cut_by_the_plane": 1989,
+     "wall_particles_cut_by_the_plane": 160,
+     "fluid_particles_per_spacing_squared": 1.3759498459709236,
+     "white_means_no_particle_within_spacings": 1.25,
+     "raw_minimum": 0.22562739835861373,
+     "raw_maximum": 0.5684011190357571,
+     "scale": [
+      0.24371282966500044,
+      0.5502476742942872
+     ],
+     "percent_outside_scale": 2.0110608345902463
+    },
+    "density": {
+     "window_m": [
+      0.2752798861026764,
+      0.3640798861026764,
+      -0.008880000025629997,
+      0.07991999997437
+     ],
+     "fluid_particles_cut_by_the_plane": 1989,
+     "wall_particles_cut_by_the_plane": 160,
+     "fluid_particles_per_spacing_squared": 1.3759498459709236,
+     "white_means_no_particle_within_spacings": 1.25,
+     "raw_minimum": 0.05661010742188388,
+     "raw_maximum": 0.1422607421875055,
+     "scale": [
+      -0.1377302246093679,
+      0.1377302246093679
+     ],
+     "percent_outside_scale": 1.0055304172951232
+    }
+   }
+  }
+ },
+ "scales": {
+  "column_height_m": 0.29970000449035317,
+  "speed_m_per_s": 1.7146594542504248,
+  "pressure_Pa": 2940.0570440503648,
+  "time_step_s": 3.894736842105263e-05,
+  "spacing_m": 0.00222,
+  "support_m": 0.00888
+ }
+}
