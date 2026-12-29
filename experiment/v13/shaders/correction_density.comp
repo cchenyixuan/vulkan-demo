@@ -263,6 +263,11 @@ void process_particle(uint self_particle_id) {
 
     mat3  correction_matrix_inverse;
     float correction_matrix_determinant = determinant(correction_matrix);
+#ifdef FREE_SURFACE
+    // numerics.free_surface, item 1 of free_surface.glsl: a singular matrix (one to three particles on their own, a
+    // string, a single layer) is a free-surface particle with lambda_i = 0, not an interior one behind the identity.
+    bool correction_matrix_singular = false;
+#endif
 
     if (abs(correction_matrix_determinant) > REGULARIZATION_DETERMINANT_THRESHOLD) {
         correction_matrix_inverse = inverse(correction_matrix);
@@ -282,10 +287,15 @@ void process_particle(uint self_particle_id) {
     } else {
         correction_matrix_inverse = mat3(1.0);
         atomicAdd(correction_fallback_count, 1u);
+#ifdef FREE_SURFACE
+        correction_matrix_singular = true;
+#endif
     }
 
     //   correction_inverse[pid * 2]     = (m00, m11, m22, m01)
     //   correction_inverse[pid * 2 + 1] = (m02, m12, _, _)
+    //   FREE_SURFACE builds: the third entry of the second word is 1 when M_i was singular (the stored inverse is
+    //   then the identity), else 0; force.comp's FREE_SURFACE build reads it.
     correction_inverse[self_particle_id * 2u] = vec4(
         correction_matrix_inverse[0][0],
         correction_matrix_inverse[1][1],
@@ -294,7 +304,11 @@ void process_particle(uint self_particle_id) {
     correction_inverse[self_particle_id * 2u + 1u] = vec4(
         correction_matrix_inverse[0][2],
         correction_matrix_inverse[1][2],
+#ifdef FREE_SURFACE
+        correction_matrix_singular ? 1.0 : 0.0,
+#else
         0.0,
+#endif
         0.0);
 
     density_gradient_kernel_sum[self_particle_id] = vec4(density_gradient, kernel_sum);
@@ -325,6 +339,7 @@ void process_particle(uint self_particle_id) {
             vec3(inverse_xx, inverse_xy, inverse_xz),
             vec3(inverse_xy, inverse_yy, inverse_yz),
             vec3(inverse_xz, inverse_yz, inverse_zz))) <= FREE_SURFACE_EIGENVALUE_TANGENTIAL;
+    self_at_free_surface = self_at_free_surface || correction_matrix_singular;
     if (self_at_free_surface) {
         inverse_xx = volume_fraction; inverse_yy = volume_fraction; inverse_zz = volume_fraction;
         inverse_xy = 0.0; inverse_xz = 0.0; inverse_yz = 0.0;

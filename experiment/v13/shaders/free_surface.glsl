@@ -31,6 +31,22 @@
 //     et al. 2010): 1 inside the fluid, about 0.5 on a flat free surface.
 //     lambda_i <= 0.75 marks a free-surface particle. It is 1 / (largest
 //     eigenvalue of the stored inverse L_i).
+//     A particle whose M_i is singular (|det| at or below the regularisation
+//     threshold: one to three particles on their own, a string, a single layer
+//     of spray) has lambda_i = 0 and is a free-surface particle like any other:
+//     plain sums, the density reinitialisation of item 5, no shift. The first
+//     sweep stores the identity as its inverse, as in the plain builds, and
+//     marks it in the spare third entry of the second correction_inverse word;
+//     force.comp reads the mark.
+//     (Until 2026-12-29 such a particle counted as interior, lambda_i = f_i,
+//     because the identity stood in for its inverse. Nothing reinitialised its
+//     density, and the continuity equation with the neighbour volume m / rho_j
+//     ran away in small groups that drift apart: SPHERIC test 2, every fluid
+//     particle below 950 kg/m^3 was such a particle - 860 to 950 kg/m^3 at
+//     10 mm, pairs and triplets at 41 to 500 kg/m^3 at 5 mm, i.e. at the
+//     tension floor of the equation of state, -308 kPa, with 2 to 24 times the
+//     volume, thrown out at up to 350 m/s when they met water again.
+//     claude/free_surface_dam_break.md, section 8.5.)
 //
 //  2. No kernel gradient correction for a free-surface particle: L_i = I in the
 //     continuity equation (first sweep) and in pressure, viscosity and shift
@@ -129,9 +145,9 @@
 // quoted from memory of Sun et al. 2017 and still to be checked against the
 // paper; 0.75 and 0.98 are checked).
 // The stored inverse is capped at Frobenius norm 10 (then lambda_i <= 0.17 before
-// and after the cap) and is the identity when M_i was singular (then lambda_i = 1,
-// and the concentration of such a nearly isolated particle is far below 0.98: no
-// shift, and no correction to switch off).
+// and after the cap) and is the identity when M_i was singular; the mark of item 1
+// then sets lambda_i = 0 (the identity alone would read as lambda_i = f_i, an
+// interior particle).
 //
 // Not in the shaders but needed with it (case.yaml): adami walls out of the
 // density diffusion (numerics.wall_density_diffusion: none - a wall at rho0 is a

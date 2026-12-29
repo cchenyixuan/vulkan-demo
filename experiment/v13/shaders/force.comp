@@ -169,6 +169,9 @@ void process_particle(uint self_particle_id) {
     float volume_fraction = physical_volume_fraction(self_params.volume);
     float self_smallest_eigenvalue = volume_fraction
         * smallest_eigenvalue_of_correction_matrix(unpack_correction_inverse(self_particle_id));
+    // A singular M_i (the first sweep's flag; the stored inverse is then the identity): lambda_i = 0, the particle
+    // takes the plain sums and no shift (free_surface.glsl, item 1).
+    if (correction_inverse[self_particle_id * 2u + 1u].z > 0.5) self_smallest_eigenvalue = 0.0;
     if (self_smallest_eigenvalue <= FREE_SURFACE_EIGENVALUE_TANGENTIAL) self_correction_matrix = mat3(volume_fraction);
     vec3 kernel_gradient_sum = vec3(0.0);   // Σ_j ∇W̃_ij V: the direction of the surface normal
 #endif
