@@ -4,8 +4,8 @@ DualSPHysics, against the measurement (test_case_2_exp_data.xls of spheric-sph.o
 
     crop-ours             --series DIR --case CASE.yaml --out DIR2 [--follow RUN_LOG] [--keep-every N]
     reduce-ours           --regions DIR2 --case CASE.yaml --out FILE.npz
-    reduce-dualsphysics   --data-dir DIR --spacing DP --partvtk PartVTK.exe --out FILE.npz
-    table                 --experiment Experimental_data.csv --runs LABEL=FILE.npz [LABEL=FILE.npz ...]
+    reduce-dualsphysics   --data-dir DIR --spacing DP --partvtk PartVTK.exe --out FILE.npz [--strip-only]
+    table                --experiment Experimental_data.csv --runs LABEL=FILE.npz [LABEL=FILE.npz ...]
     figure                --experiment Experimental_data.csv --runs LABEL=FILE.npz [...] --out PREFIX
 
 Frame: x from the back wall of the reservoir (the published drawing mirrored), y from a side wall, z from the floor.
@@ -251,16 +251,21 @@ def reduce_dualsphysics(arguments) -> int:
     print(f"[spheric2] {data_directory}: Cs0 = {speed_of_sound:.5f} m/s, {len(parts)} parts, box front "
           f"{box_front:.4f} m, top {box_top:.4f} m", flush=True)
 
+    selection = ["-onlytype:-all,+fluid"]
+    if arguments.strip_only:
+        # the strip of the tank that holds every probe region: a fifth of the particles of a full part
+        selection.append("-onlypos:0.5:0.39:-1:2.8:0.61:5")
+
     def frames():
         all_particles = None
         for part in parts:
-            time_value, table = partvtk_table(arguments.partvtk, data_directory, part, ["-onlytype:-all,+fluid"],
-                                              ",+vel,+rhop")
+            time_value, table = partvtk_table(arguments.partvtk, data_directory, part, selection, ",+vel,+rhop")
             pressure = eos_constant * ((table[:, 6] / REST_DENSITY) ** POLYTROPIC_POWER - 1.0)
             if all_particles is None:
                 all_particles = table.shape[0]
             # only every tenth part holds every particle (the output filter of the case)
-            whole = whole_tank(table[:, 0:3], table[:, 3:6]) if table.shape[0] > 0.5 * all_particles else NO_WHOLE_TANK
+            whole = (whole_tank(table[:, 0:3], table[:, 3:6])
+                     if table.shape[0] > 0.5 * all_particles and not arguments.strip_only else NO_WHOLE_TANK)
             keep = in_regions(table[:, 0:3])
             yield time_value, table[keep, 0:3], pressure[keep], whole
 
@@ -475,6 +480,9 @@ def main() -> int:
     other.add_argument("--spacing", type=float, required=True)
     other.add_argument("--partvtk", required=True)
     other.add_argument("--out", required=True)
+    other.add_argument("--strip-only", action="store_true",
+                       help="read only the strip of the tank around the probes from every part (faster for runs of "
+                            "millions of particles); the whole-tank numbers are then left out")
     for name in ("table", "figure"):
         sub = commands.add_parser(name)
         sub.add_argument("--experiment", required=True)
