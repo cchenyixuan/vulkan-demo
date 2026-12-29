@@ -81,9 +81,30 @@
 //     drawn towards the wall particles by twice its tension. Ramachandran & Puri
 //     (2019, Comput. Fluids, arXiv:1612.05901, section 4.8) clamp the wall
 //     pressure at zero in their dam break so that the fluid does not stick to
-//     the walls; with the wall pressure alone clamped the particle's own tension
-//     still acts (measured: the intrusion drops by a quarter to a third instead
-//     of vanishing), hence the pair.
+//     the walls, and DualSPHysics keeps the density of its boundary particles at
+//     or above rho0 for the same reason; with the wall pressure alone clamped the
+//     particle's own tension still acts (measured: the intrusion drops by a
+//     quarter to a third instead of vanishing), hence the pair.
+//     Where this is physical and where not: the pressure here is the gauge
+//     pressure, zero at the free surface. Where air reaches the wall (a film, a
+//     contact line, a jet climbing a wall) it cannot fall below zero, and a wall
+//     that does not pull is the physical statement. Water that air cannot reach
+//     does hold tension against a wall; there the clamp lets the fluid leave the
+//     wall at zero gauge pressure. In a closed domain, where negative pressure at
+//     a wall is ordinary, that would open gaps - this configuration is not for
+//     closed domains.
+//     (Tried 2026-12-29 and not used: the clamp for free-surface particles only,
+//     a submerged particle keeping P_i + P_w. The dam break to 0.45 s does not
+//     tell the two apart, but in the run to 1.5 s the submerged particles of the
+//     jet on the end wall, in tension, are drawn into the wall again - 3 to 10
+//     times as many fluid particles inside the wall, six times the loss over the
+//     wall top: claude/free_surface_dam_break.md, section 7.6. A pressure-
+//     extrapolated wall that pulls has nothing that stops the particle it pulls.)
+//
+// A separate configuration. Items 1 to 4 are the published free-surface rules of
+// the delta-plus-SPH family. Items 5 and 6 are extra treatments (a relaxation of
+// the density of free-surface particles and a one-sided wall pair) that belong to
+// this configuration alone: the default builds have none of this file.
 //
 // Volume convention. The particle volume of this solver is calibrated so that the
 // kernel sum WITHOUT the particle itself is 1 on the rest lattice
