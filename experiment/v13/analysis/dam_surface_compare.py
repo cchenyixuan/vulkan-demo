@@ -1,5 +1,6 @@
-"""dam_surface_compare.py - the free surface of the 3-D dam break (SPHERIC test 2 tank) from particle positions,
-with one definition for this solver and for DualSPHysics, and the figure that lays the profiles over each other.
+"""dam_surface_compare.py - the free surface of the 3-D dam break in the tank of DualSPHysics' CaseDambreak (not the
+SPHERIC test 2 tank, as this file said earlier) from particle positions, with one definition for this solver and for
+DualSPHysics, and the figure that lays the profiles over each other.
 
     reduce-ours           --series DIR --case CASE.yaml --out FILE.npz
     reduce-dualsphysics   --data-dir DIR --spacing DP --partvtk PartVTK.exe --out FILE.npz

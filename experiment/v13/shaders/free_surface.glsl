@@ -8,8 +8,9 @@
 // force_segment_free_surface, correction_density*_free_surface); the plain builds do
 // not see this file and stay byte-identical.
 //
-// What goes wrong at a free surface without it (dam break in the SPHERIC test 2
-// tank, dx 4.44 mm, 0.43 s, against DualSPHysics v6.0 on the same case):
+// What goes wrong at a free surface without it (dam break in the tank of
+// DualSPHysics' CaseDambreak, dx 4.44 mm, 0.43 s, against DualSPHysics v6.0 on
+// the same case):
 //   * The plain shift follows the concentration gradient, which at a free surface
 //     points out of the fluid. A shift does not change the density, so nothing
 //     resists: the water level stands 3 cm (10 to 17 %) too high, the particle

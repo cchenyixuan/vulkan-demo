@@ -49,7 +49,7 @@ adami 壁面的同一组检查（`cases/lid_driven_cavity_2d_n250_adami`，三�
 
 adami 的 dam break（Δx = 8.88 mm，3,210 步 = 0.5 s）：双卡静态、强制移动 12 次（共搬 33 万粒子）、按负载移动 5 次，三次运行粒子数都不变，溢出计数全 0，接缝检查通过。
 
-## 3. dam break（SPHERIC test 2 水箱，带障碍物；`utils/geometry/_demo_dambreak_case.py`）
+## 3. dam break（DualSPHysics 算例包 CaseDambreak 的水箱，带障碍物；此前误写作 SPHERIC test 2 水箱；`utils/geometry/_demo_dambreak_case.py`）
 
 设置：h = 4Δx，壁面和障碍物外壳 4 层粒子，c₀ = 34.2 m/s，ν = 1e-3 m²/s，CFL 0.15，初始密度均匀。壁面：3.1 和 3.2 节是 simple，3.3 节是 adami（生成器的 `--wall-boundary adami`，粒子文件相同）。
 

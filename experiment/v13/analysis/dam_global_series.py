@@ -1,5 +1,6 @@
-"""dam_global_series.py - time series of whole-tank quantities of the 3-D dam break (SPHERIC test 2 tank), with one
-definition for this solver and for DualSPHysics: for the part of a run where the flow is too irregular to compare
+"""dam_global_series.py - time series of whole-tank quantities of the 3-D dam break in the tank of DualSPHysics'
+CaseDambreak (this file called it the SPHERIC test 2 tank earlier; it is not, see spheric2_probes.py for that one), with
+one definition for this solver and for DualSPHysics: for the part of a run where the flow is too irregular to compare
 free-surface lines (after the water hits the obstacle and the end wall).
 
     reduce-ours           --series DIR --case CASE.yaml --out FILE.npz

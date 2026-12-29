@@ -1,6 +1,6 @@
 """still_water_series.py - does a tank of still water stay still? One line per state dump of a run of the still-water
-case (cases/stillwater3d_dx444_adami: the SPHERIC test 2 tank with the obstacle, water 0.3 m deep over the whole
-floor, four layers of wall particles).
+case (cases/stillwater3d_dx444_adami: the tank of DualSPHysics' CaseDambreak with the obstacle, water 0.3 m deep
+over the whole floor, four layers of wall particles).
 
     still_water_series.py --case CASE_DIR --series DIR [DIR ...]
 
