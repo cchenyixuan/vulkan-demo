@@ -89,6 +89,49 @@ vec2 read_density_pressure(uint particle_id) {
 layout(constant_id = 115) const uint FORCE_SEGMENT_FIRST_THREAD = 0u;
 #endif
 
+#ifdef FREE_SURFACE
+// numerics.free_surface, item 7 of free_surface.glsl: the wall neighbours' kernel gradient sum (it points into the
+// wall), their kernel-weighted velocity sum and their kernel sum, for a particle whose centre has reached a wall's
+// surface. A second pass over the neighbour voxels: the pair loop of process_particle carries nothing for the wall
+// condition, because every sum in it costs every particle time (with these three in the pair loop, behind a branch,
+// the second sweep of the 2.22 mm dam break took 37.6 ms per step instead of 28.95 ms; with one sum and no branch
+// 30.8 ms), and a particle on a wall's surface is rare.
+void wall_contact_sums(uint self_particle_id, vec3 self_position, ivec3 self_voxel_coord,
+                       out vec3 kernel_gradient_sum, out vec3 velocity_sum, out float kernel_sum) {
+    kernel_gradient_sum = vec3(0.0);
+    velocity_sum        = vec3(0.0);
+    kernel_sum          = 0.0;
+    int neighbor_z_range = int(NEIGHBOR_Z_RANGE);
+    for (int delta_x = -1; delta_x <= 1; delta_x++) {
+        for (int delta_z = -neighbor_z_range; delta_z <= neighbor_z_range; delta_z++) {
+            for (int delta_y = -1; delta_y <= 1; delta_y++) {
+                ivec3 neighbor_coord = self_voxel_coord + ivec3(delta_x, delta_y, delta_z);
+                if (!in_own_grid(neighbor_coord)) continue;
+
+                uint neighbor_voxel_id = own_voxel_id_of(neighbor_coord);
+                uint neighbor_voxel_particle_count = inside_particle_count[neighbor_voxel_id];
+
+                for (uint slot_index = 0u; slot_index < neighbor_voxel_particle_count; slot_index++) {
+                    uint neighbor_particle_id = inside_particle_index[neighbor_voxel_id * MAX_PARTICLES_PER_VOXEL + slot_index];
+                    if (neighbor_particle_id == INSIDE_SLOT_EMPTY) break;
+                    if (neighbor_particle_id == self_particle_id) continue;
+                    if (material_parameters[material[neighbor_particle_id]].kind != MATERIAL_BOUNDARY) continue;
+
+                    vec3 position_difference_neighbor_to_self = self_position - position_voxel_id[neighbor_particle_id].xyz;
+                    float distance = length(position_difference_neighbor_to_self);
+                    if (distance >= SMOOTHING_LENGTH || distance < 1e-12) continue;
+
+                    float kernel_value = evaluate_kernel(distance);
+                    kernel_gradient_sum += evaluate_kernel_gradient(position_difference_neighbor_to_self, distance);
+                    velocity_sum        += kernel_value * velocity_mass[neighbor_particle_id].xyz;
+                    kernel_sum          += kernel_value;
+                }
+            }
+        }
+    }
+}
+#endif
+
 void process_particle(uint self_particle_id) {
     // 0-based → 1-based particle_id
 
@@ -343,6 +386,13 @@ void process_particle(uint self_particle_id) {
         }
     }
 
+#ifdef FREE_SURFACE
+    // The wall part of the concentration, C_w,i (free_surface.glsl, items 4 and 7): the first sweep sums it in place
+    // of the density gradient and stores it in that entry. This kernel's pair loop carries nothing for the wall
+    // condition, and the value is read here, after the loop.
+    float wall_concentration = density_gradient_kernel_sum[self_particle_id].x;
+#endif
+
     // ========================================================================
     // Total acceleration = pressure + viscosity + gravity
     // ========================================================================
@@ -370,11 +420,33 @@ void process_particle(uint self_particle_id) {
         // papers' volume convention (factor f_i).
         particle_shift = limit_shift_at_free_surface(
             particle_shift, kernel_gradient_sum, self_smallest_eigenvalue,
-            volume_fraction * (self_kernel_sum + (self_mass / self_density) * evaluate_kernel(0.0)));
+            volume_fraction * (self_kernel_sum + (self_mass / self_density) * evaluate_kernel(0.0)),
+            wall_concentration > WALL_FIRST_LAYER_CONCENTRATION);
 #endif
     } else {
         particle_shift = vec3(0.0);
     }
+
+#ifdef FREE_SURFACE
+    // ========================================================================
+    // numerics.free_surface, item 7 of free_surface.glsl: a wall is not entered. A fluid particle whose centre has
+    // reached the wall's surface loses the component towards the wall of the velocity it would have after this
+    // step's kick (predict.comp: v + a dt, relative to the wall's velocity) and of its shift.
+    // ========================================================================
+    if (wall_concentration >= WALL_CONTACT_CONCENTRATION) {
+        vec3  wall_kernel_gradient_sum;
+        vec3  wall_velocity_sum;
+        float wall_weight_sum;
+        wall_contact_sums(self_particle_id, self_position, self_voxel_coord,
+                          wall_kernel_gradient_sum, wall_velocity_sum, wall_weight_sum);
+        vec3 out_of_wall;
+        vec3 approach_velocity = wall_approach_velocity(
+            wall_kernel_gradient_sum,
+            self_velocity + total_acceleration * TIMESTEP - wall_velocity_sum / wall_weight_sum, out_of_wall);
+        total_acceleration -= approach_velocity / TIMESTEP;
+        particle_shift     -= min(dot(particle_shift, out_of_wall), 0.0) * out_of_wall;
+    }
+#endif
 
     // ========================================================================
     // Write outputs (shift.w and acceleration.w reserved, leave as 0)

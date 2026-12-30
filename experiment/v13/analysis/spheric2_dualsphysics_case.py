@@ -3,7 +3,8 @@ of Kleefsman et al. 2005 with the box) from the packaged dam-break example, so t
 run the same tank (cases/dambreak3d_spheric2_*, utils/geometry/_demo_dambreak_case.py --geometry spheric2).
 
     spheric2_dualsphysics_case.py --source .../01_DamBreak/CaseDambreak_Def.xml --settings own|equal --dp 0.01
-                                  --out Spheric2Own10_Def.xml [--time-max 6] [--time-out 0.01] [--alpha 0.01]
+                                  --out Spheric2Own10_Def.xml [--time-max 6] [--time-out 0.01]
+                                  [--alpha 0.01 | --laminar 1e-6]
 
 The packaged file is read from the local DualSPHysics folder and only edited: nothing of it is stored here.
 
@@ -14,6 +15,9 @@ The packaged file is read from the local DualSPHysics folder and only edited: no
               equal: the settings of the earlier comparison runs (h = 2 dp, symplectic, Fourtakas density
                      diffusion, shifting of Skillen type with the free-surface threshold 2.75)
               --alpha replaces the artificial viscosity coefficient (0.1 in the packaged case) in either set.
+              --laminar NU switches to the laminar viscosity treatment (ViscoTreatment LAM) with the kinematic
+              viscosity NU in m^2/s: the same physical viscosity as our materials.yaml, for a comparison in which
+              both codes use one viscosity.
   output      every --time-out seconds, but only the particles around the four height probes and around the
               sensors on the box (<outputparts>); every tenth output holds all particles. The domain reaches 60 %
               above the walls (1.6 m, as our grid).
@@ -86,7 +90,11 @@ def main() -> int:
     parser.add_argument("--out", required=True)
     parser.add_argument("--time-max", type=float, default=6.0)
     parser.add_argument("--time-out", type=float, default=0.01)
-    parser.add_argument("--alpha", type=float, default=None, help="artificial viscosity coefficient (packaged: 0.1)")
+    viscosity = parser.add_mutually_exclusive_group()
+    viscosity.add_argument("--alpha", type=float, default=None,
+                           help="artificial viscosity coefficient (packaged: 0.1)")
+    viscosity.add_argument("--laminar", type=float, default=None,
+                           help="laminar viscosity treatment with this kinematic viscosity in m^2/s")
     arguments = parser.parse_args()
 
     text = pathlib.Path(arguments.source).read_text(encoding="utf-8")
@@ -99,6 +107,9 @@ def main() -> int:
     text = substitute(text, r"( *<parameters )", output_filter() + r"\g<1>")
     if arguments.alpha is not None:
         text = substitute(text, r'(key="Visco" value=")0.1"', rf'\g<1>{arguments.alpha:g}"')
+    if arguments.laminar is not None:
+        text = substitute(text, r'(key="ViscoTreatment" value=")ART"', r'\g<1>LAM"')
+        text = substitute(text, r'(key="Visco" value=")0.1"', rf'\g<1>{arguments.laminar:g}"')
     if arguments.settings == "equal":
         text = substitute(text, r'<coefh value="1.0"', '<coefh value="1.1547005"')
         text = substitute(text, r'(key="StepAlgorithm" value=")VER"', r'\g<1>SYM"')

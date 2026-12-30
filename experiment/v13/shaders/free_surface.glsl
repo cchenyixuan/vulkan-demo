@@ -67,6 +67,25 @@
 //     where the concentration C_i = sum_j W_ij V_j (the particle itself
 //     included) is below 0.98: a region that has thinned by 2 % is not thinned
 //     further.
+//     A particle of the first layer of fluid at a wall (wall concentration
+//     C_w,i > 0.2, see item 7 for C_w) is not shifted below C_i = 1 (an extra
+//     rule of this configuration, 2026-12-30). The wall particles count in C_i
+//     and stand on their lattice, so C_i < 1 in the first layer is the gap
+//     between the wall and the fluid. A shift into that gap works against the
+//     wall's pressure, which sends the particle back with a velocity that the
+//     continuity equation sees while it never saw the shift: the density at the
+//     wall rises a little with every such cycle and the water body is lifted.
+//     Still water 0.3 m deep in a tank, 2 s at dx 8.88 mm: with 0.98 for every
+//     particle the centre of mass rises 2.1 mm in 1.6 s and goes on to 3.3 mm
+//     (2.2 % more volume: until the whole body is below 0.98), the stray
+//     velocities grow; with this rule it stays within 0.1 mm. The rise put
+//     energy into the flow: g times 1 to 2 mm/s; the kinetic energy of the dam
+//     break of SPHERIC test 2 at 0.5 s is 0.8 % lower with the rule.
+//     (Tried: the threshold 1 for every particle - no rise either, but stray
+//     velocities of 1.2 to 1.4 cm/s at 1.6 s, still growing, against 0.5 cm/s,
+//     and no shift left wherever the fluid is thin; 1 for every particle with
+//     wall neighbours, four layers - the centre still creeps up by 0.2 mm,
+//     0.8 cm/s; 1 only away from the walls - the rise comes back, with noise.)
 //
 //  5. No density deficit at a free-surface particle. The uncorrected continuity
 //     equation of item 2 obeys d ln(rho_i) / dt = d C_i / dt, C_i = sum_j V_j W_ij:
@@ -81,16 +100,66 @@
 //     is reinitialised (Rezavand, Zhang & Hu 2022, Comput. Phys. Commun. 281,
 //     108507, eq. 2.17, their rule for free-surface flows):
 //         rho_i = s_i + max(0, rho*_i - s_i) rho0 / rho*_i,   s_i = rho0 min(C_i, 1)
-//     rho* = the continuity equation's density, C_i with the particle itself. The
-//     emptier the neighbourhood, the faster a deficit (or an excess) is removed;
-//     a particle on its own returns to rho0. The paper applies it to every
-//     particle; here a particle inside the fluid keeps the continuity equation's
-//     density untouched.
-//     (Tried and not used: the pressure of free-surface particles clamped at zero
-//     with the density left alone - a particle with a deficit then meets no
-//     resistance until the deficit is filled, and runs deep into walls and water;
-//     the density clamped at rho0 from below - adds energy, 1.1 % after the
-//     impact on the obstacle.)
+//     rho* = the continuity equation's density, C_i with the particle itself.
+//     Above s_i the rule multiplies the deviation from rho0, an excess or a
+//     deficit, by about C_i every step: the emptier the neighbourhood, the faster
+//     it goes; a particle on its own returns to rho0. The paper applies it to
+//     every particle; here a particle inside the fluid keeps the continuity
+//     equation's density untouched.
+//     A free-surface particle of the first layer of fluid at a wall (C_w,i > 0.2)
+//     keeps no deficit at all:
+//         rho*_i <= rho0:   rho_i = rho0
+//     (an extra rule of this configuration, 2026-12-30). At a wall or at its
+//     edge C_i is 0.85 to 0.97, the paper's rule then needs tens of steps for a
+//     deficit that the flow renews every step, and the water hangs on the wall's
+//     edge by its own tension, where air would get in. SPHERIC test 2, dx 10 mm,
+//     the viscosity of water: the jet that leaves the box's upper front edge was
+//     held on the edge with -3 to -16 kPa; the sensor on the box top behind the
+//     edge read -3.2 kPa for 0.4 s where the measurement is zero. With the rule
+//     -1.8 kPa; rms difference to the measurement at the three sensors next to
+//     the box's edges 1.2 / 1.0 to 1.2 / 0.5 to 0.7 kPa instead of 1.6 / 1.5 /
+//     1.3; lowest pressure in the tank -45 to -52 kPa instead of -87. The gauges
+//     are unchanged within the run-to-run spread.
+//     The rule is kept this narrow on the evidence of the gauges, and it takes
+//     only half of the suction away:
+//       - for every free-surface particle with wall neighbours (four layers) the
+//         sensor behind the edge reads -0.3 kPa and the three sensors 0.96 /
+//         0.50 / 0.47 kPa, but the wave that returns to the reservoir arrives
+//         0.15 s late (3.99 s; measured 3.83 s; with this rule 3.88 to 3.91 s)
+//         and the water climbs higher on the walls;
+//       - for every free-surface particle, which is what "the gauge pressure at
+//         a free surface is zero" asks for, nothing holds the sheet thrown up by
+//         the box together: it reaches 2.0 m instead of 1.4, and the wave it
+//         sends back is weaker and later (0.268 m at 2.63 s at the gauge 0.5 m
+//         from the dam, six runs; 0.299 m at 2.37 s with the paper's rule, five
+//         runs; measured 0.300 m at 2.27 s).
+//     The same holds for a particle of the first layer that is not a
+//     free-surface particle while its kernel is cut by the free surface
+//     (C_i < 0.98, the threshold of item 4): rho*_i < rho0 gives rho_i = rho0; an
+//     excess is left alone, the particle is an interior one (correction_density
+//     .comp). A film two or three particles thick on a wall is all surface, but
+//     lambda_i sees the wall particles and counts the film's lower layer as
+//     interior. Under the tension that layer then kept, a film of two layers at
+//     rest on a floor threw particles up at 2 to 3 m/s (dx 10 mm, 2 s: 67 of
+//     63,120 above 5 cm). With the rule none, the fastest 0.4 to 1.1 m/s:
+//     calmer, not at rest. SPHERIC test 2 at dx 10 mm, two runs with each
+//     viscosity: no gauge and no sensor outside the spread of the runs
+//     without it.
+//     A side effect of the rule for the free-surface particles alone: the impact
+//     on the box is sharper (a reading, not checked: the front's particles used
+//     to arrive with a deficit that had to be filled before any pressure rose;
+//     those at the wall now have none). Highest 10 ms frame at the lowest sensor
+//     of the box's front during the impact, all runs at dx 10 mm with free-slip
+//     walls: 12 to 17 kPa without the rule (17 runs), 13 to 48 kPa with it in
+//     any width (28 runs; first layer: 13 and 14 kPa with the viscosity of
+//     water, 43 and 18 kPa with 1e-3). With the rule as it stands, the interior
+//     particles under a cut kernel included: 12 to 14 kPa (four runs, two
+//     with each viscosity). Measured peak 10.2 kPa. Why the wider rule takes
+//     the sharp frame away again was not looked into.
+//     (Also tried and not used: the pressure of free-surface particles clamped at
+//     zero with the density left alone - a particle with a deficit then meets no
+//     resistance until the deficit is filled, and runs deep into walls and water.
+//     claude/free_surface_dam_break.md, section 8.6.)
 //
 //  6. A wall does not pull on the fluid: a fluid-wall pair enters the pressure
 //     force with max(P_i + P_w, 0) (force.comp). With adami walls P_w is the
@@ -118,10 +187,59 @@
 //     wall top: claude/free_surface_dam_break.md, section 7.6. A pressure-
 //     extrapolated wall that pulls has nothing that stops the particle it pulls.)
 //
+//  7. A wall is not entered. The pressure of an adami wall is extrapolated from
+//     the fluid, so all the stiffness of the contact is the fluid particle's own
+//     compressibility - and items 5 and 6 take that away from three kinds of
+//     particle: a free-surface particle (its excess is relaxed every step, so it
+//     has pressure only while it moves towards the wall), a particle in tension
+//     (the wall pair is clamped at zero) and a particle at a contact line, where
+//     the extrapolated wall pressure is negative. Measured on a single layer of
+//     water at rest on the floor (dx 10 mm): the wall's hydrostatic term carries
+//     half of its weight - exactly half on a flat wall, at any distance - and the
+//     other half, a pressure of 0.65 rho g dx, exists only while the layer creeps
+//     into the wall at 0.17 spacings per second; after one second it is through.
+//     SPHERIC test 2: up to 260 fluid particles inside the box's wall layers
+//     while a thin film runs over it, some falling through to its hollow core.
+//     So the no-penetration condition is imposed directly, for every fluid
+//     particle (force.comp). C_w,i = f_i sum_w V W_iw is the wall part of the
+//     concentration, n_w = - sum_w grad W_iw V / |.| the wall normal. When
+//         C_w,i >= 1/2
+//     the velocity after this step's kick, relative to the wall's (the kernel
+//     mean of the wall neighbours' velocities), and the shift lose their
+//     component along -n_w. The first sweep sums C_w,i in place of the density
+//     gradient, which no kernel reads, and stores it in that entry (so no new
+//     buffer and nothing more in the halo); the wall normal and the wall's
+//     velocity come from a second pass over the neighbours that only a particle
+//     on a wall's surface makes. Written into the pair loops instead, the three
+//     rules of this file that need the wall made a step 18 % slower; this way
+//     0.55 % (2.22 mm dam break, one card). C_w = 1/2 is the wall's surface: half of the kernel
+//     lies inside a flat wall when the particle's centre is on its surface, for
+//     any kernel and any h / dx. A particle that pressure keeps at its rest
+//     distance (half a spacing from the surface, C_w = 0.285 at h = 4 dx) never
+//     meets the condition; a pressureless film settles onto the surface.
+//     It is an inelastic contact: the momentum towards the wall is taken out and
+//     appears in no pressure. With the threshold at the rest distance instead,
+//     the first layer of fluid rests on the condition all the time, and the
+//     kinetic energy of SPHERIC test 2 is 0.5 to 0.9 % lower at 0.5 s and 2 %
+//     at 1 s; with C_w = 0.335 (3/8 of a spacing) 0.5 to 0.8 % at 1 s; at the
+//     surface no difference was seen. At a convex edge of a wall C_w = 1/2 lies
+//     inside the wall: a particle can cut such a corner by up to half a spacing.
+//     (Tried and not used: only for free-surface particles and particles in
+//     tension - at the contact line of still water, particles with a small
+//     positive pressure are still squeezed into the wall and thrown out at 1 to
+//     2.6 m/s; a free-surface particle in contact keeps its excess - the film
+//     sinks as it thins, because the plain continuity equation conserves C_i;
+//     a pressure floor of 0.65 rho g dx for a particle in contact - holds a layer
+//     on open floor, fails where the film meets a vertical wall; a contact
+//     pressure for a fluid-wall pair closer than 0.8 spacings - nothing enters
+//     the wall, but the film is thrown about at 2 to 4 m/s.
+//     claude/free_surface_dam_break.md, section 8.6.)
+//
 // A separate configuration. Items 1 to 4 are the published free-surface rules of
-// the delta-plus-SPH family. Items 5 and 6 are extra treatments (a relaxation of
-// the density of free-surface particles and a one-sided wall pair) that belong to
-// this configuration alone: the default builds have none of this file.
+// the delta-plus-SPH family, except the wall rule at the end of item 4. Items 5
+// to 7 are extra treatments (the density of free-surface particles, a one-sided
+// wall pair, the no-penetration condition) that belong to this configuration
+// alone: the default builds have none of this file.
 //
 // Volume convention. The particle volume of this solver is calibrated so that the
 // kernel sum WITHOUT the particle itself is 1 on the rest lattice
@@ -141,9 +259,14 @@
 // the fluid, the 0.98 rule of item 4 practically never applied, and the plain sums
 // were 8.3 % too large.)
 //
-// The thresholds are the papers' values, not fitted to this solver (0.4 is
-// quoted from memory of Sun et al. 2017 and still to be checked against the
-// paper; 0.75 and 0.98 are checked).
+// The thresholds 0.4, 0.75 and 0.98 are the papers' values, not fitted to this
+// solver (0.4 is quoted from memory of Sun et al. 2017 and still to be checked
+// against the paper; 0.75 and 0.98 are checked). Of this file's own three, 1
+// for the shift at a wall is the rest lattice and 1/2 for the wall contact is
+// the wall's surface; 0.2 for "the first layer at a wall" lies between the
+// wall concentration of the first layer (0.27 to 0.34 for the kernels in use)
+// and of the second (0.03 to 0.10) and was not varied on a flow (0.04, 0.127
+// and 0.2 gave the same still water).
 // The stored inverse is capped at Frobenius norm 10 (then lambda_i <= 0.17 before
 // and after the cap) and is the identity when M_i was singular; the mark of item 1
 // then sets lambda_i = 0 (the identity alone would read as lambda_i = f_i, an
@@ -160,6 +283,14 @@
 const float FREE_SURFACE_EIGENVALUE_NO_SHIFT   = 0.4;
 const float FREE_SURFACE_EIGENVALUE_TANGENTIAL = 0.75;
 const float INTERIOR_CONCENTRATION_MINIMUM     = 0.98;
+// Item 4: the same threshold for a particle of the first layer of fluid at a wall.
+const float AT_WALL_CONCENTRATION_MINIMUM      = 1.0;
+// Items 4 and 5: a particle of the first layer of fluid at a wall has a wall concentration C_w,i above this. Half a
+// spacing from a flat wall C_w is 0.29 (3-D, h = 4 dx), 0.27 (3-D, h = 3.46 dx), 0.34 (2-D, h = 5 dx); one and a
+// half spacings from it 0.05, 0.03 and 0.10.
+const float WALL_FIRST_LAYER_CONCENTRATION     = 0.2;
+// Item 7: the wall part of the concentration of a particle whose centre lies on the surface of a flat wall.
+const float WALL_CONTACT_CONCENTRATION         = 0.5;
 
 // f_i of the volume convention above: the volume whose kernel sum with the particle itself is 1 on the rest
 // lattice, as a fraction of this solver's calibrated particle volume.
@@ -208,8 +339,9 @@ float smallest_eigenvalue_of_correction_matrix(mat3 correction_matrix_inverse) {
 
 // particle_shift: the plain shift of this step. kernel_gradient_sum: sum_j grad W_ij V_j (any positive factor).
 // smallest_eigenvalue: lambda_i. concentration: C_i (both in the papers' volume convention, 1 on the rest lattice).
+// at_wall: the particle belongs to the first layer of fluid at a wall.
 vec3 limit_shift_at_free_surface(vec3 particle_shift, vec3 kernel_gradient_sum, float smallest_eigenvalue,
-                                 float concentration) {
+                                 float concentration, bool at_wall) {
     if (smallest_eigenvalue < FREE_SURFACE_EIGENVALUE_NO_SHIFT) return vec3(0.0);
     if (smallest_eigenvalue <= FREE_SURFACE_EIGENVALUE_TANGENTIAL) {
         float magnitude_squared = dot(kernel_gradient_sum, kernel_gradient_sum);
@@ -218,16 +350,35 @@ vec3 limit_shift_at_free_surface(vec3 particle_shift, vec3 kernel_gradient_sum, 
         vec3 surface_normal = kernel_gradient_sum * inversesqrt(magnitude_squared);
         return particle_shift - dot(particle_shift, surface_normal) * surface_normal;
     }
-    if (concentration < INTERIOR_CONCENTRATION_MINIMUM) return vec3(0.0);
+    if (concentration < (at_wall ? AT_WALL_CONCENTRATION_MINIMUM : INTERIOR_CONCENTRATION_MINIMUM)) {
+        return vec3(0.0);
+    }
     return particle_shift;
 }
 
 // Item 5: the density of a free-surface particle after the continuity step. continuity_density: rho*.
-// concentration: C_i (the papers' volume convention, 1 on the rest lattice).
-float reinitialised_free_surface_density(float continuity_density, float concentration, float rest_density) {
+// concentration: C_i (the papers' volume convention, 1 on the rest lattice). at_wall: the particle belongs to the
+// first layer of fluid at a wall.
+float reinitialised_free_surface_density(float continuity_density, float concentration, float rest_density,
+                                         bool at_wall) {
+    // at a wall a deficit is removed at once: the particle does not hang on the wall or on its edge
+    if (at_wall && continuity_density <= rest_density) return rest_density;
+    // else the deviation from rho0 is relaxed, by about the factor C_i per step (above s_i)
     float summation_density = rest_density * min(concentration, 1.0);
     return summation_density
          + max(0.0, continuity_density - summation_density) * rest_density / continuity_density;
+}
+
+// Item 7, the wall's no-penetration condition for a particle whose wall concentration has reached
+// WALL_CONTACT_CONCENTRATION. wall_kernel_gradient_sum: sum_w grad W_iw (any positive factor): it points into the
+// wall. relative_velocity: the particle's velocity after this step's kick minus the wall's. Returns the velocity to
+// take off (zero, or the component towards the wall); out_of_wall is the wall normal (zero without one).
+vec3 wall_approach_velocity(vec3 wall_kernel_gradient_sum, vec3 relative_velocity, out vec3 out_of_wall) {
+    out_of_wall = vec3(0.0);
+    float gradient_squared = dot(wall_kernel_gradient_sum, wall_kernel_gradient_sum);
+    if (gradient_squared <= 0.0) return vec3(0.0);
+    out_of_wall = -wall_kernel_gradient_sum * inversesqrt(gradient_squared);
+    return min(dot(relative_velocity, out_of_wall), 0.0) * out_of_wall;
 }
 
 #endif  // FREE_SURFACE_GLSL_INCLUDED

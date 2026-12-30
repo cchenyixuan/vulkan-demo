@@ -136,6 +136,9 @@ void process_particle(uint self_particle_id) {
     mat3  correction_matrix = mat3(0.0);
     vec3  density_gradient  = vec3(0.0);
     float kernel_sum        = 0.0;
+#ifdef FREE_SURFACE
+    float wall_kernel_sum   = 0.0;          // the wall neighbours' part (free_surface.glsl, items 4, 5 and 7)
+#endif
     vec3  density_rate_diagonal     = vec3(0.0);   // (S_xx, S_yy, S_zz)
     vec3  density_rate_off_diagonal = vec3(0.0);   // (S_xy + S_yx, S_xz + S_zx, S_yz + S_zy)
 
@@ -183,6 +186,7 @@ void process_particle(uint self_particle_id) {
                     vec3 position_difference_self_to_neighbor = -position_difference_neighbor_to_self; // = r_j - r_i
                     correction_matrix += neighbor_volume * outerProduct(position_difference_self_to_neighbor, kernel_gradient_value);
 
+#ifndef FREE_SURFACE
                     // ---- Density gradient: ∇ρ_i = Σ V_j · (ρ_j - ρ_i) · ∇W_ij (2-D: xy)
                     if (DIMENSION == 2u) {
                         density_gradient.xy += neighbor_volume
@@ -193,6 +197,16 @@ void process_particle(uint self_particle_id) {
                                           * (neighbor_stored_density - self_stored_density)
                                           * kernel_gradient_value;
                     }
+#else
+                    // numerics.free_surface: the wall neighbours' part of the kernel sum (free_surface.glsl, items
+                    // 4, 5 and 7) in place of the density gradient, in this loop and in the stored word. No kernel
+                    // reads the stored density gradient (force.comp reads the kernel sum beside it), and one more
+                    // sum on top of it would cost this sweep 1.4 ms of 25 ms per step at 2.22 mm. With a factor
+                    // instead of a branch.
+                    wall_kernel_sum +=
+                        ((material_parameters[material[neighbor_particle_id]].kind == MATERIAL_BOUNDARY)
+                            ? neighbor_volume : 0.0) * kernel_value;
+#endif
 
                     // ---- Kernel sum: Σ V_j · W_ij
                     kernel_sum += neighbor_volume * kernel_value;
@@ -311,7 +325,14 @@ void process_particle(uint self_particle_id) {
 #endif
         0.0);
 
+#ifdef FREE_SURFACE
+    // numerics.free_surface: the first entry is the wall part of the concentration, C_w,i = f_i sum_w V_w W_iw, in
+    // place of the density gradient (see the pair loop); force.comp's FREE_SURFACE build reads it.
+    density_gradient_kernel_sum[self_particle_id] =
+        vec4(physical_volume_fraction(self_params.volume) * wall_kernel_sum, 0.0, 0.0, kernel_sum);
+#else
     density_gradient_kernel_sum[self_particle_id] = vec4(density_gradient, kernel_sum);
+#endif
 
     if (!density_active) return;
 
@@ -364,12 +385,31 @@ void process_particle(uint self_particle_id) {
                             * (kernel_sum
                                + velocity_mass[self_particle_id].w / continuity_density * evaluate_kernel(0.0));
         float reinitialised_stored_density =
-            reinitialised_free_surface_density(continuity_density, concentration, self_params.rest_density)
+            reinitialised_free_surface_density(continuity_density, concentration, self_params.rest_density,
+                                               physical_volume_fraction(self_params.volume) * wall_kernel_sum
+                                               > WALL_FIRST_LAYER_CONCENTRATION)
             - density_from_stored(0.0);
         density_pressure_scratch[self_particle_id] = vec2(
             reinitialised_stored_density,
             tait_pressure(reinitialised_stored_density, self_params.rest_density, self_params.eos_constant));
         return;
+    }
+    // Item 5 of free_surface.glsl, its last rule: a fluid particle of the first layer at a wall that is not a
+    // free-surface particle while its kernel is cut by the free surface (concentration below the threshold of item 4)
+    // keeps no deficit either. An excess is left alone: the particle is an interior one.
+    if (self_params.kind == MATERIAL_FLUID
+            && volume_fraction * wall_kernel_sum > WALL_FIRST_LAYER_CONCENTRATION) {
+        float continuity_density = density_from_stored(self_stored_density + TIMESTEP * density_rate);
+        float concentration = volume_fraction
+                            * (kernel_sum
+                               + velocity_mass[self_particle_id].w / continuity_density * evaluate_kernel(0.0));
+        if (concentration < INTERIOR_CONCENTRATION_MINIMUM && continuity_density < self_params.rest_density) {
+            float rest_stored_density = self_params.rest_density - density_from_stored(0.0);
+            density_pressure_scratch[self_particle_id] = vec2(
+                rest_stored_density,
+                tait_pressure(rest_stored_density, self_params.rest_density, self_params.eos_constant));
+            return;
+        }
     }
 #endif
     store_density(self_particle_id, self_stored_density, density_rate, self_params);
