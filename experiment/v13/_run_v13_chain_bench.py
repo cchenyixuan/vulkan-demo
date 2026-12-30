@@ -105,6 +105,10 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--dump-state-series", default=None, metavar="DIR",
                    help="also write that state at every defrag boundary, DIR/step_<n>.npz (field figures of a "
                         "run; about 37 bytes per particle each)")
+    p.add_argument("--dump-state-fields", default="", metavar="NAMES",
+                   help="comma-separated extra per-particle fields of --dump-state / --dump-state-series: "
+                        "acceleration, shift (the values the last step's force kernel wrote; 12 more bytes per "
+                        "particle each). For diagnostics such as the work a shift does against the forces")
     p.add_argument("--phase-trace", default=None, metavar="DIR",
                    help="record every frame's phase A/B/C start+end GPU timestamps "
                         "per sim on one host clock (VK_KHR_calibrated_timestamps) "
@@ -433,12 +437,17 @@ def main() -> int:
             """The alive own particles of every slab (position, velocity, density, pressure, material group,
             slab), in pool order; returns their number. The pipeline must be drained."""
             import numpy as _numpy
-            parts = {name: [] for name in ("position", "velocity", "density", "pressure", "material", "slab")}
+            extra_fields = [name for name in args.dump_state_fields.split(",") if name]
+            unknown = sorted(set(extra_fields) - {"acceleration", "shift"})
+            if unknown:
+                raise SystemExit(f"--dump-state-fields: unknown field(s) {unknown}")
+            parts = {name: [] for name in ("position", "velocity", "density", "pressure", "material", "slab",
+                                           *extra_fields)}
             for slab_index, sim in enumerate(sims):
                 capacities = sim.case.capacities
                 pool = capacities.total_pool_capacity()
                 fields = sim.readback_buffers_batch(
-                    ["position_voxel_id", "velocity_mass", "density_pressure", "material"])
+                    ["position_voxel_id", "velocity_mass", "density_pressure", "material", *extra_fields])
                 position = _numpy.frombuffer(fields["position_voxel_id"], _numpy.float32)[:pool * 4].reshape(pool, 4)
                 velocity = _numpy.frombuffer(fields["velocity_mass"], _numpy.float32)[:pool * 4].reshape(pool, 4)
                 density = _numpy.frombuffer(fields["density_pressure"], _numpy.float32)[:pool * 2].reshape(pool, 2)
@@ -450,6 +459,9 @@ def main() -> int:
                 parts["density"].append(density[own, 0][alive])
                 parts["pressure"].append(density[own, 1][alive])
                 parts["material"].append(group[own][alive])
+                for name in extra_fields:
+                    values = _numpy.frombuffer(fields[name], _numpy.float32)[:pool * 4].reshape(pool, 4)
+                    parts[name].append(values[own, 0:3][alive])
                 parts["slab"].append(_numpy.full(int(alive.sum()), slab_index, dtype=_numpy.uint8))
             _numpy.savez(target, **{name: _numpy.concatenate(values) for name, values in parts.items()})
             return sum(len(values) for values in parts["slab"])
