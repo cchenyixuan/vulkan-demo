@@ -105,6 +105,10 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--dump-state-series", default=None, metavar="DIR",
                    help="also write that state at every defrag boundary, DIR/step_<n>.npz (field figures of a "
                         "run; about 37 bytes per particle each)")
+    p.add_argument("--dump-state-series-every", type=int, default=1, metavar="K",
+                   help="with --dump-state-series: write the state only at every K-th defrag boundary, so that the "
+                        "output keeps its interval when the defrag cadence is short (a fast free-surface flow "
+                        "wants about 25 steps: claude/free_surface_dam_break.md, section 8.10)")
     p.add_argument("--dump-state-fields", default="", metavar="NAMES",
                    help="comma-separated extra per-particle fields of --dump-state / --dump-state-series: "
                         "acceleration, shift (the values the last step's force kernel wrote; 12 more bytes per "
@@ -467,7 +471,7 @@ def main() -> int:
             return sum(len(values) for values in parts["slab"])
 
         def on_defrag(frame_n: int, report: list) -> None:
-            if args.dump_state_series:
+            if args.dump_state_series and (frame_n // defrag_cadence) % max(args.dump_state_series_every, 1) == 0:
                 os.makedirs(args.dump_state_series, exist_ok=True)
                 count = write_state(os.path.join(args.dump_state_series, f"step_{frame_n:06d}.npz"))
                 print(f"[chain_v13] state series step {frame_n}: {count:,} particles", flush=True)

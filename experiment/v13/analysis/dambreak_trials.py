@@ -10,7 +10,7 @@ Configurations, interleaved inside a trial so that drift of the machine hits all
                   slab has to take the fluid that arrives)
     two_balanced  both cards, --balance npf (the cut follows the fluid)
 
-Every run: the whole case from t = 0 (--warmup 0), --defrag-cadence 500, the solver's defaults otherwise (no
+Every run: the whole case from t = 0 (--warmup 0), --defrag-cadence 500 unless given, the solver's defaults otherwise (no
 transport extension, no state dump). A run counts when it reaches its last step with no overflow counter set; the
 particles lost through the adami walls are recorded (drift), they are a property of the wall model. One nvidia-smi
 sampler runs for the whole campaign (utilisation, power, temperature, clocks every 2 s -> gpu.csv); the summary
@@ -64,7 +64,7 @@ def parse_log(text: str) -> dict:
 
 
 def run_configuration(case_directory: pathlib.Path, configuration: str, trial: int, steps: int, out: pathlib.Path,
-                      limit_seconds: float, case_file: str = "case.yaml") -> list[dict]:
+                      limit_seconds: float, case_file: str = "case.yaml", defrag_cadence: int = 500) -> list[dict]:
     """Start every entry of the configuration at once, wait for all; one row per entry."""
     environment = dict(os.environ)
     for key in [key for key in environment if key.startswith("V13_")]:
@@ -76,7 +76,7 @@ def run_configuration(case_directory: pathlib.Path, configuration: str, trial: i
         log_path = out / "runs" / f"{case_directory.name}__{configuration}__{label}__t{trial}.log"
         log_path.parent.mkdir(parents=True, exist_ok=True)
         command = [sys.executable, RUNNER, "--case", str(case_directory / case_file), "--warmup", "0",
-                   "--max-steps", str(steps), "--defrag-cadence", "500", "--no-seam-check"] + runner_arguments
+                   "--max-steps", str(steps), "--defrag-cadence", str(defrag_cadence), "--no-seam-check"] + runner_arguments
         log = open(log_path, "w", encoding="utf-8")
         log.write("# " + " ".join(command[1:]) + "\n")
         log.flush()
@@ -213,6 +213,9 @@ def main() -> int:
                         help="--pool-safety of the two_static runs: the slab the fluid flows into must hold what "
                              "arrives (1.3 for the tank of CaseDambreak; SPHERIC test 2, where the fluid is three "
                              "quarters of the particles and nearly all of it crosses the cut, needs more)")
+    parser.add_argument("--defrag-cadence", type=int, default=500,
+                        help="steps between two defrags (500: the campaigns up to 2026-12-31; a fast free-surface "
+                             "flow loses the memory order of its particles within tens of steps and wants about 25)")
     parser.add_argument("--summary-only", action="store_true")
     arguments = parser.parse_args()
     static_arguments = CONFIGURATIONS["two_static"][0][1]
@@ -240,7 +243,7 @@ def main() -> int:
                     for configuration in configurations:
                         for row in run_configuration(REPO_ROOT / arguments.case, configuration, trial,
                                                      arguments.steps, out, arguments.limit_seconds,
-                                                     arguments.case_file):
+                                                     arguments.case_file, arguments.defrag_cadence):
                             writer.writerow({field: row.get(field, "") for field in FIELDS})
                             handle.flush()
                             print(f"trial {trial} {configuration} {row['cards']}: {row.get('seconds', '-')} s, "
