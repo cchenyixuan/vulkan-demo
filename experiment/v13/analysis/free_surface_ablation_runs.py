@@ -1,16 +1,16 @@
-"""free_surface_ablation_runs.py - the runs behind section 8.8 of claude/free_surface_dam_break.md (free-surface
-scheme variants, one rule taken away at a time), from a list, one run per card at a time.
+"""free_surface_ablation_runs.py - runs of the free-surface test cases from a list, one run per card at a time, each
+with its numbers in one file (the runs behind sections 8.8 and 8.10 of claude/free_surface_dam_break.md).
 
     run      --manifest FILE [--devices 0,1] [--root logs/v13/ablation/runs] [--experiment Experimental_data.csv]
     status   --manifest FILE [--root ...]
     cases    (lists the case keys)
 
-FILE: one run per line, "VARIANT CASE REPETITION" (# starts a comment). VARIANT as for
-compile_free_surface_variants.py (A, D2, E1-R4, A-R9+R10 ...), with two additions handled here: the scheme B runs the
-case file with numerics.use_kcg_correction: false (case*_nokgc.yaml), the pseudo-rule K1 (A-K1, D2-R4+K1) runs
-the case file with physics.initial_state: hydrostatic (case*_hydrostatic.yaml; only the dam-break cases have one),
-and the pseudo-rule C20 runs the case file with physics.cfl: 0.2 (case*_cfl020.yaml) for three quarters of the
-steps and of the state cadence (the same physical time).
+FILE: one run per line, "VARIANT CASE REPETITION" (# starts a comment). VARIANT is "tracked" (the SPIR-V in
+shaders/spv) or the name of a folder of ROOT/../spv (compile_shader_variant.py), optionally followed by "-" and
+pseudo-rules joined with "+": K1 runs the case file with physics.initial_state: hydrostatic (case*_hydrostatic.yaml;
+only the dam-break cases have one), C20 the case file with physics.cfl: 0.2 (case*_cfl020.yaml) for three quarters
+of the steps and of the state cadence (the same physical time). A name may itself contain "-" and "+" (the folders
+A-R4, A-R9+R10 of 2026-12-31): only the pseudo-rules are taken off its end.
 CASE: a key of CASES below. The run's folder is ROOT/VARIANT/CASE_r<REPETITION>.
 
 A run that has its DONE file is skipped, so the same command continues an interrupted list; a folder without DONE
@@ -40,14 +40,17 @@ import argparse
 import json
 import os
 import pathlib
-import re
 import shutil
 import subprocess
 import sys
 import threading
 import time
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import spheric2_run_numbers  # noqa: E402
+
 REPOSITORY = pathlib.Path(__file__).resolve().parents[3]
+TRACKED = "tracked"
 PYTHON = sys.executable
 ANALYSIS = "experiment/v13/analysis"
 MINIMUM_FREE_BYTES = 20e9
@@ -75,12 +78,10 @@ def say(text: str) -> None:
 
 
 def split_variant(variant: str) -> tuple:
-    """(shader variant for compile_free_surface_variants, case file suffix, factor on the step numbers)."""
+    """(SPIR-V folder name or "tracked", case file suffix, factor on the step numbers)."""
     scheme, _, rules = variant.partition("-")
     rule_list = [rule for rule in rules.split("+") if rule]
     suffix, step_factor = "", 1.0
-    if scheme == "B":
-        suffix += "_nokgc"
     if "K1" in rule_list:
         rule_list.remove("K1")
         suffix += "_hydrostatic"
@@ -123,16 +124,6 @@ def tool(arguments: list, log: pathlib.Path) -> int:
         handle.flush()
         return subprocess.run([PYTHON, "-X", "utf8", *[str(item) for item in arguments]], cwd=REPOSITORY,
                               env=environment, stdout=handle, stderr=subprocess.STDOUT).returncode
-
-
-def log_numbers(log_path: pathlib.Path) -> dict:
-    text = log_path.read_text(errors="replace") if log_path.is_file() else ""
-    final = re.search(r"final: total=([\d,]+) \(expected ([\d,]+)\) drift=(-?\d+).*?overflow_total=(\d+)", text)
-    seconds = re.search(r"TOTAL: \d+ steps in ([\d.]+)s", text)
-    return {"finished": final is not None,
-            "lost": -int(final.group(3)) if final else float("nan"),
-            "overflow": int(final.group(4)) if final else float("nan"),
-            "seconds": float(seconds.group(1)) if seconds else float("nan")}
 
 
 def small_case_numbers(folder: pathlib.Path, key: str, case: pathlib.Path) -> dict:
@@ -209,7 +200,7 @@ def one_run(root: pathlib.Path, run: tuple, device: int, experiment: str) -> str
     environment = {name: value for name, value in os.environ.items() if not name.startswith("V13_")}
     environment.update(PYTHONIOENCODING="utf-8", OPENBLAS_NUM_THREADS="1",
                        VK_LOADER_LAYERS_DISABLE="VK_LAYER_KHRONOS_validation")
-    if shader_variant != "A":
+    if shader_variant != TRACKED:
         environment["V13_SPV_DIR"] = str(root.parent / "spv" / shader_variant)
     command = [PYTHON, "experiment/v13/_run_v13_chain_bench.py", "--case", str(case), "--warmup", "0", "--max-steps",
                str(steps), "--defrag-cadence", str(cadence), "--no-seam-check", "--weights", "1", "--device-map",
@@ -240,7 +231,7 @@ def one_run(root: pathlib.Path, run: tuple, device: int, experiment: str) -> str
             log.write("\nTOTAL (run ended without its last line)\n")
     if follower is not None:
         follower.wait()
-    numbers = log_numbers(log_path)
+    numbers = spheric2_run_numbers.log_numbers(log_path)
     if timed_out:
         status["status"] = "timeout"
         status["reason"] = f"more than twice the usual {usual:.0f} s"
@@ -269,14 +260,10 @@ def one_run(root: pathlib.Path, run: tuple, device: int, experiment: str) -> str
     return status["status"]
 
 
-def compile_missing(root: pathlib.Path, runs: list) -> bool:
-    needed = sorted({split_variant(variant)[0] for variant, _, _ in runs} - {"A"})
-    missing = [variant for variant in needed if not (root.parent / "spv" / variant / "MACROS.txt").is_file()]
-    if not missing:
-        return True
-    result = subprocess.run([PYTHON, "-X", "utf8", "experiment/v13/compile_free_surface_variants.py", *missing,
-                             "--out-root", str(root.parent / "spv")], cwd=REPOSITORY)
-    return result.returncode == 0
+def missing_variants(root: pathlib.Path, runs: list) -> list:
+    """The SPIR-V folders the runs need and that do not exist (compile_shader_variant.py makes them)."""
+    needed = sorted({split_variant(variant)[0] for variant, _, _ in runs} - {TRACKED})
+    return [variant for variant in needed if not (root.parent / "spv" / variant / "MACROS.txt").is_file()]
 
 
 def work(root: pathlib.Path, manifest: pathlib.Path, device: int, experiment: str, claimed: set,
@@ -295,8 +282,8 @@ def work(root: pathlib.Path, manifest: pathlib.Path, device: int, experiment: st
                 return
             run = pending[0]
             claimed.add(run)
-            if not compile_missing(root, [run]):
-                say(f"card {device}: {run[0]} does not compile, skipped")
+            if missing_variants(root, [run]):
+                say(f"card {device}: no SPIR-V folder for {run[0]}, skipped")
                 continue
         say(f"card {device}: {run[0]} {run[1]} r{run[2]} starts")
         try:
@@ -346,8 +333,8 @@ def main() -> int:
         raise SystemExit(f"unknown case key(s) {unknown}")
     if any(CASES[key][3] == "spheric" for _, key, _ in runs) and not pathlib.Path(arguments.experiment).is_file():
         raise SystemExit("the SPHERIC runs need --experiment (the measured table, outside the repository)")
-    if not compile_missing(root, runs):
-        raise SystemExit("a variant does not compile")
+    if missing_variants(root, runs):
+        raise SystemExit(f"no SPIR-V folder for {missing_variants(root, runs)} under {root.parent / 'spv'}")
     claimed, claim_lock = set(), threading.Lock()
     threads = [threading.Thread(target=work, args=(root, manifest, int(device), arguments.experiment, claimed,
                                                    claim_lock))

@@ -494,6 +494,11 @@ def load_case_v13(case_yaml_path: str | pathlib.Path) -> CaseV13:
         raise ValueError("numerics.free_surface: true with adami walls needs numerics.wall_density_diffusion none "
                          "(or pressure, one slab): a wall at rho0 in the density diffusion is a sink of density "
                          "under hydrostatic pressure, and the water body is compacted (dam break: 10 % in 0.43 s)")
+    if numerics.free_surface and not numerics.use_kcg_correction:
+        raise ValueError("numerics.free_surface: true needs numerics.use_kcg_correction: true: the free-surface "
+                         "builds switch between the corrected and the plain sums particle by particle; with the "
+                         "correction off the second sweep would take I, not f I, inside the fluid (tried as a "
+                         "repaired variant on 2026-12-31, not kept: claude/free_surface_dam_break.md, section 8.8)")
     if numerics.wall_density_diffusion not in WALL_DENSITY_DIFFUSION_CHOICES:
         raise ValueError(f"numerics.wall_density_diffusion: {numerics.wall_density_diffusion!r}, expected one of "
                          f"{', '.join(WALL_DENSITY_DIFFUSION_CHOICES)}")

@@ -209,8 +209,14 @@ def main() -> int:
     parser.add_argument("--first-trial", type=int, default=1)
     parser.add_argument("--configurations", default=",".join(CONFIGURATIONS))
     parser.add_argument("--limit-seconds", type=float, default=2400.0, help="a run still alive after this is killed")
+    parser.add_argument("--static-pool-safety", type=float, default=1.3,
+                        help="--pool-safety of the two_static runs: the slab the fluid flows into must hold what "
+                             "arrives (1.3 for the tank of CaseDambreak; SPHERIC test 2, where the fluid is three "
+                             "quarters of the particles and nearly all of it crosses the cut, needs more)")
     parser.add_argument("--summary-only", action="store_true")
     arguments = parser.parse_args()
+    static_arguments = CONFIGURATIONS["two_static"][0][1]
+    static_arguments[static_arguments.index("--pool-safety") + 1] = f"{arguments.static_pool_safety:g}"
     out = pathlib.Path(arguments.out).resolve()
     out.mkdir(parents=True, exist_ok=True)
     if not arguments.summary_only:

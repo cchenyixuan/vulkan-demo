@@ -203,9 +203,9 @@ void process_particle(uint self_particle_id) {
                     // reads the stored density gradient (force.comp reads the kernel sum beside it), and one more
                     // sum on top of it would cost this sweep 1.4 ms of 25 ms per step at 2.22 mm. With a factor
                     // instead of a branch.
-                    wall_kernel_sum +=
-                        ((material_parameters[material[neighbor_particle_id]].kind == MATERIAL_BOUNDARY)
-                            ? neighbor_volume : 0.0) * kernel_value;
+                    bool neighbor_is_wall =
+                        material_parameters[material[neighbor_particle_id]].kind == MATERIAL_BOUNDARY;
+                    wall_kernel_sum += (neighbor_is_wall ? neighbor_volume : 0.0) * kernel_value;
 #endif
 
                     // ---- Kernel sum: Σ V_j · W_ij
@@ -224,8 +224,12 @@ void process_particle(uint self_particle_id) {
                     // no fluid-wall pair in the density diffusion. An adami wall particle holds rho0, not the
                     // fluid's hydrostatic density, so psi_ij = rho0 - rho_i would drain the near-wall density.
                     // Continuity, the correction matrix and the kernel sum keep their wall pairs.
+#ifdef FREE_SURFACE
+                    if (USE_DENSITY_DIFFUSION && !neighbor_is_wall) {      // read once for the wall sum above
+#else
                     if (USE_DENSITY_DIFFUSION
                             && material_parameters[material[neighbor_particle_id]].kind != MATERIAL_BOUNDARY) {
+#endif
 #else
                     if (USE_DENSITY_DIFFUSION) {
 #endif
@@ -302,28 +306,25 @@ void process_particle(uint self_particle_id) {
         correction_matrix_inverse = mat3(1.0);
         atomicAdd(correction_fallback_count, 1u);
 #ifdef FREE_SURFACE
-#ifndef FREE_SURFACE_ABLATION_SINGULAR_AS_INTERIOR
         correction_matrix_singular = true;
-#endif
 #endif
     }
 
-#ifdef FREE_SURFACE_BLENDED_CORRECTION
-    // The blended schemes of free_surface.glsl: lambda_i from M_i^-1, then L~_i = w_i M_i^-1 + (1 - w_i) f_i I takes
-    // its place in the stored word and in the continuity equation below (a singular matrix: lambda_i = 0, w_i = 0).
-    float blended_volume_fraction = physical_volume_fraction(self_params.volume);
-    float blended_smallest_eigenvalue = correction_matrix_singular
-        ? 0.0
-        : blended_volume_fraction * smallest_eigenvalue_of_correction_matrix(correction_matrix_inverse);
-    float blended_weight = correction_matrix_singular ? 0.0 : blended_correction_weight(blended_smallest_eigenvalue);
-    correction_matrix_inverse = blended_weight * correction_matrix_inverse
-                              + (1.0 - blended_weight) * mat3(blended_volume_fraction);
-#endif
-
     //   correction_inverse[pid * 2]     = (m00, m11, m22, m01)
     //   correction_inverse[pid * 2 + 1] = (m02, m12, _, _)
-    //   FREE_SURFACE builds: the third entry of the second word is 1 when M_i was singular (the stored inverse is
-    //   then the identity), else 0; force.comp's FREE_SURFACE build reads it.
+    //   FREE_SURFACE builds: the last entry of the second word is lambda_i, the smallest eigenvalue of M_i in the
+    //   papers' volume convention (free_surface.glsl; 0 when M_i was singular, the stored inverse is then the
+    //   identity); force.comp's FREE_SURFACE build reads it.
+#ifdef FREE_SURFACE
+    // free_surface.glsl, "Volume convention": lambda_i and the plain sums carry the factor f_i.
+    float volume_fraction = physical_volume_fraction(self_params.volume);
+    float self_smallest_eigenvalue = correction_matrix_singular
+        ? 0.0
+        : volume_fraction * smallest_eigenvalue_of_correction_matrix(mat3(
+              vec3(correction_matrix_inverse[0][0], correction_matrix_inverse[0][1], correction_matrix_inverse[0][2]),
+              vec3(correction_matrix_inverse[0][1], correction_matrix_inverse[1][1], correction_matrix_inverse[1][2]),
+              vec3(correction_matrix_inverse[0][2], correction_matrix_inverse[1][2], correction_matrix_inverse[2][2])));
+#endif
     correction_inverse[self_particle_id * 2u] = vec4(
         correction_matrix_inverse[0][0],
         correction_matrix_inverse[1][1],
@@ -332,13 +333,9 @@ void process_particle(uint self_particle_id) {
     correction_inverse[self_particle_id * 2u + 1u] = vec4(
         correction_matrix_inverse[0][2],
         correction_matrix_inverse[1][2],
-#ifdef FREE_SURFACE
-        correction_matrix_singular ? 1.0 : 0.0,
-#else
         0.0,
-#endif
-#ifdef FREE_SURFACE_BLENDED_CORRECTION
-        blended_smallest_eigenvalue);
+#ifdef FREE_SURFACE
+        self_smallest_eigenvalue);
 #else
         0.0);
 #endif
@@ -347,7 +344,7 @@ void process_particle(uint self_particle_id) {
     // numerics.free_surface: the first entry is the wall part of the concentration, C_w,i = f_i sum_w V_w W_iw, in
     // place of the density gradient (see the pair loop); force.comp's FREE_SURFACE build reads it.
     density_gradient_kernel_sum[self_particle_id] =
-        vec4(physical_volume_fraction(self_params.volume) * wall_kernel_sum, 0.0, 0.0, kernel_sum);
+        vec4(volume_fraction * wall_kernel_sum, 0.0, 0.0, kernel_sum);
 #else
     density_gradient_kernel_sum[self_particle_id] = vec4(density_gradient, kernel_sum);
 #endif
@@ -365,53 +362,18 @@ void process_particle(uint self_particle_id) {
     float inverse_xy = correction_matrix_inverse[0][1];
     float inverse_xz = correction_matrix_inverse[0][2];
     float inverse_yz = correction_matrix_inverse[1][2];
-#if !(defined(FREE_SURFACE) && defined(FREE_SURFACE_PLAIN_SUMS_REPAIR))
     if (!USE_KCG_CORRECTION) {
         inverse_xx = 1.0; inverse_yy = 1.0; inverse_zz = 1.0;
         inverse_xy = 0.0; inverse_xz = 0.0; inverse_yz = 0.0;
     }
-#endif
 #ifdef FREE_SURFACE
     // numerics.free_surface: a free-surface particle takes the uncorrected sums, as in force.comp's FREE_SURFACE
-    // build, which reads the same six stored entries.
-    // free_surface.glsl, "Volume convention": lambda_i and the plain sums carry the factor f_i.
-    float volume_fraction = physical_volume_fraction(self_params.volume);
-#if defined(FREE_SURFACE_BLENDED_CORRECTION)
-    // the six entries are L~_i already; lambda_i was taken from M_i^-1 before the blend
-    bool self_at_free_surface = blended_smallest_eigenvalue <= FREE_SURFACE_EIGENVALUE_SURFACE;
-#elif defined(FREE_SURFACE_CORRECTION_THRESHOLD_BETWEEN_LAYERS) || defined(FREE_SURFACE_ABLATION_CORRECTED_SUMS)       || defined(FREE_SURFACE_PLAIN_SUMS_REPAIR)
-    // The variants in which "takes the plain sums" and "is a free-surface particle" (the reinitialisation below)
-    // are two questions.
-    float self_smallest_eigenvalue = correction_matrix_singular
-        ? 0.0
-        : volume_fraction * smallest_eigenvalue_of_correction_matrix(mat3(
-              vec3(inverse_xx, inverse_xy, inverse_xz),
-              vec3(inverse_xy, inverse_yy, inverse_yz),
-              vec3(inverse_xz, inverse_yz, inverse_zz)));
-    bool self_at_free_surface = self_smallest_eigenvalue <= FREE_SURFACE_EIGENVALUE_SURFACE;
-#ifdef FREE_SURFACE_ABLATION_CORRECTED_SUMS
-    bool self_takes_plain_sums = correction_matrix_singular;
-#else
-    bool self_takes_plain_sums = self_smallest_eigenvalue <= FREE_SURFACE_EIGENVALUE_PLAIN_SUMS;
-#endif
-#ifdef FREE_SURFACE_PLAIN_SUMS_REPAIR
-    self_takes_plain_sums = self_takes_plain_sums || !USE_KCG_CORRECTION;
-#endif
-    if (self_takes_plain_sums) {
-        inverse_xx = volume_fraction; inverse_yy = volume_fraction; inverse_zz = volume_fraction;
-        inverse_xy = 0.0; inverse_xz = 0.0; inverse_yz = 0.0;
-    }
-#else
-    bool self_at_free_surface = volume_fraction * smallest_eigenvalue_of_correction_matrix(mat3(
-            vec3(inverse_xx, inverse_xy, inverse_xz),
-            vec3(inverse_xy, inverse_yy, inverse_yz),
-            vec3(inverse_xz, inverse_yz, inverse_zz))) <= FREE_SURFACE_EIGENVALUE_SURFACE;
-    self_at_free_surface = self_at_free_surface || correction_matrix_singular;
+    // build, which reads the lambda_i stored above.
+    bool self_at_free_surface = self_smallest_eigenvalue <= FREE_SURFACE_EIGENVALUE_MAXIMUM;
     if (self_at_free_surface) {
         inverse_xx = volume_fraction; inverse_yy = volume_fraction; inverse_zz = volume_fraction;
         inverse_xy = 0.0; inverse_xz = 0.0; inverse_yz = 0.0;
     }
-#endif
 #endif
     float density_rate = inverse_xx * density_rate_diagonal.x
                        + inverse_yy * density_rate_diagonal.y
@@ -422,44 +384,39 @@ void process_particle(uint self_particle_id) {
                       + inverse_yz * density_rate_off_diagonal.z;
     }
 #ifdef FREE_SURFACE
-    // numerics.free_surface, item 5 of free_surface.glsl: a free-surface particle's density is reinitialised after
-    // the continuity step, so that it carries no deficit (and with it no tension) from an emptying neighbourhood.
+    // numerics.free_surface, item 5 of free_surface.glsl. Two kinds of fluid particle do not keep the continuity
+    // equation's density, which is then stored here once, in place of store_density:
+    //   - a free-surface particle: its density is reinitialised, so that it carries no deficit (and with it no
+    //     tension) from an emptying neighbourhood;
+    //   - a particle of the first layer at a wall that is not a free-surface particle while its kernel is cut by the
+    //     free surface (concentration below the threshold of item 4): a deficit becomes the rest density. An excess
+    //     is left alone: the particle is an interior one.
     // The kernel sum of this sweep leaves the particle itself out; the concentration counts it, in the papers'
-    // volume convention (factor f_i). Stored once, in place of store_density.
-    if (self_at_free_surface && self_params.kind == MATERIAL_FLUID) {
+    // volume convention (factor f_i).
+    bool self_at_wall = volume_fraction * wall_kernel_sum > WALL_FIRST_LAYER_CONCENTRATION;
+    if (self_params.kind == MATERIAL_FLUID && (self_at_free_surface || self_at_wall)) {
         float continuity_density = density_from_stored(self_stored_density + TIMESTEP * density_rate);
         float concentration = volume_fraction
                             * (kernel_sum
                                + velocity_mass[self_particle_id].w / continuity_density * evaluate_kernel(0.0));
-        float reinitialised_stored_density =
-            reinitialised_free_surface_density(continuity_density, concentration, self_params.rest_density,
-                                               physical_volume_fraction(self_params.volume) * wall_kernel_sum
-                                               > WALL_FIRST_LAYER_CONCENTRATION)
-            - density_from_stored(0.0);
-        density_pressure_scratch[self_particle_id] = vec2(
-            reinitialised_stored_density,
-            tait_pressure(reinitialised_stored_density, self_params.rest_density, self_params.eos_constant));
-        return;
-    }
-    // Item 5 of free_surface.glsl, its last rule: a fluid particle of the first layer at a wall that is not a
-    // free-surface particle while its kernel is cut by the free surface (concentration below the threshold of item 4)
-    // keeps no deficit either. An excess is left alone: the particle is an interior one.
-#ifndef FREE_SURFACE_ABLATION_WALL_INTERIOR_DEFICIT
-    if (self_params.kind == MATERIAL_FLUID
-            && volume_fraction * wall_kernel_sum > WALL_FIRST_LAYER_CONCENTRATION) {
-        float continuity_density = density_from_stored(self_stored_density + TIMESTEP * density_rate);
-        float concentration = volume_fraction
-                            * (kernel_sum
-                               + velocity_mass[self_particle_id].w / continuity_density * evaluate_kernel(0.0));
-        if (concentration < INTERIOR_CONCENTRATION_MINIMUM && continuity_density < self_params.rest_density) {
-            float rest_stored_density = self_params.rest_density - density_from_stored(0.0);
+        bool replaced = false;
+        float replaced_density = continuity_density;
+        if (self_at_free_surface) {
+            replaced_density = reinitialised_free_surface_density(continuity_density, concentration,
+                                                                  self_params.rest_density, self_at_wall);
+            replaced = true;
+        } else if (concentration < INTERIOR_CONCENTRATION_MINIMUM && continuity_density < self_params.rest_density) {
+            replaced_density = self_params.rest_density;
+            replaced = true;
+        }
+        if (replaced) {
+            float replaced_stored_density = replaced_density - density_from_stored(0.0);
             density_pressure_scratch[self_particle_id] = vec2(
-                rest_stored_density,
-                tait_pressure(rest_stored_density, self_params.rest_density, self_params.eos_constant));
+                replaced_stored_density,
+                tait_pressure(replaced_stored_density, self_params.rest_density, self_params.eos_constant));
             return;
         }
     }
-#endif
 #endif
     store_density(self_particle_id, self_stored_density, density_rate, self_params);
 }
