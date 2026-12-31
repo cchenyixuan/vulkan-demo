@@ -545,6 +545,8 @@ def load_case_v13(case_yaml_path: str | pathlib.Path) -> CaseV13:
     all_positions_list: list[np.ndarray] = []
     all_velocities_list: list[np.ndarray] = []
     all_material_group_list: list[np.ndarray] = []
+    # geometry.particles[].initial_density_file: per-particle start densities of a source (None: the rest density)
+    all_density_file_list: list = []
     total_loaded = 0
     print(f"[case_loader_v13] loading {case_dir.name}")
     for entry in geometry["particles"]:
@@ -559,12 +561,31 @@ def load_case_v13(case_yaml_path: str | pathlib.Path) -> CaseV13:
         init_vel = np.broadcast_to(
             np.asarray(materials[group].initial_velocity, dtype=np.float32),
             (n, 3)).copy()
+        # Optional per-particle start values of a source, .npy arrays in the order of its positions:
+        # initial_velocity_file (N, 3) in m/s replaces the material's one initial velocity, initial_density_file (N,)
+        # in kg/m^3 replaces the rest density (the pressure follows from the equation of state).
+        if entry.get("initial_velocity_file"):
+            init_vel = np.load((case_dir / entry["initial_velocity_file"]).resolve()).astype(np.float32)
+            if init_vel.shape != (n, 3):
+                raise ValueError(f"{entry['initial_velocity_file']}: shape {init_vel.shape}, expected ({n}, 3) "
+                                 f"(one velocity per particle of {entry['file']})")
+            if dimension == 2 and np.any(init_vel[:, 2] != 0.0):
+                raise ValueError(f"{entry['initial_velocity_file']}: a 2-D case keeps every particle on z = 0")
+        density_values = None
+        if entry.get("initial_density_file"):
+            density_values = np.load((case_dir / entry["initial_density_file"]).resolve()).astype(np.float32)
+            if density_values.shape != (n,):
+                raise ValueError(f"{entry['initial_density_file']}: shape {density_values.shape}, expected ({n},) "
+                                 f"(one density per particle of {entry['file']})")
+        all_density_file_list.append(density_values)
         groups = np.full(n, group, dtype=np.uint32)
         all_positions_list.append(verts)
         all_velocities_list.append(init_vel)
         all_material_group_list.append(groups)
         total_loaded += n
-        print(f"  - {entry['file']}: {n:,} particles ({entry['material']})")
+        print(f"  - {entry['file']}: {n:,} particles ({entry['material']})"
+              + (", velocities from " + entry["initial_velocity_file"] if entry.get("initial_velocity_file") else "")
+              + (", densities from " + entry["initial_density_file"] if entry.get("initial_density_file") else ""))
     positions = np.concatenate(all_positions_list).astype(np.float32)
     velocities = np.concatenate(all_velocities_list).astype(np.float32)
     material_group = np.concatenate(all_material_group_list).astype(np.uint32)
@@ -619,6 +640,16 @@ def load_case_v13(case_yaml_path: str | pathlib.Path) -> CaseV13:
         fluid_rows = np.array([materials[group].kind == KIND_FLUID for group in material_group.tolist()])
         print(f"[case_loader_v13] initial_state {initial_state}: fluid density "
               f"{float(densities[fluid_rows].min()):.4f} .. {float(densities[fluid_rows].max()):.4f} kg/m^3")
+    if any(values is not None for values in all_density_file_list):
+        if densities is not None:
+            raise ValueError("geometry.particles[].initial_density_file with physics.initial_state "
+                             f"{initial_state}: the start densities come from one of the two")
+        densities = np.concatenate([
+            values if values is not None
+            else np.full(source_groups.shape[0], materials[int(source_groups[0])].rest_density, dtype=np.float32)
+            for values, source_groups in zip(all_density_file_list, all_material_group_list)]).astype(np.float32)
+        print(f"[case_loader_v13] initial_density_file: density {float(densities.min()):.4f} .. "
+              f"{float(densities.max()):.4f} kg/m^3")
     initial = InitialParticles(
         positions=positions, velocities=velocities, material_group=material_group, densities=densities)
 

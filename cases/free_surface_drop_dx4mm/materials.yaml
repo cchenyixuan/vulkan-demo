@@ -1,0 +1,6 @@
+schema_version: 1
+
+drop_water:
+  kind: fluid
+  rest_density: 1000.0
+  viscosity: 1.000000e-06

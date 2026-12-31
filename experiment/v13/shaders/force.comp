@@ -210,12 +210,31 @@ void process_particle(uint self_particle_id) {
     // equation. free_surface.glsl, "Volume convention": lambda_i, the concentration and the plain sums carry the
     // factor f_i of this solver's calibrated particle volume.
     float volume_fraction = physical_volume_fraction(self_params.volume);
+#ifdef FREE_SURFACE_BLENDED_CORRECTION
+    // The blended schemes of free_surface.glsl: the first sweep stored L~_i in place of M_i^-1 and lambda_i beside it.
+    float self_smallest_eigenvalue = correction_inverse[self_particle_id * 2u + 1u].w;
+    self_correction_matrix = unpack_correction_inverse(self_particle_id);
+#else
     float self_smallest_eigenvalue = volume_fraction
         * smallest_eigenvalue_of_correction_matrix(unpack_correction_inverse(self_particle_id));
     // A singular M_i (the first sweep's flag; the stored inverse is then the identity): lambda_i = 0, the particle
     // takes the plain sums and no shift (free_surface.glsl, item 1).
     if (correction_inverse[self_particle_id * 2u + 1u].z > 0.5) self_smallest_eigenvalue = 0.0;
-    if (self_smallest_eigenvalue <= FREE_SURFACE_EIGENVALUE_TANGENTIAL) self_correction_matrix = mat3(volume_fraction);
+#ifdef FREE_SURFACE_ABLATION_CORRECTED_SUMS
+    if (correction_inverse[self_particle_id * 2u + 1u].z > 0.5) self_correction_matrix = mat3(volume_fraction);
+#else
+    if (self_smallest_eigenvalue <= FREE_SURFACE_EIGENVALUE_PLAIN_SUMS) self_correction_matrix = mat3(volume_fraction);
+#endif
+#ifdef FREE_SURFACE_PLAIN_SUMS_REPAIR
+    // numerics.use_kcg_correction: false - lambda_i above is from the real M_i^-1; L_i = f_i I for every particle
+    if (!USE_KCG_CORRECTION) self_correction_matrix = mat3(volume_fraction);
+#endif
+#endif
+#ifdef FREE_SURFACE_ABLATION_TENSION_SWITCH
+    // R3: an interior particle (one that takes the corrected sums) at negative pressure
+    bool self_interior_in_tension = self_smallest_eigenvalue > FREE_SURFACE_EIGENVALUE_PLAIN_SUMS
+                                    && self_pressure < 0.0;
+#endif
     vec3 kernel_gradient_sum = vec3(0.0);   // Σ_j ∇W̃_ij V: the direction of the surface normal
 #endif
 
@@ -295,15 +314,58 @@ void process_particle(uint self_particle_id) {
                     bool neighbor_is_wall =
                         material_parameters[material[neighbor_particle_id]].kind == MATERIAL_BOUNDARY;
                     float pressure_sum = neighbor_pressure + self_pressure;
+#if defined(FREE_SURFACE_BLENDED_CORRECTION) || defined(FREE_SURFACE_ABLATION_TENSION_SWITCH) \
+    || defined(FREE_SURFACE_ABLATION_WALL_PAIR_PULLS) || defined(FREE_SURFACE_ABLATION_WALL_PRESSURE_CLAMP)
+                    // The variants of the pair's pressure (free_surface.glsl): the particle's own pressure as it
+                    // enters a fluid pair, and the fluid-wall pair.
+                    float self_pressure_in_pair = self_pressure;
+#ifdef FREE_SURFACE_ABLATION_TENSION_SWITCH
+                    if (self_interior_in_tension) self_pressure_in_pair = -self_pressure;
+#endif
+                    float pressure_combined;
+                    if (neighbor_is_wall) {
+#if defined(FREE_SURFACE_ABLATION_WALL_PAIR_PULLS)
+                        pressure_combined = pressure_sum;
+#elif defined(FREE_SURFACE_ABLATION_WALL_PRESSURE_CLAMP)
+                        pressure_combined = self_pressure + max(neighbor_pressure, 0.0);
+#else
+                        pressure_combined = max(pressure_sum, 0.0);
+#endif
+                    } else {
+                        pressure_combined = neighbor_pressure + self_pressure_in_pair;
+                    }
+#else
                     float pressure_combined = neighbor_is_wall ? max(pressure_sum, 0.0) : pressure_sum;
+#endif
 #else
                     float pressure_combined =
                         (self_pressure > 0.0 || near_surface)
                             ? (neighbor_pressure + self_pressure)
                             : (neighbor_pressure - self_pressure);
 #endif
+#ifdef FREE_SURFACE_BLENDED_CORRECTION
+                    // The blended schemes: a pair of fluid particles takes both particles' L~ (own: P_i L~_i +
+                    // P_j L~_j; crossed: P_i L~_j + P_j L~_i); a wall neighbour has no matrix and keeps L~_i.
+                    if (neighbor_is_wall) {
+                        a_pressure -= neighbor_volume_dynamic * pressure_combined / self_density
+                                    * kernel_gradient_corrected;
+                    } else {
+                        vec3 kernel_gradient_neighbor_corrected =
+                            unpack_correction_inverse(neighbor_particle_id) * kernel_gradient_raw;
+#ifdef FREE_SURFACE_BLENDED_PAIR_OWN
+                        a_pressure -= neighbor_volume_dynamic / self_density
+                                    * (self_pressure_in_pair * kernel_gradient_corrected
+                                       + neighbor_pressure * kernel_gradient_neighbor_corrected);
+#else
+                        a_pressure -= neighbor_volume_dynamic / self_density
+                                    * (self_pressure_in_pair * kernel_gradient_neighbor_corrected
+                                       + neighbor_pressure * kernel_gradient_corrected);
+#endif
+                    }
+#else
                     a_pressure -= neighbor_volume_dynamic * pressure_combined / self_density
                                 * kernel_gradient_corrected;
+#endif
 
                     // ==== Viscosity (Morris) ================================
 #ifdef WALL_FREE_SLIP
@@ -368,8 +430,13 @@ void process_particle(uint self_particle_id) {
                         // and crowding (local packing density) into the shift driver.
                         // Both are δ-plus empirical constants — kept at legacy values
                         // pending profile-driven retuning.
+#if defined(FREE_SURFACE) && defined(FREE_SURFACE_ABLATION_REDUCED_SHIFT_LAW)
+                        // P of free_surface.glsl: the crowding weight alone
+                        float main_scalar = 1.0 + 0.2 * crowding_term;
+#else
                         float main_scalar =
                             1.0 - disorder + 0.1 * self_kernel_sum + 0.2 * crowding_term;
+#endif
                         particle_shift_main +=
                             -pst_base_factor * main_scalar * kernel_gradient_corrected * volume_ij_uniform;
 
@@ -410,11 +477,16 @@ void process_particle(uint self_particle_id) {
     // ========================================================================
     vec3 particle_shift;
     if (USE_PST) {
+#if defined(FREE_SURFACE) && defined(FREE_SURFACE_ABLATION_REDUCED_SHIFT_LAW)
+        // P of free_surface.glsl: no blend with the kernel sum, no opposite shift
+        particle_shift = particle_shift_main;
+#else
         float kernel_sum_clamped = clamp(self_kernel_sum, 0.0, 1.0);
         float blend_weight = kernel_sum_clamped * kernel_sum_clamped;
         blend_weight *= blend_weight;  // ^4
         particle_shift = blend_weight * particle_shift_main
                        + (1.0 - blend_weight) * particle_shift_anti;
+#endif
 #ifdef FREE_SURFACE
         // The kernel sum of the first sweep leaves the particle itself out; the concentration counts it, in the
         // papers' volume convention (factor f_i).
@@ -433,6 +505,7 @@ void process_particle(uint self_particle_id) {
     // reached the wall's surface loses the component towards the wall of the velocity it would have after this
     // step's kick (predict.comp: v + a dt, relative to the wall's velocity) and of its shift.
     // ========================================================================
+#ifndef FREE_SURFACE_ABLATION_WALL_ENTERED
     if (wall_concentration >= WALL_CONTACT_CONCENTRATION) {
         vec3  wall_kernel_gradient_sum;
         vec3  wall_velocity_sum;
@@ -446,6 +519,7 @@ void process_particle(uint self_particle_id) {
         total_acceleration -= approach_velocity / TIMESTEP;
         particle_shift     -= min(dot(particle_shift, out_of_wall), 0.0) * out_of_wall;
     }
+#endif
 #endif
 
     // ========================================================================

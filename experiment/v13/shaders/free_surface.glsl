@@ -292,6 +292,89 @@ const float WALL_FIRST_LAYER_CONCENTRATION     = 0.2;
 // Item 7: the wall part of the concentration of a particle whose centre lies on the surface of a flat wall.
 const float WALL_CONTACT_CONCENTRATION         = 0.5;
 
+// ============================================================================
+// Scheme variants and one-rule switches (2026-12-31, claude/free_surface_dam_break.md section 8.8). None of these
+// macros is set in a tracked build: without them the preprocessed text, and with it the SPIR-V, is what it was.
+// compile_free_surface_variants.py compiles a whole set of modules with some of them into a folder of its own
+// (V13_SPV_DIR). They act in the FREE_SURFACE builds of both sweeps only.
+//
+// Scheme (at most one):
+//   FREE_SURFACE_CORRECTION_THRESHOLD_BETWEEN_LAYERS   the threshold of lambda_i below which a particle takes the
+//       plain sums (item 2) is 0.88 in 3-D; the shift and the reinitialisation keep 0.75. On a flat surface at rest
+//       lambda_i is 0.778 in the second layer and 0.987 in the third (3-D, h = 4 dx): 0.75 lies on the second layer,
+//       0.88 between the two. In 2-D (0.668 and 0.908, h = 5 dx) 0.75 lies between them already and stays.
+//   FREE_SURFACE_THRESHOLD_BETWEEN_LAYERS              0.88 in 3-D for all three uses of the threshold.
+//   FREE_SURFACE_BLENDED_PAIR_OWN                      the correction is blended instead of switched,
+//       L~_i = w_i M_i^-1 + (1 - w_i) f_i I,  w_i = x^2 (3 - 2 x),  x = clamp((lambda_i - 0.75) / 0.25, 0, 1)
+//       (w_i = 0 for a singular matrix), and the pressure pair of two fluid particles is P_i L~_i + P_j L~_j:
+//       symmetric in the pair, so momentum is conserved, and the exact counterpart of the continuity equation with
+//       L~_i, so the pair exchanges kinetic and compression energy without a remainder. The first sweep stores L~_i
+//       in correction_inverse in place of M_i^-1 and lambda_i in the last entry of its second word; the second
+//       sweep reads both, and L~_j of a fluid neighbour. A wall neighbour keeps L~_i and max(P_i + P_w, 0).
+//   FREE_SURFACE_BLENDED_PAIR_CROSSED                  the same with the pair P_i L~_j + P_j L~_i (momentum only).
+//   FREE_SURFACE_PLAIN_SUMS_REPAIR                     numerics.use_kcg_correction: false with the free-surface
+//       build: lambda_i from the real M_i^-1 in both sweeps and L_i = f_i I for every particle. (Without the macro
+//       the first sweep takes the identity before it looks for the free surface and finds none, and the second
+//       takes I, not f_i I, inside the fluid.)
+// (The pair (P_i + P_j) L_i of the tracked build is not symmetric where L_i differs from L_j, i.e. at the border
+// between free-surface and interior particles and wherever M varies: neither momentum nor energy is conserved
+// there.)
+//
+// One rule taken away (any number; R<n> as in section 8.8):
+//   FREE_SURFACE_ABLATION_CORRECTED_SUMS            R1   a free-surface particle keeps its own M_i^-1 (blended
+//                                                        schemes: w_i = 1); a singular one still takes f_i I
+//   FREE_SURFACE_ABLATION_SINGULAR_AS_INTERIOR      R2   a singular M_i is an interior particle behind the identity
+//   FREE_SURFACE_ABLATION_TENSION_SWITCH            R3   an interior particle at negative pressure takes its own
+//                                                        pressure with the opposite sign in a fluid pair
+//   FREE_SURFACE_ABLATION_SHIFT_SPRAY               R4   lambda_i < 0.4 is shifted like any free-surface particle
+//   FREE_SURFACE_ABLATION_NO_SURFACE_SHIFT          R5   no shift for a free-surface particle (takes R4 with it)
+//   FREE_SURFACE_ABLATION_SHIFT_THINNED_INTERIOR    R6   an interior particle is shifted at any concentration
+//                                                        (the first layer at a wall keeps its own rule)
+//   FREE_SURFACE_ABLATION_WALL_SHIFT_THRESHOLD      R7   the first layer at a wall is shifted from C = 0.98 up
+//   FREE_SURFACE_ABLATION_NO_REINITIALISATION       R8   a free-surface particle keeps the continuity equation's
+//                                                        density (the first layer at a wall keeps its own rule)
+//   FREE_SURFACE_ABLATION_WALL_SURFACE_DEFICIT      R9   a free-surface particle of the first layer at a wall is
+//                                                        reinitialised like any other
+//   FREE_SURFACE_ABLATION_WALL_INTERIOR_DEFICIT     R10  an interior particle of the first layer under a cut kernel
+//                                                        keeps its deficit
+//   FREE_SURFACE_ABLATION_WALL_PAIR_PULLS           R11  a fluid-wall pair enters with P_i + P_w
+//   FREE_SURFACE_ABLATION_WALL_PRESSURE_CLAMP       R11b a fluid-wall pair enters with P_i + max(P_w, 0)
+//   FREE_SURFACE_ABLATION_WALL_ENTERED              R12  no no-penetration condition
+//   FREE_SURFACE_ABLATION_REDUCED_SHIFT_LAW         P    the shift weight is 1 + 0.2 (W / W(dx))^4 alone: no
+//                                                        disorder term, no 0.1 x kernel sum, no blend with the
+//                                                        kernel sum's fourth power and no opposite shift
+// ============================================================================
+#if defined(FREE_SURFACE_THRESHOLD_BETWEEN_LAYERS) || defined(FREE_SURFACE_CORRECTION_THRESHOLD_BETWEEN_LAYERS)
+const float FREE_SURFACE_EIGENVALUE_BETWEEN_LAYERS = 0.88;
+#endif
+// The threshold of lambda_i for the shift and the density reinitialisation ...
+#ifdef FREE_SURFACE_THRESHOLD_BETWEEN_LAYERS
+#define FREE_SURFACE_EIGENVALUE_SURFACE \
+    ((DIMENSION == 2u) ? FREE_SURFACE_EIGENVALUE_TANGENTIAL : FREE_SURFACE_EIGENVALUE_BETWEEN_LAYERS)
+#else
+#define FREE_SURFACE_EIGENVALUE_SURFACE FREE_SURFACE_EIGENVALUE_TANGENTIAL
+#endif
+// ... and for the plain sums.
+#if defined(FREE_SURFACE_THRESHOLD_BETWEEN_LAYERS) || defined(FREE_SURFACE_CORRECTION_THRESHOLD_BETWEEN_LAYERS)
+#define FREE_SURFACE_EIGENVALUE_PLAIN_SUMS \
+    ((DIMENSION == 2u) ? FREE_SURFACE_EIGENVALUE_TANGENTIAL : FREE_SURFACE_EIGENVALUE_BETWEEN_LAYERS)
+#else
+#define FREE_SURFACE_EIGENVALUE_PLAIN_SUMS FREE_SURFACE_EIGENVALUE_TANGENTIAL
+#endif
+#if defined(FREE_SURFACE_BLENDED_PAIR_OWN) || defined(FREE_SURFACE_BLENDED_PAIR_CROSSED)
+#define FREE_SURFACE_BLENDED_CORRECTION
+// The weight w_i of M_i^-1 in the blended correction: 0 at lambda_i <= 0.75, 1 at lambda_i >= 1.
+float blended_correction_weight(float smallest_eigenvalue) {
+#ifdef FREE_SURFACE_ABLATION_CORRECTED_SUMS
+    return 1.0;
+#else
+    float ramp = clamp((smallest_eigenvalue - FREE_SURFACE_EIGENVALUE_TANGENTIAL)
+                       / (1.0 - FREE_SURFACE_EIGENVALUE_TANGENTIAL), 0.0, 1.0);
+    return ramp * ramp * (3.0 - 2.0 * ramp);
+#endif
+}
+#endif
+
 // f_i of the volume convention above: the volume whose kernel sum with the particle itself is 1 on the rest
 // lattice, as a fraction of this solver's calibrated particle volume.
 float physical_volume_fraction(float particle_volume) {
@@ -342,17 +425,37 @@ float smallest_eigenvalue_of_correction_matrix(mat3 correction_matrix_inverse) {
 // at_wall: the particle belongs to the first layer of fluid at a wall.
 vec3 limit_shift_at_free_surface(vec3 particle_shift, vec3 kernel_gradient_sum, float smallest_eigenvalue,
                                  float concentration, bool at_wall) {
+#ifdef FREE_SURFACE_ABLATION_NO_SURFACE_SHIFT
+    if (smallest_eigenvalue <= FREE_SURFACE_EIGENVALUE_SURFACE) return vec3(0.0);
+#endif
+#ifndef FREE_SURFACE_ABLATION_SHIFT_SPRAY
     if (smallest_eigenvalue < FREE_SURFACE_EIGENVALUE_NO_SHIFT) return vec3(0.0);
-    if (smallest_eigenvalue <= FREE_SURFACE_EIGENVALUE_TANGENTIAL) {
+#endif
+    if (smallest_eigenvalue <= FREE_SURFACE_EIGENVALUE_SURFACE) {
         float magnitude_squared = dot(kernel_gradient_sum, kernel_gradient_sum);
         // no normal (a symmetric thin sheet): no shift
         if (magnitude_squared * SMOOTHING_LENGTH * SMOOTHING_LENGTH < 1e-12) return vec3(0.0);
         vec3 surface_normal = kernel_gradient_sum * inversesqrt(magnitude_squared);
         return particle_shift - dot(particle_shift, surface_normal) * surface_normal;
     }
+#if defined(FREE_SURFACE_ABLATION_SHIFT_THINNED_INTERIOR) || defined(FREE_SURFACE_ABLATION_WALL_SHIFT_THRESHOLD)
+    // R6: an interior particle away from the walls is shifted at any concentration. R7: the first layer at a wall
+    // takes the interior threshold. Both: every particle is shifted from the interior threshold up at a wall only.
+    bool below_minimum = false;
+#ifdef FREE_SURFACE_ABLATION_WALL_SHIFT_THRESHOLD
+    if (at_wall) below_minimum = concentration < INTERIOR_CONCENTRATION_MINIMUM;
+#else
+    if (at_wall) below_minimum = concentration < AT_WALL_CONCENTRATION_MINIMUM;
+#endif
+#ifndef FREE_SURFACE_ABLATION_SHIFT_THINNED_INTERIOR
+    if (!at_wall) below_minimum = concentration < INTERIOR_CONCENTRATION_MINIMUM;
+#endif
+    if (below_minimum) return vec3(0.0);
+#else
     if (concentration < (at_wall ? AT_WALL_CONCENTRATION_MINIMUM : INTERIOR_CONCENTRATION_MINIMUM)) {
         return vec3(0.0);
     }
+#endif
     return particle_shift;
 }
 
@@ -362,11 +465,17 @@ vec3 limit_shift_at_free_surface(vec3 particle_shift, vec3 kernel_gradient_sum, 
 float reinitialised_free_surface_density(float continuity_density, float concentration, float rest_density,
                                          bool at_wall) {
     // at a wall a deficit is removed at once: the particle does not hang on the wall or on its edge
+#ifndef FREE_SURFACE_ABLATION_WALL_SURFACE_DEFICIT
     if (at_wall && continuity_density <= rest_density) return rest_density;
+#endif
+#ifdef FREE_SURFACE_ABLATION_NO_REINITIALISATION
+    return continuity_density;
+#else
     // else the deviation from rho0 is relaxed, by about the factor C_i per step (above s_i)
     float summation_density = rest_density * min(concentration, 1.0);
     return summation_density
          + max(0.0, continuity_density - summation_density) * rest_density / continuity_density;
+#endif
 }
 
 // Item 7, the wall's no-penetration condition for a particle whose wall concentration has reached
