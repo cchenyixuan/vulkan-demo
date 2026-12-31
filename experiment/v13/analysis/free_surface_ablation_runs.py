@@ -7,8 +7,10 @@ scheme variants, one rule taken away at a time), from a list, one run per card a
 
 FILE: one run per line, "VARIANT CASE REPETITION" (# starts a comment). VARIANT as for
 compile_free_surface_variants.py (A, D2, E1-R4, A-R9+R10 ...), with two additions handled here: the scheme B runs the
-case file with numerics.use_kcg_correction: false (case*_nokgc.yaml), and the pseudo-rule K1 (A-K1, D2-R4+K1) runs
-the case file with physics.initial_state: hydrostatic (case*_hydrostatic.yaml; only the dam-break cases have one).
+case file with numerics.use_kcg_correction: false (case*_nokgc.yaml), the pseudo-rule K1 (A-K1, D2-R4+K1) runs
+the case file with physics.initial_state: hydrostatic (case*_hydrostatic.yaml; only the dam-break cases have one),
+and the pseudo-rule C20 runs the case file with physics.cfl: 0.2 (case*_cfl020.yaml) for three quarters of the
+steps and of the state cadence (the same physical time).
 CASE: a key of CASES below. The run's folder is ROOT/VARIANT/CASE_r<REPETITION>.
 
 A run that has its DONE file is skipped, so the same command continues an interrupted list; a folder without DONE
@@ -60,7 +62,7 @@ CASES = {
     "S6": ("cases/free_surface_drop_dx4mm/case.yaml", 501, 167, "drop", 40.0),
     "SPH10": ("cases/dambreak3d_spheric2_dx10mm/case_nu1e6.yaml", 46508, 77, "spheric", 720.0),
     "SPH20": ("cases/dambreak3d_spheric2_dx20mm/case_nu1e6.yaml", 23254, 39, "spheric", 150.0),
-    "SPH5": ("cases/dambreak3d_spheric2_dx5mm/case_nu1e6.yaml", 93015, 155, "spheric", 7200.0),
+    "SPH5": ("cases/dambreak3d_spheric2_dx5mm/case_nu1e6.yaml", 92894, 155, "spheric", 7200.0),
     "STILL10S": ("cases/stillwater3d_dx888_adami_free_surface/case.yaml", 64190, 3210, "still", 480.0),
 }
 FASTEST_AFTER = {"S2": 0.7}
@@ -73,16 +75,20 @@ def say(text: str) -> None:
 
 
 def split_variant(variant: str) -> tuple:
-    """(shader variant for compile_free_surface_variants, case file suffix)."""
+    """(shader variant for compile_free_surface_variants, case file suffix, factor on the step numbers)."""
     scheme, _, rules = variant.partition("-")
     rule_list = [rule for rule in rules.split("+") if rule]
-    suffix = ""
+    suffix, step_factor = "", 1.0
     if scheme == "B":
         suffix += "_nokgc"
     if "K1" in rule_list:
         rule_list.remove("K1")
         suffix += "_hydrostatic"
-    return scheme + ("-" + "+".join(rule_list) if rule_list else ""), suffix
+    if "C20" in rule_list:
+        rule_list.remove("C20")
+        suffix += "_cfl020"
+        step_factor = 0.15 / 0.20
+    return scheme + ("-" + "+".join(rule_list) if rule_list else ""), suffix, step_factor
 
 
 def case_file(key: str, suffix: str) -> pathlib.Path:
@@ -183,9 +189,10 @@ def delete_states(series: pathlib.Path) -> None:
 
 def one_run(root: pathlib.Path, run: tuple, device: int, experiment: str) -> str:
     variant, key, repetition = run
-    shader_variant, suffix = split_variant(variant)
+    shader_variant, suffix, step_factor = split_variant(variant)
     case = case_file(key, suffix)
     case_path, steps, cadence, kind, usual = CASES[key]
+    steps, cadence = int(round(steps * step_factor)), int(round(cadence * step_factor))
     folder = run_folder(root, run)
     if folder.exists():
         number = 1

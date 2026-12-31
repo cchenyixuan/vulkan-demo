@@ -153,49 +153,54 @@ def summary(series: str, out: str, time_step: float, up_axis_name: str) -> int:
 
 
 def drop_exact(times: np.ndarray, radius: float, stretch_rate: float) -> dict:
-    """a, c, a', c' and k of the exact solution at the given times (classical Runge-Kutta, 1e-5 s steps)."""
+    """The semi-axes (a in x and y, c in z), their rates and the constant k of the exact solution at the given
+    times (classical Runge-Kutta, 1e-5 s steps)."""
+    def stretch_constant(equatorial: float, polar: float, equatorial_rate: float, polar_rate: float) -> float:
+        return ((2.0 * equatorial_rate ** 2 / equatorial ** 2 + polar_rate ** 2 / polar ** 2)
+                / (2.0 / equatorial ** 2 + 1.0 / polar ** 2))
+
     def rate(values: np.ndarray) -> np.ndarray:
-        a, c, a_rate, c_rate = values
-        k = (2.0 * a_rate ** 2 / a ** 2 + c_rate ** 2 / c ** 2) / (2.0 / a ** 2 + 1.0 / c ** 2)
-        return np.array([a_rate, c_rate, k / a, k / c])
+        equatorial, polar, equatorial_rate, polar_rate = values
+        constant = stretch_constant(equatorial, polar, equatorial_rate, polar_rate)
+        return np.array([equatorial_rate, polar_rate, constant / equatorial, constant / polar])
 
     values = np.array([radius, radius, stretch_rate * radius, -2.0 * stretch_rate * radius])
     now = 0.0
-    result = {name: [] for name in ("a", "c", "a_rate", "c_rate", "k")}
+    result = {name: [] for name in ("equatorial", "polar", "equatorial_rate", "polar_rate", "constant")}
     for target in times:
         while now < target - 1e-12:
             step = min(1e-5, target - now)
-            k1 = rate(values)
-            k2 = rate(values + 0.5 * step * k1)
-            k3 = rate(values + 0.5 * step * k2)
-            k4 = rate(values + step * k3)
-            values = values + step / 6.0 * (k1 + 2.0 * k2 + 2.0 * k3 + k4)
+            slope_first = rate(values)
+            slope_second = rate(values + 0.5 * step * slope_first)
+            slope_third = rate(values + 0.5 * step * slope_second)
+            slope_fourth = rate(values + step * slope_third)
+            values = values + step / 6.0 * (slope_first + 2.0 * slope_second + 2.0 * slope_third + slope_fourth)
             now += step
-        a, c, a_rate, c_rate = values
-        for name, value in zip(("a", "c", "a_rate", "c_rate"), values):
+        for name, value in zip(("equatorial", "polar", "equatorial_rate", "polar_rate"), values):
             result[name].append(value)
-        result["k"].append((2.0 * a_rate ** 2 / a ** 2 + c_rate ** 2 / c ** 2) / (2.0 / a ** 2 + 1.0 / c ** 2))
+        result["constant"].append(stretch_constant(*values))
     return {name: np.asarray(values) for name, values in result.items()}
 
 
 def drop(series: str, out: str, time_step: float, radius: float, stretch_rate: float, rest_density: float) -> int:
     files = state_files(series)
-    rows = {name: [] for name in ("time", "fluid_particles", "a", "c", "kinetic_energy", "centre_pressure",
-                                  "fastest", "density_low", "density_high", "pressure_low", "pressure_high")}
+    rows = {name: [] for name in ("time", "fluid_particles", "equatorial_semi_axis", "polar_semi_axis",
+                                  "kinetic_energy", "centre_pressure", "fastest", "density_low", "density_high",
+                                  "pressure_low", "pressure_high")}
     for path in files:
         state = read_state(path)
         fluid = state["fluid"]
         position, velocity = state["position"][fluid], state["velocity"][fluid]
         relative = position - position.mean(axis=0)
-        a = np.sqrt(5.0 * 0.5 * (np.mean(relative[:, 0] ** 2) + np.mean(relative[:, 1] ** 2)))
-        c = np.sqrt(5.0 * np.mean(relative[:, 2] ** 2))
-        scaled = (relative[:, 0] ** 2 + relative[:, 1] ** 2) / a ** 2 + relative[:, 2] ** 2 / c ** 2
+        equatorial = np.sqrt(5.0 * 0.5 * (np.mean(relative[:, 0] ** 2) + np.mean(relative[:, 1] ** 2)))
+        polar = np.sqrt(5.0 * np.mean(relative[:, 2] ** 2))
+        scaled = (relative[:, 0] ** 2 + relative[:, 1] ** 2) / equatorial ** 2 + relative[:, 2] ** 2 / polar ** 2
         core = scaled < 0.1
         speed_squared = np.sum(velocity * velocity, axis=1)
         rows["time"].append(int(path.stem.split("_")[1]) * time_step)
         rows["fluid_particles"].append(position.shape[0])
-        rows["a"].append(a)
-        rows["c"].append(c)
+        rows["equatorial_semi_axis"].append(equatorial)
+        rows["polar_semi_axis"].append(polar)
         rows["kinetic_energy"].append(0.5 * speed_squared.mean())
         rows["centre_pressure"].append(state["pressure"][fluid][core].mean() / (1.0 - scaled[core]).mean())
         rows["fastest"].append(np.sqrt(speed_squared.max()))
@@ -205,9 +210,9 @@ def drop(series: str, out: str, time_step: float, radius: float, stretch_rate: f
         rows["pressure_high"].append(state["pressure"][fluid].max())
     arrays = {name: np.asarray(values) for name, values in rows.items()}
     exact = drop_exact(arrays["time"], radius, stretch_rate)
-    arrays["exact_a"], arrays["exact_c"] = exact["a"], exact["c"]
-    arrays["exact_kinetic_energy"] = (2.0 * exact["a_rate"] ** 2 + exact["c_rate"] ** 2) / 10.0
-    arrays["exact_centre_pressure"] = 0.5 * rest_density * exact["k"]
+    arrays["exact_equatorial_semi_axis"], arrays["exact_polar_semi_axis"] = exact["equatorial"], exact["polar"]
+    arrays["exact_kinetic_energy"] = (2.0 * exact["equatorial_rate"] ** 2 + exact["polar_rate"] ** 2) / 10.0
+    arrays["exact_centre_pressure"] = 0.5 * rest_density * exact["constant"]
     errors, pressure_errors = [], []
     print(f"{out}: t (s), a / R, c / R, kinetic energy (J/kg), centre pressure (Pa) - run | exact")
     for target in DROP_TIMES:
@@ -217,11 +222,12 @@ def drop(series: str, out: str, time_step: float, radius: float, stretch_rate: f
             errors.append(np.nan)
             continue
         relative_errors = [abs(arrays[name][index] / arrays["exact_" + name][index] - 1.0)
-                           for name in ("a", "c", "kinetic_energy")]
+                           for name in ("equatorial_semi_axis", "polar_semi_axis", "kinetic_energy")]
         errors.append(max(relative_errors))
         pressure_errors.append(arrays["centre_pressure"][index] / arrays["exact_centre_pressure"][index] - 1.0)
-        print(f"  {arrays['time'][index]:.4f}  {arrays['a'][index] / radius:.4f} | {exact['a'][index] / radius:.4f}  "
-              f"{arrays['c'][index] / radius:.4f} | {exact['c'][index] / radius:.4f}  "
+        print(f"  {arrays['time'][index]:.4f}  {arrays['equatorial_semi_axis'][index] / radius:.4f} | "
+              f"{exact['equatorial'][index] / radius:.4f}  {arrays['polar_semi_axis'][index] / radius:.4f} | "
+              f"{exact['polar'][index] / radius:.4f}  "
               f"{arrays['kinetic_energy'][index]:.4f} | {arrays['exact_kinetic_energy'][index]:.4f}  "
               f"{arrays['centre_pressure'][index]:8.1f} | {arrays['exact_centre_pressure'][index]:8.1f}  "
               f"errors a {relative_errors[0]:.4f} c {relative_errors[1]:.4f} kinetic {relative_errors[2]:.4f}")
@@ -239,7 +245,7 @@ def table(paths: list) -> int:
     for path in paths:
         with np.load(path) as run:
             print(f"\n{path}")
-            if "a" in run.files:
+            if "polar_semi_axis" in run.files:
                 print(f"  drop: error {float(run['error']):.4f}, centre pressure error "
                       + " ".join(f"{value:+.3f}" for value in run["centre_pressure_error"]))
                 continue
