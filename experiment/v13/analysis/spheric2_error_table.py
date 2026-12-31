@@ -40,15 +40,11 @@ ROWS = (
 def numbers_of(path: str, experiment_path: str) -> dict:
     if path.endswith(".json"):
         numbers = json.loads(pathlib.Path(path).read_text(encoding="utf-8"))
-        log = pathlib.Path(path).parent / "run.log"
-        source = pathlib.Path(numbers.get("source", "").split(" ")[0]) if numbers.get("source") else None
-        if source is not None:
-            log = pathlib.Path(__file__).resolve().parents[3] / source / "run.log"
-        if log.is_file():
-            import re
-            total = re.search(r"TOTAL: (\d+) steps in ([\d.]+)s", log.read_text(errors="replace"))
-            if total:
-                numbers["milliseconds_per_step"] = 1000.0 * float(total.group(2)) / int(total.group(1))
+        if "milliseconds_per_step" not in numbers:          # a numbers.json written before 2027-01-01
+            log = pathlib.Path(path).parent / "run.log"
+            if numbers.get("source"):                       # numbers taken over from an earlier run's folder
+                log = pathlib.Path(__file__).resolve().parents[3] / numbers["source"].split(" ")[0] / "run.log"
+            numbers["milliseconds_per_step"] = spheric2_run_numbers.log_numbers(log)["milliseconds_per_step"]
         return numbers
     experiment = spheric2_probes.load_experiment(experiment_path)
     with np.load(path) as stored:

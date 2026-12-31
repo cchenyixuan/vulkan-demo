@@ -89,24 +89,36 @@ def in_regions(position: np.ndarray) -> np.ndarray:
     return keep
 
 
+def column_weights(position: np.ndarray, probe_x: float) -> tuple:
+    """The particles in the column over a height probe (mask) and their kernel weights per unit area."""
+    ratio = np.hypot(position[:, 0] - probe_x, position[:, 1] - CENTRE_LINE) / HEIGHT_RADIUS
+    column = ratio < 1.0
+    weight = 7.0 / (np.pi * HEIGHT_RADIUS ** 2) * (1.0 - ratio[column]) ** 4 * (1.0 + 4.0 * ratio[column])
+    return column, weight
+
+
+def sensor_reading(position: np.ndarray, pressure: np.ndarray, point: tuple, radius: float, spacing: float) -> tuple:
+    """(fill, pressure) of a sensor point: the kernel-weighted mean over the fluid particles within radius, each
+    particle's pressure moved to the sensor's height by the hydrostatic gradient; fill = the kernel sum against
+    that of a half space of the rest lattice."""
+    normalisation = 21.0 / (2.0 * np.pi * radius ** 3)
+    ratio = np.linalg.norm(position - np.asarray(point), axis=1) / radius
+    inside = ratio < 1.0
+    weight = normalisation * (1.0 - ratio[inside]) ** 4 * (1.0 + 4.0 * ratio[inside])
+    weight_sum = float(weight.sum())
+    at_sensor = pressure[inside] + REST_DENSITY * GRAVITY * (position[inside, 2] - point[2])
+    return weight_sum * spacing ** 3 / 0.5, float((weight * at_sensor).sum() / weight_sum) if weight_sum > 0.0 else 0.0
+
+
 def frame_probes(position: np.ndarray, pressure: np.ndarray, spacing: float, sensors: dict) -> dict:
     result = {}
     for name, x in HEIGHT_PROBES.items():
-        ratio = np.hypot(position[:, 0] - x, position[:, 1] - CENTRE_LINE) / HEIGHT_RADIUS
-        column = ratio < 1.0
-        weight = 7.0 / (np.pi * HEIGHT_RADIUS ** 2) * (1.0 - ratio[column]) ** 4 * (1.0 + 4.0 * ratio[column])
+        column, weight = column_weights(position, x)
         result[name] = float(weight.sum()) * spacing ** 3
         result[f"{name}_top"] = float(position[column, 2].max()) if column.any() else 0.0
-    radius = SENSOR_RADIUS_SPACINGS * spacing
-    normalisation = 21.0 / (2.0 * np.pi * radius ** 3)
     for name, point in sensors.items():
-        ratio = np.linalg.norm(position - np.asarray(point), axis=1) / radius
-        inside = ratio < 1.0
-        weight = normalisation * (1.0 - ratio[inside]) ** 4 * (1.0 + 4.0 * ratio[inside])
-        weight_sum = float(weight.sum())
-        at_sensor = pressure[inside] + REST_DENSITY * GRAVITY * (position[inside, 2] - point[2])
-        result[f"{name}_fill"] = weight_sum * spacing ** 3 / 0.5
-        result[f"{name}_raw"] = float((weight * at_sensor).sum() / weight_sum) if weight_sum > 0.0 else 0.0
+        result[f"{name}_fill"], result[f"{name}_raw"] = sensor_reading(position, pressure, point,
+                                                                        SENSOR_RADIUS_SPACINGS * spacing, spacing)
         result[name] = result[f"{name}_raw"] if result[f"{name}_fill"] >= FILL_DRY else 0.0
     return result
 

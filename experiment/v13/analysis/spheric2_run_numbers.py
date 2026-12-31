@@ -157,14 +157,17 @@ def edge_numbers(regions: pathlib.Path, case: str) -> dict:
 def log_numbers(log_path: pathlib.Path) -> dict:
     text = log_path.read_text(errors="replace") if log_path.is_file() else ""
     final = re.search(r"final: total=([\d,]+) \(expected ([\d,]+)\) drift=(-?\d+).*?overflow_total=(\d+)", text)
-    seconds = re.search(r"TOTAL[^\n]*?([\d.]+) ?s\b", text)
+    total = re.search(r"TOTAL: (\d+) steps in ([\d.]+)s", text)
     numbers = {"finished": final is not None}
     if final is not None:
         numbers["lost"] = -int(final.group(3))
         numbers["overflow"] = int(final.group(4))
     else:
         numbers["lost"] = numbers["overflow"] = float("nan")
-    numbers["seconds"] = float(seconds.group(1)) if seconds else float("nan")
+    numbers["seconds"] = float(total.group(2)) if total else float("nan")
+    # wall time per step with the state output in it: not a timing trial
+    numbers["milliseconds_per_step"] = (1000.0 * float(total.group(2)) / int(total.group(1)) if total
+                                        else float("nan"))
     return numbers
 
 

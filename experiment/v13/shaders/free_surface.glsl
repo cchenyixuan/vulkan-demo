@@ -279,12 +279,15 @@
 // then stores lambda_i = 0 (the identity alone would read as lambda_i = f_i, an
 // interior particle).
 //
-// Not in the shaders but needed with it (case.yaml): adami walls out of the
-// density diffusion (numerics.wall_density_diffusion: none - a wall at rho0 is a
-// sink of density under hydrostatic pressure: the water body is compacted by 10 %
-// in 0.43 s), and a start from the pressure the fluid actually has
-// (physics.initial_state: dam_break or hydrostatic), because nothing in the
-// scheme damps the pressure wave of a wrong start any more.
+// Not in the shaders but part of the configuration: numerics.free_surface: true
+// is its one switch, and under it the case loader sets the wall keys and refuses
+// other values - adami walls, out of the density diffusion
+// (wall_density_diffusion: none - a wall at rho0 is a sink of density under
+// hydrostatic pressure: the water body is compacted by 10 % in 0.43 s), with
+// free slip unless the case asks for no_slip. The case itself has to start from
+// the pressure the fluid actually has (physics.initial_state: dam_break or
+// hydrostatic), because nothing in the scheme damps the pressure wave of a wrong
+// start any more.
 // ============================================================================
 
 // lambda_i at or below this marks a free-surface particle (item 1)

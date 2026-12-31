@@ -464,6 +464,7 @@ def load_case_v13(case_yaml_path: str | pathlib.Path) -> CaseV13:
     # --- Numerics ---------------------------------------------------------
     nm = case_data["numerics"]
     reg = nm["regularization"]
+    free_surface = bool(nm.get("free_surface", False))
     numerics = NumericsConstants(
         # KCG Tikhonov ξ (added to the diagonal of M). Optional; default 0.001 since 2026-10-05 (was 0.1,
         # which scaled every corrected operator by M (M + ξ I)⁻¹ ≈ 0.92, docs/validation/cavity_re1000.md).
@@ -483,17 +484,22 @@ def load_case_v13(case_yaml_path: str | pathlib.Path) -> CaseV13:
         defrag_cadence=int(nm.get("defrag_cadence", 1000)),
         # E37 wall boundary option: simple (the v6 walls, default) or adami (Adami et al. 2012 wall pressure +
         # no-slip, walls store rho0; one GPU only). Optional key.
-        wall_boundary=str(nm.get("wall_boundary", "simple")),
-        wall_density_diffusion=str(nm.get("wall_density_diffusion", "rest")),
-        free_surface=bool(nm.get("free_surface", False)),
-        wall_slip=str(nm.get("wall_slip", "no_slip")),
+        # numerics.free_surface: true is one switch for the whole free-surface configuration: under it the wall
+        # keys default to that configuration (adami walls, no fluid-wall pair in the density diffusion, free slip).
+        wall_boundary=str(nm.get("wall_boundary", "adami" if free_surface else "simple")),
+        wall_density_diffusion=str(nm.get("wall_density_diffusion", "none" if free_surface else "rest")),
+        free_surface=free_surface,
+        wall_slip=str(nm.get("wall_slip", "free" if free_surface else "no_slip")),
     )
     if numerics.wall_slip not in WALL_SLIP_CHOICES:
         raise ValueError(f"numerics.wall_slip: {numerics.wall_slip!r}, expected one of {', '.join(WALL_SLIP_CHOICES)}")
-    if numerics.free_surface and numerics.wall_boundary == "adami" and numerics.wall_density_diffusion == "rest":
-        raise ValueError("numerics.free_surface: true with adami walls needs numerics.wall_density_diffusion none "
-                         "(or pressure, one slab): a wall at rho0 in the density diffusion is a sink of density "
-                         "under hydrostatic pressure, and the water body is compacted (dam break: 10 % in 0.43 s)")
+    if numerics.free_surface and (numerics.wall_boundary != "adami" or numerics.wall_density_diffusion != "none"):
+        raise ValueError("numerics.free_surface: true is the configuration with wall_boundary adami and "
+                         "wall_density_diffusion none (the defaults under the switch; wall_slip may be free, the "
+                         "default, or no_slip): the wall rules of shaders/free_surface.glsl are written for adami "
+                         "walls, and a wall at rho0 in the density diffusion is a sink of density under hydrostatic "
+                         "pressure (dam break: the water body compacted by 10 % in 0.43 s). No other combination "
+                         "has a build or a test")
     if numerics.free_surface and not numerics.use_kcg_correction:
         raise ValueError("numerics.free_surface: true needs numerics.use_kcg_correction: true: the free-surface "
                          "builds switch between the corrected and the plain sums particle by particle; with the "

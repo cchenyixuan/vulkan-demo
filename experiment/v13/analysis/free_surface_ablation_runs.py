@@ -64,6 +64,7 @@ CASES = {
     "S5": ("cases/dambreak3d_dx444_adami_tall/case.yaml", 19257, 500, "tank", 330.0),
     "S6": ("cases/free_surface_drop_dx4mm/case.yaml", 501, 167, "drop", 40.0),
     "SPH10": ("cases/dambreak3d_spheric2_dx10mm/case_nu1e6.yaml", 46508, 77, "spheric", 720.0),
+    "SPH10NS": ("cases/dambreak3d_spheric2_dx10mm/case_noslip_nu1e6.yaml", 46508, 77, "spheric", 720.0),   # no-slip walls
     "SPH20": ("cases/dambreak3d_spheric2_dx20mm/case_nu1e6.yaml", 23254, 39, "spheric", 150.0),
     "SPH5": ("cases/dambreak3d_spheric2_dx5mm/case_nu1e6.yaml", 92894, 155, "spheric", 7200.0),
     "STILL10S": ("cases/stillwater3d_dx888_adami_free_surface/case.yaml", 64190, 3210, "still", 480.0),

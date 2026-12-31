@@ -75,7 +75,8 @@ SHADER_VARIANTS = (
     # E39 B3: a workgroup segment of force_deep_interior_scratch (spec constant 115 = its first thread)
     ("force_segment", "force.comp", ("FORCE_SEGMENT",)),
     # numerics.free_surface: true (shaders/free_surface.glsl) - both sweeps: force and its segment build, and the
-    # fused first sweep in each of its six builds above (plain / deep-wall skip x the three wall diffusion options)
+    # fused first sweep without a fluid-wall pair in the density diffusion (plain / deep-wall skip): the
+    # configuration is adami walls with wall_density_diffusion none, the loader refuses the other two options
     ("force_free_surface", "force.comp", ("FREE_SURFACE",)),
     ("force_segment_free_surface", "force.comp", ("FORCE_SEGMENT", "FREE_SURFACE")),
     # numerics.wall_slip: free - no viscous pair between a fluid and a wall particle (force.comp WALL_FREE_SLIP),
@@ -84,12 +85,6 @@ SHADER_VARIANTS = (
     ("force_segment_free_slip", "force.comp", ("FORCE_SEGMENT", "WALL_FREE_SLIP")),
     ("force_free_surface_free_slip", "force.comp", ("FREE_SURFACE", "WALL_FREE_SLIP")),
     ("force_segment_free_surface_free_slip", "force.comp", ("FORCE_SEGMENT", "FREE_SURFACE", "WALL_FREE_SLIP")),
-    ("correction_density_free_surface", "correction_density.comp", ("FREE_SURFACE",)),
-    ("correction_density_deep_wall_skip_free_surface", "correction_density.comp", ("DEEP_WALL_SKIP", "FREE_SURFACE")),
-    ("correction_density_wall_diffusion_pressure_free_surface", "correction_density.comp",
-     ("ADAMI_WALL_DIFFUSION_PRESSURE", "ADAMI_WALL_SELF_SKIP", "FREE_SURFACE")),
-    ("correction_density_deep_wall_skip_wall_diffusion_pressure_free_surface", "correction_density.comp",
-     ("DEEP_WALL_SKIP", "ADAMI_WALL_DIFFUSION_PRESSURE", "ADAMI_WALL_SELF_SKIP", "FREE_SURFACE")),
     ("correction_density_no_wall_diffusion_free_surface", "correction_density.comp",
      ("ADAMI_NO_WALL_DIFFUSION", "ADAMI_WALL_SELF_SKIP", "FREE_SURFACE")),
     ("correction_density_deep_wall_skip_no_wall_diffusion_free_surface", "correction_density.comp",
