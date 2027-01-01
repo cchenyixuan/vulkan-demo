@@ -69,13 +69,15 @@ def parse_log(text: str) -> dict:
 
 
 def run_configuration(case_directory: pathlib.Path, configuration: str, trial: int, steps: int, out: pathlib.Path,
-                      limit_seconds: float, case_file: str = "case.yaml", defrag_cadence: int = 500) -> list[dict]:
+                      limit_seconds: float, case_file: str = "case.yaml", defrag_cadence: int = 500,
+                      switches: dict | None = None) -> list[dict]:
     """Start every entry of the configuration at once, wait for all; one row per entry."""
     environment = dict(os.environ)
     for key in [key for key in environment if key.startswith("V13_")]:
         del environment[key]
     environment.update({"VK_LOADER_LAYERS_DISABLE": "VK_LAYER_KHRONOS_validation", "PYTHONIOENCODING": "utf-8",
                         "OPENBLAS_NUM_THREADS": "1"})
+    environment.update(switches or {})
     entries = []
     for label, runner_arguments in CONFIGURATIONS[configuration]:
         log_path = out / "runs" / f"{case_directory.name}__{configuration}__{label}__t{trial}.log"
@@ -83,7 +85,8 @@ def run_configuration(case_directory: pathlib.Path, configuration: str, trial: i
         command = [sys.executable, RUNNER, "--case", str(case_directory / case_file), "--warmup", "0",
                    "--max-steps", str(steps), "--defrag-cadence", str(defrag_cadence), "--no-seam-check"] + runner_arguments
         log = open(log_path, "w", encoding="utf-8")
-        log.write("# " + " ".join(command[1:]) + "\n")
+        log.write("# " + "".join(f"{key}={value} " for key, value in (switches or {}).items())
+                  + " ".join(command[1:]) + "\n")
         log.flush()
         process = subprocess.Popen(command, cwd=REPO_ROOT, env=environment, stdout=log, stderr=subprocess.STDOUT)
         entries.append({"label": label, "log_path": log_path, "log": log, "process": process, "loop_ended": ""})
@@ -226,12 +229,25 @@ def main() -> int:
     parser.add_argument("--defrag-cadence", type=int, default=500,
                         help="steps between two defrags (500: the campaigns up to 2026-12-31; a fast free-surface "
                              "flow loses the memory order of its particles within tens of steps and wants about 25)")
+    parser.add_argument("--switch", action="append", default=[], metavar="V13_NAME=VALUE",
+                        help="a V13_* switch for every run (all others stay unset), e.g. the four of the one-sweep "
+                             "scheme: V13_SINGLE_SWEEP=1 V13_GHOST_LAYERS=1 V13_TRANSPORT_EXTENSION=1 "
+                             "V13_DEEP_WALL_SKIP=0")
+    parser.add_argument("--dynamic-grid", action="store_true",
+                        help="the moving-cut configurations run with --dynamic-grid (run-time grids: the one-sweep "
+                             "scheme has no anchored-pair build)")
     parser.add_argument("--summary-only", action="store_true")
     arguments = parser.parse_args()
     static_arguments = CONFIGURATIONS["two_static"][0][1]
     static_arguments[static_arguments.index("--pool-safety") + 1] = f"{arguments.static_pool_safety:g}"
     sparse_arguments = CONFIGURATIONS["two_balanced_sparse"][0][1]
     sparse_arguments[sparse_arguments.index("--balance-every") + 1] = str(arguments.balance_every)
+    if arguments.dynamic_grid:
+        for name in ("two_balanced", "two_balanced_sparse"):
+            CONFIGURATIONS[name][0][1].append("--dynamic-grid")
+    switches = dict(item.split("=", 1) for item in arguments.switch)
+    if any(not name.startswith("V13_") for name in switches):
+        parser.error("--switch takes V13_* names")
     out = pathlib.Path(arguments.out).resolve()
     out.mkdir(parents=True, exist_ok=True)
     if not arguments.summary_only:
@@ -255,7 +271,7 @@ def main() -> int:
                     for configuration in configurations:
                         for row in run_configuration(REPO_ROOT / arguments.case, configuration, trial,
                                                      arguments.steps, out, arguments.limit_seconds,
-                                                     arguments.case_file, arguments.defrag_cadence):
+                                                     arguments.case_file, arguments.defrag_cadence, switches):
                             writer.writerow({field: row.get(field, "") for field in FIELDS})
                             handle.flush()
                             print(f"trial {trial} {configuration} {row['cards']}: {row.get('seconds', '-')} s, "

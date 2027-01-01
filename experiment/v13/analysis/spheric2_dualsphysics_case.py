@@ -4,7 +4,7 @@ run the same tank (cases/dambreak3d_spheric2_*, utils/geometry/_demo_dambreak_ca
 
     spheric2_dualsphysics_case.py --source .../01_DamBreak/CaseDambreak_Def.xml --settings own|equal --dp 0.01
                                   --out Spheric2Own10_Def.xml [--time-max 6] [--time-out 0.01]
-                                  [--alpha 0.01 | --laminar 1e-6]
+                                  [--alpha 0.01 | --laminar 1e-6] [--density-diffusion]
 
 The packaged file is read from the local DualSPHysics folder and only edited: nothing of it is stored here.
 
@@ -95,6 +95,9 @@ def main() -> int:
                            help="artificial viscosity coefficient (packaged: 0.1)")
     viscosity.add_argument("--laminar", type=float, default=None,
                            help="laminar viscosity treatment with this kinematic viscosity in m^2/s")
+    parser.add_argument("--density-diffusion", action="store_true",
+                        help="with --settings own: switch Fourtakas' density diffusion on (DensityDT FO), nothing "
+                             "else changed - to see how much of the packaged settings' pressure error it removes")
     arguments = parser.parse_args()
 
     text = pathlib.Path(arguments.source).read_text(encoding="utf-8")
@@ -110,6 +113,10 @@ def main() -> int:
     if arguments.laminar is not None:
         text = substitute(text, r'(key="ViscoTreatment" value=")ART"', r'\g<1>LAM"')
         text = substitute(text, r'(key="Visco" value=")0.1"', rf'\g<1>{arguments.laminar:g}"')
+    if arguments.density_diffusion:
+        if arguments.settings != "own":
+            raise SystemExit("--density-diffusion is for --settings own (the equal settings have it)")
+        text = substitute(text, r'(key="DensityDT" value=")NO"', r'\g<1>FO"')
     if arguments.settings == "equal":
         text = substitute(text, r'<coefh value="1.0"', '<coefh value="1.1547005"')
         text = substitute(text, r'(key="StepAlgorithm" value=")VER"', r'\g<1>SYM"')

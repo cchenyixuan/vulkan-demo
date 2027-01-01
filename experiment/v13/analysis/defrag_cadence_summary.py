@@ -14,6 +14,7 @@ RUN_DIR/run.log (one slab). For each run:
   - from these two, the mean period another cadence N would give, (sum of the first N medians + the defrag cost) / N,
     for the N not above this run's cadence: the cadence to choose is the N with the lowest value.
 """
+import json
 import pathlib
 import re
 import sys
@@ -29,9 +30,14 @@ CANDIDATES = (5, 10, 15, 20, 25, 30, 40, 50, 75, 100, 150, 200, 300, 500)
 
 def summary(run_directory: pathlib.Path) -> dict:
     log = (run_directory / "run.log").read_text(encoding="utf-8", errors="replace")
-    cadence = int(re.search(r"--defrag-cadence (\d+)", log).group(1)) if "--defrag-cadence" in log else None
-    if cadence is None:
-        cadence = int(re.search(r"_c(\d+)_", run_directory.name).group(1))
+    meta_path = run_directory / "trace" / "run_meta.json"
+    meta = json.loads(meta_path.read_text(encoding="utf-8")) if meta_path.is_file() else {}
+    if meta.get("defrag_cadence"):
+        cadence = int(meta["defrag_cadence"])
+    elif "--defrag-cadence" in log:
+        cadence = int(re.search(r"--defrag-cadence (\d+)", log).group(1))
+    else:
+        cadence = int(re.search(r"_[cn](\d+)_", run_directory.name).group(1))
     total = re.search(r"TOTAL: (\d+) steps in ([\d.]+)s", log)
     trace = step_trace_summary.read_trace(str(run_directory / "trace"))
     start = np.asarray(trace["a_start"], dtype=np.float64)
@@ -43,9 +49,19 @@ def summary(run_directory: pathlib.Path) -> dict:
                        for age in range(cadence)])
     by_age[cadence - 1] = np.median(period[since_defrag == cadence - 2]) if cadence > 1 else np.nan
     defrag_cost = float(np.mean(period[carries_defrag][1:]) - by_age[cadence - 1]) if carries_defrag.sum() > 1 else float("nan")
+    without_defrag = np.where(carries_defrag, by_age[cadence - 1], period)
     return {"name": run_directory.name, "cadence": cadence, "steps": int(total.group(1)) if total else period.size,
             "seconds": float(total.group(2)) if total else float("nan"), "mean_period": float(period.mean()),
-            "by_age": by_age, "defrag_cost": defrag_cost}
+            # the same mean with every step that carries a defrag counted as the step before it
+            "mean_period_without_defrag": float(without_defrag.mean()),
+            # the first ten steps after a defrag: the cost of the arrangement itself, which a defrag does not undo
+            "first_ten_steps": float(np.nanmean(by_age[:min(10, cadence - 1)])),
+            "defrags": int(carries_defrag.sum()), "by_age": by_age, "defrag_cost": defrag_cost}
+
+
+def predicted_mean(by_age: np.ndarray, defrag_cost: float, interval: int) -> float:
+    """Mean period a defrag every ``interval`` steps would give, from a run with a longer interval."""
+    return float((np.nansum(by_age[:interval]) + defrag_cost) / interval)
 
 
 def main() -> int:
@@ -60,7 +76,7 @@ def main() -> int:
         print("  median period (ms) by steps since the defrag: "
               + "  ".join(f"{age}: {by_age[age]:.2f}" for age in SHOWN_STEPS if age < cadence))
         print("  mean period (ms) another cadence would give: "
-              + "  ".join(f"{count}: {(np.nansum(by_age[:count]) + result['defrag_cost']) / count:.2f}"
+              + "  ".join(f"{count}: {predicted_mean(by_age, result['defrag_cost'], count):.2f}"
                           for count in CANDIDATES if count <= cadence))
     return 0
 
