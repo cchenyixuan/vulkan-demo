@@ -141,6 +141,10 @@ def parse_args() -> argparse.Namespace:
                         "slab anchored at its leading cut, column count and seam columns read at run time "
                         "(the *_dynamic_grid modules). Implied by --balance with more than two slabs; with two "
                         "slabs it replaces the anchored pair; with --balance off the cuts stay (a test).")
+    p.add_argument("--balance-every", type=int, default=1, metavar="K",
+                   help="with --balance: look at the load only at every K-th defrag boundary. A look reads every "
+                        "slab's voxel counts back (58 ms on 7.35 M particles); with a defrag every 25 steps, as a "
+                        "fast free-surface flow wants, one look per defrag is 7 % of a two-card run")
     p.add_argument("--balance-min-columns", type=int, default=1,
                    help="move the cut only when it is at least this many voxel columns off")
     p.add_argument("--balance-max-columns", type=int, default=4,
@@ -561,7 +565,13 @@ def main() -> int:
                                             min_columns=args.balance_min_columns,
                                             max_columns=args.balance_max_columns, forced_shifts=forced)
                 balancer_ref.append(balancer)
-                orch.after_defrag = balancer.on_defrag_boundary
+                if args.balance_every <= 1:
+                    orch.after_defrag = balancer.on_defrag_boundary
+                else:
+                    def balance_at_boundary(frame_n: int) -> None:
+                        if (frame_n // defrag_cadence) % args.balance_every == 0:
+                            balancer.on_defrag_boundary(frame_n)
+                    orch.after_defrag = balance_at_boundary
                 print(f"[balance] mode={args.balance} min_columns={args.balance_min_columns} "
                       f"max_columns={args.balance_max_columns} pool_share={args.balance_pool_share} "
                       f"forced={forced} initial cuts {[int(cut) for cut in chain.cuts]}"

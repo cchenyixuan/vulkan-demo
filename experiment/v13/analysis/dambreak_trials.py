@@ -40,7 +40,12 @@ CONFIGURATIONS = {
     "one_card": [("gpu0", ["--weights", "1", "--device-map", "0"]), ("gpu1", ["--weights", "1", "--device-map", "1"])],
     "two_static": [("gpu01", ["--weights", "1,1", "--device-map", "0,1", "--pool-safety", "1.3"])],
     "two_balanced": [("gpu01", ["--weights", "1,1", "--device-map", "0,1", "--balance", "npf"])],
+    # the same with the load looked at only at every K-th defrag boundary (--balance-every K of this tool): for a
+    # short defrag cadence. Not in the default list of --configurations.
+    "two_balanced_sparse": [("gpu01", ["--weights", "1,1", "--device-map", "0,1", "--balance", "npf",
+                                       "--balance-every", "8"])],
 }
+DEFAULT_CONFIGURATIONS = ("one_card", "two_static", "two_balanced")
 FIELDS = ("case", "trial", "configuration", "cards", "steps", "seconds", "steps_per_s", "lost", "overflow_total",
           "moves", "cut_first", "cut_last", "outside_domain_last", "loop_ended", "exit", "log")
 TIMESTAMP = "%Y/%m/%d %H:%M:%S.%f"
@@ -173,7 +178,7 @@ def summarize(out: pathlib.Path) -> str:
     lines += ["", "Speed-up and efficiency, trial by trial (reference = the mean over both cards of the one-card runs "
                   "of the same trial, run at the same time; eta = speed-up / 2; eta_min uses the slower card):", "",
               "| configuration | trials | speed-up | eta | eta_min | speed-up per trial |", "|---|---|---|---|---|---|"]
-    for configuration in ("two_static", "two_balanced"):
+    for configuration in ("two_static", "two_balanced", "two_balanced_sparse"):
         speed_ups, minimum_based = [], []
         for trial in trials:
             reference = [float(row["steps_per_s"]) for row in rows
@@ -188,10 +193,12 @@ def summarize(out: pathlib.Path) -> str:
             lines.append(f"| {configuration} | {len(speed_ups)} | {mean:.3f} ± {deviation:.3f} | {mean / 2:.3f} ± "
                          f"{deviation / 2:.3f} | {statistics.fmean(minimum_based):.3f} | "
                          f"{', '.join(f'{value:.3f}' for value in speed_ups)} |")
-    balanced = [row for row in rows if row["configuration"] == "two_balanced" and valid(row) and row.get("moves")]
+    balanced = [row for row in rows if row["configuration"].startswith("two_balanced") and valid(row)
+                and row.get("moves")]
     if balanced:
         lines += ["", "Balancing: " + "; ".join(
-            f"trial {row['trial']}: {row['moves']} moves, cut {row['cut_first']} -> {row['cut_last']}, "
+            f"trial {row['trial']} {row['configuration']}: {row['moves']} moves, cut {row['cut_first']} -> "
+            f"{row['cut_last']}, "
             f"{row['outside_domain_last']} particles beyond the end wall at the end" for row in balanced)]
     text = "\n".join(lines) + "\n"
     (out / "summary.md").write_text(text, encoding="utf-8")
@@ -207,7 +214,10 @@ def main() -> int:
     parser.add_argument("--steps", type=int, default=11554)
     parser.add_argument("--trials", type=int, default=3)
     parser.add_argument("--first-trial", type=int, default=1)
-    parser.add_argument("--configurations", default=",".join(CONFIGURATIONS))
+    parser.add_argument("--configurations", default=",".join(DEFAULT_CONFIGURATIONS))
+    parser.add_argument("--balance-every", type=int, default=8,
+                        help="K of the configuration two_balanced_sparse: the load is looked at at every K-th defrag "
+                             "boundary")
     parser.add_argument("--limit-seconds", type=float, default=2400.0, help="a run still alive after this is killed")
     parser.add_argument("--static-pool-safety", type=float, default=1.3,
                         help="--pool-safety of the two_static runs: the slab the fluid flows into must hold what "
@@ -220,6 +230,8 @@ def main() -> int:
     arguments = parser.parse_args()
     static_arguments = CONFIGURATIONS["two_static"][0][1]
     static_arguments[static_arguments.index("--pool-safety") + 1] = f"{arguments.static_pool_safety:g}"
+    sparse_arguments = CONFIGURATIONS["two_balanced_sparse"][0][1]
+    sparse_arguments[sparse_arguments.index("--balance-every") + 1] = str(arguments.balance_every)
     out = pathlib.Path(arguments.out).resolve()
     out.mkdir(parents=True, exist_ok=True)
     if not arguments.summary_only:
