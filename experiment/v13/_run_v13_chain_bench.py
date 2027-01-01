@@ -587,6 +587,20 @@ def main() -> int:
             result = orch.run_pipelined(
                 args.max_steps, depth=args.depth, warmup=args.warmup,
                 on_defrag=on_defrag)
+            boundary = orch.defrag_summary()
+            if boundary["boundaries"]:
+                print(f"[defrag] {boundary['boundaries']} boundaries, mean ms: report "
+                      f"{boundary.get('report_milliseconds', 0.0):.2f}, defrag (all sims) "
+                      f"{boundary.get('defrag_milliseconds', 0.0):.2f}, after "
+                      f"{boundary.get('after_milliseconds', 0.0):.2f}; per sim read-back / scan / upload / "
+                      "command: " + "; ".join(
+                          f"{entry['read_back_milliseconds']:.2f} / {entry['scan_milliseconds']:.2f} / "
+                          f"{entry['upload_milliseconds']:.2f} / {entry['command_milliseconds']:.2f}"
+                          for entry in boundary["per_sim"]), flush=True)
+            count_checks = sum(getattr(sim, "balance_count_checks", 0) for sim in sims)
+            if count_checks:
+                print(f"[balance] V13_BALANCE_CHECK_COUNTS: {count_checks} read-backs after a defrag, each equal "
+                      "voxel by voxel to the counts of that defrag's prefix scan", flush=True)
             if tracer is not None:
                 tracer.write(args.phase_trace)
             if step_tracer is not None:

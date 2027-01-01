@@ -25,6 +25,11 @@ import os
 import time
 
 from experiment.v13.utils.parallel_v13 import run_on_threads
+
+# Brief T1 (2027-01-02): at a defrag boundary every sim of a chain defrags at the same time, one thread per sim
+# (each has its own device and queue). V13_PARALLEL_DEFRAG=0: one after the other, as every two-slab and
+# fixed-cut run did before; a runner that sets parallel_defrag itself keeps its choice.
+_PARALLEL_DEFRAG = os.environ.get("V13_PARALLEL_DEFRAG", "1") != "0"
 from typing import TYPE_CHECKING, Any, Optional
 
 from experiment.v13.utils.transport_v13 import GhostMigrationWorker, connect_dest_guard_relays
@@ -701,6 +706,7 @@ class ChainOrchestratorV13:
         return record
 
     def _collect_defrag_report(self) -> list[dict]:
+        started = time.perf_counter()
         report = []
         for sim in self.sims:
             status = sim.readback_global_status()
@@ -735,6 +741,7 @@ class ChainOrchestratorV13:
                 "own_pool":               health["own_pool_size"],
                 "used_fraction":          health["used_fraction"],
             })
+        self._boundary_milliseconds("report", started)
         return report
 
     def run_until(self, max_steps: Optional[int] = None) -> None:
@@ -744,13 +751,43 @@ class ChainOrchestratorV13:
             self.step()
 
     def _defrag_all(self) -> None:
-        """The periodic defrag of every sim: one after the other (the default, as in v7), or - attribute
-        ``parallel_defrag``, set by the runner on the N-slab balancing path - on one thread per sim."""
-        if getattr(self, "parallel_defrag", False):
+        """The periodic defrag of every sim, on one thread per sim (since 2027-01-02 for every chain; attribute
+        ``parallel_defrag`` overrides, V13_PARALLEL_DEFRAG=0 gives v7's one-after-the-other)."""
+        started = time.perf_counter()
+        if len(self.sims) >= 2 and getattr(self, "parallel_defrag", _PARALLEL_DEFRAG):
             run_on_threads([sim.submit_defrag_and_wait for sim in self.sims])
         else:
             for sim in self.sims:
                 sim.submit_defrag_and_wait()
+        self._boundary_milliseconds("defrag", started)
+
+    def _boundary_milliseconds(self, part: str, started: float) -> None:
+        """Wall time of one part of a defrag boundary (report, defrag, after), kept for defrag_summary()."""
+        timers = self.__dict__.setdefault("boundary_timers", {})
+        timers.setdefault(part, []).append((time.perf_counter() - started) * 1e3)
+
+    def defrag_summary(self) -> dict:
+        """Mean milliseconds of the parts of a periodic defrag boundary over the run (the bootstrap defrags of
+        each sim are left out of the per-sim parts): the counter read-backs of the report, the defrag (wall
+        time over all sims; per sim the host read-back, scan and upload of the prefix and the recorded command),
+        and what follows it (the load balancer)."""
+        timers = getattr(self, "boundary_timers", {})
+        boundaries = len(timers.get('defrag', []))
+        summary = {"boundaries": boundaries}
+        for part, values in timers.items():
+            summary[f"{part}_milliseconds"] = sum(values) / len(values) if values else 0.0
+        per_sim = []
+        for sim in self.sims:
+            records = getattr(sim, "_defrag_prefix_records", [])[-boundaries:] if boundaries else []
+            submits = getattr(sim, "_defrag_submit_milliseconds", [])[-boundaries:] if boundaries else []
+            entry = {}
+            for key in ("read_back_milliseconds", "scan_milliseconds", "upload_milliseconds"):
+                values = [record[key] for record in records if key in record]
+                entry[key] = sum(values) / len(values) if values else 0.0
+            entry["command_milliseconds"] = sum(submits) / len(submits) if submits else 0.0
+            per_sim.append(entry)
+        summary["per_sim"] = per_sim
+        return summary
 
     def _after_defrag(self, frame_n: int) -> None:
         """V13 dynamic load balancing hook (utils/balance_v13.py): called after every periodic defrag, with
@@ -758,7 +795,9 @@ class ChainOrchestratorV13:
         runner sets; unset (the default) nothing happens and the loops are v7's."""
         after_defrag = getattr(self, "after_defrag", None)
         if after_defrag is not None:
+            started = time.perf_counter()
             after_defrag(frame_n)
+            self._boundary_milliseconds("after", started)
 
     def dump_stall_autopsy(self, frame_n: int) -> str:
         """Host-side-only diagnostic snapshot (safe on a stalled device:

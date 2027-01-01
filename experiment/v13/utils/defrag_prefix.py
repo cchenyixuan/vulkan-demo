@@ -67,6 +67,8 @@ def upload_defrag_prefix(simulator, verbose: bool = True) -> dict:
     started = time.perf_counter()
     counts_buffer = simulator.buffers["inside_particle_count"]
     counts = np.frombuffer(simulator._readback_buffer(counts_buffer), dtype=np.uint32)
+    simulator.last_defrag_voxel_counts = counts         # the load balancer's look after this defrag reuses it
+    read_back = time.perf_counter()
     first_own_voxel, last_own_voxel, total_voxel_count = own_voxel_range(simulator.case)
     if counts.shape[0] != total_voxel_count + 1:
         raise RuntimeError(f"defrag prefix: inside_particle_count has {counts.shape[0]} slots, "
@@ -79,11 +81,15 @@ def upload_defrag_prefix(simulator, verbose: bool = True) -> dict:
     payload = bases.tobytes()
     if len(payload) != base_buffer.size:
         raise RuntimeError(f"defrag prefix: {len(payload)} bytes of bases for a {base_buffer.size}-byte voxel_base_offset")
+    scanned = time.perf_counter()
     simulator._staging_upload(base_buffer, payload)
     simulator._staging_upload(simulator.buffers["defrag_scratch_counter"], struct.pack("<I", total))
     record = {"total": total, "own_voxels": last_own_voxel - first_own_voxel + 1,
               "nonempty_own_voxels": int(np.count_nonzero(counts[first_own_voxel:last_own_voxel + 1])),
-              "milliseconds": (time.perf_counter() - started) * 1e3}
+              "milliseconds": (time.perf_counter() - started) * 1e3,
+              "read_back_milliseconds": (read_back - started) * 1e3,
+              "scan_milliseconds": (scanned - read_back) * 1e3,
+              "upload_milliseconds": (time.perf_counter() - scanned) * 1e3}
     if verbose:
         print(f"[defrag_prefix] own voxels {first_own_voxel}..{last_own_voxel} ({record['own_voxels']:,}, "
               f"{record['nonempty_own_voxels']:,} non-empty) -> voxel_base_offset in voxel-id order, "

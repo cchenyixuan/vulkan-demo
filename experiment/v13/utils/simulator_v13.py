@@ -28,6 +28,7 @@ V5 is fully self-contained: no imports from experiment/v1/ or utils/sph/.
 from __future__ import annotations
 
 import os
+import time
 import pathlib
 import struct
 from dataclasses import dataclass
@@ -92,6 +93,16 @@ from experiment.v13.utils.defrag_prefix import audit_pid_order, upload_defrag_pr
 #   V13_SUBMIT_LOCK_SCOPE=none    no locking (spec-legal here, see above)
 # vkWaitSemaphores is deliberately never locked (it blocks for seconds).
 _SUBMIT_LOCK_SCOPE = os.environ.get("V13_SUBMIT_LOCK_SCOPE", "device")
+# Brief T1 (2027-01-02), the host side of a defrag boundary. Read-back staging in HOST_CACHED memory when the
+# device offers it: the host reads the whole block, and uncached (write-combined) memory reads at about
+# 0.2 GB/s. V13_READBACK_CACHED=0: HOST_VISIBLE | HOST_COHERENT only, as before.
+_READBACK_CACHED = os.environ.get("V13_READBACK_CACHED", "1") != "0"
+# The load balancer looks at inside_particle_count right after a defrag, whose prefix scan has just read that
+# buffer; a defrag moves particles inside the pid range and rewrites the lists, the number per voxel stays. So
+# the balancer takes the scan's copy. V13_BALANCE_REUSE_COUNTS=0: it reads the buffer back, as before;
+# V13_BALANCE_CHECK_COUNTS=1: it reads back as well and compares the two voxel by voxel.
+_BALANCE_REUSE_COUNTS = os.environ.get("V13_BALANCE_REUSE_COUNTS", "1") != "0"
+_BALANCE_CHECK_COUNTS = os.environ.get("V13_BALANCE_CHECK_COUNTS", "0") == "1"
 # V3.3 cascading force (2026-09-15, N56 K=8 hiding-window work): move
 # force_deep_interior (boundary band = 3 voxel columns by default, V13_BAND_WIDTHS;
 # density source = scratch) into Phase B so the transfer chain hides behind correction +
@@ -995,6 +1006,9 @@ class SphSimulatorV13:
 
         self._destroyed = False
         self._defrag_prefix_records: list[dict] = []        # E9: one record per host scan (utils/defrag_prefix.py)
+        self._defrag_submit_milliseconds: list[float] = []  # the recorded defrag command, submit to idle queue
+        self.last_defrag_voxel_counts = None                # inside_particle_count as the last prefix scan read it
+        self.balance_count_checks = 0                       # V13_BALANCE_CHECK_COUNTS: comparisons made (all equal)
         print(f"[SimV13] init complete on {ctx.device_name} "
               f"(own={case.capacities.own_pool_size}, "
               f"ghost L={case.capacities.leading_ghost_pool_size} "
@@ -1207,7 +1221,9 @@ class SphSimulatorV13:
             self.defrag_cmd = self._record_defrag_cmd()
         if self.case.numerics.use_prefix_sum_defrag:
             self._defrag_prefix_records.append(upload_defrag_prefix(self, verbose=len(self._defrag_prefix_records) < 2))
+        submit_started = time.perf_counter()
         self.ctx.submit_and_wait(self.defrag_cmd)
+        self._defrag_submit_milliseconds.append((time.perf_counter() - submit_started) * 1e3)
         if os.environ.get("V13_DEFRAG_AUDIT") == "1":          # diagnostic: the pid order after this defrag
             audit_pid_order(self, own_total=self._defrag_prefix_records[-1]["total"] if self._defrag_prefix_records else None)
 
@@ -4138,6 +4154,22 @@ class SphSimulatorV13:
         """inside_particle_count as uint32 (index = voxel id; slot 0 unused)."""
         return np.frombuffer(self._readback_buffer(self.buffers["inside_particle_count"]), dtype=np.uint32).copy()
 
+    def voxel_counts_after_defrag(self) -> np.ndarray:
+        """inside_particle_count for a look at the load right after a defrag: the copy the defrag's prefix scan
+        read (see _BALANCE_REUSE_COUNTS above), or a read-back when there is none (atomic defrag order) or the
+        reuse is switched off."""
+        counts = self.last_defrag_voxel_counts if _BALANCE_REUSE_COUNTS else None
+        if counts is None:
+            return self.readback_voxel_counts()
+        if _BALANCE_CHECK_COUNTS:
+            fresh = self.readback_voxel_counts()
+            if not np.array_equal(fresh, counts):
+                different = int(np.count_nonzero(fresh != counts))
+                raise RuntimeError(f"inside_particle_count after the defrag differs from the prefix scan's copy "
+                                   f"in {different:,} of {counts.shape[0]:,} voxels")
+            self.balance_count_checks += 1
+        return counts
+
     def revoxelize(self, expected_alive: int) -> dict:
         """Rebuild every voxel list and voxel id from the particle positions under the current grid origin: the
         GPU part of restart_init on the state already in the buffers (voxel tables and the alive count cleared,
@@ -4182,6 +4214,7 @@ class SphSimulatorV13:
             usage=VK_BUFFER_USAGE_TRANSFER_DST_BIT,
             required_properties=(VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT
                                  | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT),
+            preferred_properties=VK_MEMORY_PROPERTY_HOST_CACHED_BIT if _READBACK_CACHED else 0,
         )
         try:
             cmd = self._allocate_oneshot_cmd()

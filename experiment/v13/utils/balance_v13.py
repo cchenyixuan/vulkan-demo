@@ -106,7 +106,7 @@ class PairBalancer:
 
     def local_column_counts(self, slab_index: int) -> np.ndarray:
         """Particles per local voxel column of one slab (its whole grid, ghost columns included)."""
-        counts = self.sims[slab_index].readback_voxel_counts()
+        counts = self.sims[slab_index].voxel_counts_after_defrag()
         local_nx = self.grid_nx + self.ghost_layers
         if counts.shape[0] != local_nx * self.voxels_per_column + 1:
             raise RuntimeError(f"slab {slab_index}: {counts.shape[0]} voxel slots, expected "
@@ -401,7 +401,7 @@ class ChainBalancer:
         count."""
         per_column = np.zeros(self.grid_nx, dtype=np.int64)
         own_local, alive = [], []
-        all_counts = run_on_threads([sim.readback_voxel_counts for sim in self.sims])
+        all_counts = run_on_threads([sim.voxel_counts_after_defrag for sim in self.sims])
         for slab_index, (sim, geometry) in enumerate(zip(self.sims, self.chain.geometry)):
             counts = all_counts[slab_index]
             table_columns = int(sim.case.grid.grid_dimension_x)
