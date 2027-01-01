@@ -64,7 +64,7 @@ class PhysicsConstants:
 
 WALL_DENSITY_DIFFUSION_CHOICES = ("rest", "none", "pressure")     # case.yaml numerics.wall_density_diffusion
 WALL_BOUNDARY_CHOICES = ("simple", "adami")     # case.yaml numerics.wall_boundary (E37)
-WALL_SLIP_CHOICES = ("no_slip", "free")     # case.yaml numerics.wall_slip
+WALL_SLIP_CHOICES = ("no_slip", "free", "wall_function")     # case.yaml numerics.wall_slip
 
 
 @dataclass
@@ -115,6 +115,9 @@ class NumericsConstants:
     # wall particle (Adami et al. 2012, section 2.3). For flows whose wall boundary layer the spacing cannot
     # resolve (a dam break of water: with no-slip walls and nu = 1e-3 the tongue loses 30 % of the kinetic energy
     # by 0.43 s against DualSPHysics). Build variant WALL_FREE_SLIP of force.comp.
+    # "wall_function" (branch v13-wall-law only): the no-slip pair of an adami wall with the wall shear of Werner
+    # and Wengle's 1991 wall function at the first particle layer. 3-D, h = 4 dx, four wall layers only. Not part
+    # of the free-surface configuration: claude/free_surface_dam_break.md, section 8.10.6, and claude/wall_law.md.
     wall_slip: str = "no_slip"
 
 

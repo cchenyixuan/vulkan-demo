@@ -83,6 +83,12 @@ SHADER_VARIANTS = (
     # alone and with the free-surface build
     ("force_free_slip", "force.comp", ("WALL_FREE_SLIP",)),
     ("force_segment_free_slip", "force.comp", ("FORCE_SEGMENT", "WALL_FREE_SLIP")),
+    # numerics.wall_slip: wall_function (branch v13-wall-law) - the no-slip pair with Werner and Wengle's wall
+    # shear, alone and with the free-surface build
+    ("force_wall_function", "force.comp", ("WALL_FUNCTION",)),
+    ("force_segment_wall_function", "force.comp", ("FORCE_SEGMENT", "WALL_FUNCTION")),
+    ("force_free_surface_wall_function", "force.comp", ("FREE_SURFACE", "WALL_FUNCTION")),
+    ("force_segment_free_surface_wall_function", "force.comp", ("FORCE_SEGMENT", "FREE_SURFACE", "WALL_FUNCTION")),
     ("force_free_surface_free_slip", "force.comp", ("FREE_SURFACE", "WALL_FREE_SLIP")),
     ("force_segment_free_surface_free_slip", "force.comp", ("FORCE_SEGMENT", "FREE_SURFACE", "WALL_FREE_SLIP")),
     ("correction_density_no_wall_diffusion_free_surface", "correction_density.comp",

@@ -227,6 +227,11 @@ void process_particle(uint self_particle_id) {
     //   W_Δx  = evaluate_kernel(Δx_ij)     (per-pair)
     // ========================================================================
     float morris_coefficient  = 2.0 * (float(DIMENSION) + 2.0);  // 8 (2D), 10 (3D)
+#ifdef WALL_FUNCTION
+    // tau dx / (rho nu_w u) of the adami no-slip pairs on a uniform stream over a flat wall: the lattice sum for
+    // Wendland C4 with support 4 dx in 3-D, four wall layers, eps^2 = 0.0025 h^2 (free_surface_dam_break.md 8.10.6)
+    const float WALL_FUNCTION_STRESS_FACTOR = 1.657;
+#endif
     float pst_base_factor     = CFL_NUMBER * PST_MAIN_SHIFT_COEFFICIENT * 2.0 * (SMOOTHING_LENGTH * SMOOTHING_LENGTH);
 
     // V0-uniform pair quantities
@@ -319,6 +324,36 @@ void process_particle(uint self_particle_id) {
                     a_viscosity +=
                         (viscous_pair_factor * morris_coefficient) * viscosity_uniform * neighbor_volume_dynamic
                         * dot(self_velocity - neighbor_velocity,
+                              position_difference_neighbor_to_self)
+                        / (distance * distance + EPS_H_SQUARED)
+                        * kernel_gradient_corrected;
+#elif defined(WALL_FUNCTION)
+                    // numerics.wall_slip: wall_function (branch v13-wall-law, not part of the free-surface
+                    // configuration): the wall shear of a turbulent boundary layer the spacing cannot resolve,
+                    // through the no-slip pair of an adami wall. Werner & Wengle 1991: u+ = y+ below
+                    // y+ = 11.81, u+ = 8.3 y+^(1/7) above, so C_f = tau / (rho u^2 / 2) = 2 / Re_y or
+                    // 0.0493 Re_y^(-1/4) with Re_y = y u / nu, taken at the first particle layer y = dx / 2 with
+                    // the particle's speed against the wall (all components, not the tangential part alone).
+                    // The no-slip pairs of this kernel put tau = k rho nu_w u / dx on a uniform stream, so the
+                    // pair viscosity is C_f u dx / (2 k); k = WALL_FUNCTION_STRESS_FACTOR holds for h = 4 dx in
+                    // 3-D with four wall layers (the loader refuses other cases).
+                    vec3  viscous_neighbor_velocity = neighbor_velocity;
+                    float pair_viscosity = viscosity_uniform;
+                    if (WALL_ADAMI
+                            && material_parameters[material[neighbor_particle_id]].kind == MATERIAL_BOUNDARY) {
+                        viscous_neighbor_velocity = wall_dummy_velocity[neighbor_particle_id].xyz;
+                        float slip_speed = length(self_velocity - neighbor_velocity);
+                        float wall_reynolds = 0.5 * delta_x_uniform * slip_speed / viscosity_uniform;
+                        float friction_coefficient = (wall_reynolds < 139.5)
+                            ? 2.0 / max(wall_reynolds, 1e-6)
+                            : 0.0493 * inversesqrt(sqrt(wall_reynolds));
+                        pair_viscosity = max(viscosity_uniform,
+                                             friction_coefficient * slip_speed * delta_x_uniform
+                                             / (2.0 * WALL_FUNCTION_STRESS_FACTOR));
+                    }
+                    a_viscosity +=
+                        morris_coefficient * pair_viscosity * neighbor_volume_dynamic
+                        * dot(self_velocity - viscous_neighbor_velocity,
                               position_difference_neighbor_to_self)
                         / (distance * distance + EPS_H_SQUARED)
                         * kernel_gradient_corrected;

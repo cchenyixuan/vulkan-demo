@@ -1933,6 +1933,13 @@ class SphSimulatorV13:
                                      "such build (V13_SWEEP_SHADOW=0, V13_SINGLE_SWEEP=0)")
                 if shader_name in ("force", "force_segment"):
                     file_name += "_free_slip"
+            # numerics.wall_slip: wall_function (branch v13-wall-law) - force.comp's WALL_FUNCTION builds
+            if self.case.numerics.wall_slip == "wall_function":
+                if _SWEEP_SHADOW or _SINGLE_SWEEP:
+                    raise ValueError("numerics.wall_slip: wall_function: the sorted-copy and the one-sweep kernels "
+                                     "have no such build (V13_SWEEP_SHADOW=0, V13_SINGLE_SWEEP=0)")
+                if shader_name in ("force", "force_segment"):
+                    file_name += "_wall_function"
             if self.dynamic_grid:
                 # V13 N-slab balancing: every compute module's -DDYNAMIC_GRID build under the plain key
                 file_name += "_dynamic_grid"

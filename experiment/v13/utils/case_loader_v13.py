@@ -493,6 +493,13 @@ def load_case_v13(case_yaml_path: str | pathlib.Path) -> CaseV13:
     )
     if numerics.wall_slip not in WALL_SLIP_CHOICES:
         raise ValueError(f"numerics.wall_slip: {numerics.wall_slip!r}, expected one of {', '.join(WALL_SLIP_CHOICES)}")
+    if numerics.wall_slip == "wall_function":
+        support_in_spacings = h / (2.0 * float(phys["particle_radius"]))
+        if numerics.wall_boundary != "adami" or dimension != 3 or abs(support_in_spacings - 4.0) > 1.0e-6:
+            raise ValueError("numerics.wall_slip: wall_function needs wall_boundary adami, 3-D and h = 4 dx: the "
+                             "stress factor 1.657 in force.comp is the lattice sum for that kernel with four "
+                             f"wall layers (this case: {numerics.wall_boundary}, {dimension}-D, h = "
+                             f"{support_in_spacings:g} dx)")
     if numerics.free_surface and (numerics.wall_boundary != "adami" or numerics.wall_density_diffusion != "none"):
         raise ValueError("numerics.free_surface: true is the configuration with wall_boundary adami and "
                          "wall_density_diffusion none (the defaults under the switch; wall_slip may be free, the "
