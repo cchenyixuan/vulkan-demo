@@ -1,0 +1,3 @@
+case,trial,configuration,cards,steps,seconds,steps_per_s,lost,overflow_total,moves,cut_first,cut_last,outside_domain_last,loop_ended,exit,log
+dambreak3d_spheric2_dx5mm,1,one_card,gpu0,92894,5696.99,16.305803591019117,6068,0,,,,,2027/01/01 06:08:07.633440,1,runs/dambreak3d_spheric2_dx5mm__one_card__gpu0__t1.log
+dambreak3d_spheric2_dx5mm,1,one_card,gpu1,92894,5654.14,16.429377411949474,4980,0,,,,,2027/01/01 06:07:24.607852,1,runs/dambreak3d_spheric2_dx5mm__one_card__gpu1__t1.log
