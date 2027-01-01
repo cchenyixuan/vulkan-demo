@@ -67,6 +67,7 @@ CASES = {
     "SPH10NS": ("cases/dambreak3d_spheric2_dx10mm/case_noslip_nu1e6.yaml", 46508, 77, "spheric", 720.0),   # no-slip walls
     "SPH20": ("cases/dambreak3d_spheric2_dx20mm/case_nu1e6.yaml", 23254, 39, "spheric", 150.0),
     "SPH5": ("cases/dambreak3d_spheric2_dx5mm/case_nu1e6.yaml", 92894, 155, "spheric", 7200.0),
+    "SPH5NS": ("cases/dambreak3d_spheric2_dx5mm/case_noslip_nu1e6.yaml", 92894, 155, "spheric", 7200.0),   # no-slip walls
     "STILL10S": ("cases/stillwater3d_dx888_adami_free_surface/case.yaml", 64190, 3210, "still", 480.0),
 }
 FASTEST_AFTER = {"S2": 0.7}
