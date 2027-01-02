@@ -3,3 +3,9 @@ dambreak3d_spheric2_dx5mm,1,one_card,gpu0,92894,4641.6,20.013357462943812,5341,0
 dambreak3d_spheric2_dx5mm,1,one_card,gpu1,92894,4611.19,20.14534209173771,6199,0,,,,,2027/01/02 06:01:17.425468,1,runs/dambreak3d_spheric2_dx5mm__one_card__gpu1__t1.log
 dambreak3d_spheric2_dx5mm,1,two_balanced_sparse,gpu01,92894,2664.04,34.869596552604314,5862,0,164,32,90,0,2027/01/02 06:46:20.655243,1,runs/dambreak3d_spheric2_dx5mm__two_balanced_sparse__gpu01__t1.log
 dambreak3d_spheric2_dx5mm,1,two_static,gpu01,92894,3790.08,24.50977288078352,6007,0,,,,,2027/01/02 07:49:41.190802,1,runs/dambreak3d_spheric2_dx5mm__two_static__gpu01__t1.log
+dambreak3d_spheric2_dx5mm,2,one_card,gpu0,92894,4643.97,20.00314386182512,5588,0,,,,,2027/01/02 16:08:17.736387,1,runs/dambreak3d_spheric2_dx5mm__one_card__gpu0__t2.log
+dambreak3d_spheric2_dx5mm,2,one_card,gpu1,92894,4609.99,20.15058600994796,5941,0,,,,,2027/01/02 16:07:44.710326,1,runs/dambreak3d_spheric2_dx5mm__one_card__gpu1__t2.log
+dambreak3d_spheric2_dx5mm,2,two_balanced_sparse,gpu01,92894,2661.51,34.90274317962359,5938,0,164,32,90,1,2027/01/02 16:52:49.030674,1,runs/dambreak3d_spheric2_dx5mm__two_balanced_sparse__gpu01__t2.log
+dambreak3d_spheric2_dx5mm,3,one_card,gpu0,92894,4581.9,20.27412208908968,5744,0,,,,,2027/01/02 23:01:04.751605,1,runs/dambreak3d_spheric2_dx5mm__one_card__gpu0__t3.log
+dambreak3d_spheric2_dx5mm,3,one_card,gpu1,92894,4613.99,20.13311689015364,5782,0,,,,,2027/01/02 23:01:36.771648,1,runs/dambreak3d_spheric2_dx5mm__one_card__gpu1__t3.log
+dambreak3d_spheric2_dx5mm,3,two_balanced_sparse,gpu01,92894,2642.37,35.15556110612821,5540,0,164,32,90,0,2027/01/02 23:45:47.866272,1,runs/dambreak3d_spheric2_dx5mm__two_balanced_sparse__gpu01__t3.log
