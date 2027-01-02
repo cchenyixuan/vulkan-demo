@@ -1,0 +1,5 @@
+case,trial,configuration,cards,steps,seconds,steps_per_s,lost,overflow_total,moves,cut_first,cut_last,outside_domain_last,loop_ended,exit,log
+dambreak3d_spheric2_dx5mm,1,one_card,gpu0,92894,4641.6,20.013357462943812,5341,0,,,,,2027/01/02 06:01:47.444881,1,runs/dambreak3d_spheric2_dx5mm__one_card__gpu0__t1.log
+dambreak3d_spheric2_dx5mm,1,one_card,gpu1,92894,4611.19,20.14534209173771,6199,0,,,,,2027/01/02 06:01:17.425468,1,runs/dambreak3d_spheric2_dx5mm__one_card__gpu1__t1.log
+dambreak3d_spheric2_dx5mm,1,two_balanced_sparse,gpu01,92894,2664.04,34.869596552604314,5862,0,164,32,90,0,2027/01/02 06:46:20.655243,1,runs/dambreak3d_spheric2_dx5mm__two_balanced_sparse__gpu01__t1.log
+dambreak3d_spheric2_dx5mm,1,two_static,gpu01,92894,3790.08,24.50977288078352,6007,0,,,,,2027/01/02 07:49:41.190802,1,runs/dambreak3d_spheric2_dx5mm__two_static__gpu01__t1.log
